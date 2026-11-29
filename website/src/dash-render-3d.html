@@ -13,10 +13,8 @@ svg{display:block}
 #map{clip-path:circle(554.4px at 600px 600px);overflow:hidden;perspective:869px;perspective-origin:600px 360px}
 #ground{position:absolute;left:-480px;top:-3120px;width:2160px;height:3960px;transform-origin:1080px 3657.6px;transform:rotateX(55deg)}
 #ground svg{width:2160px;height:3960px;display:block}
-/* sky: opaque only at the very top (DashPerspective.opaqueRow), then the blurred far map fades into it down to the sky band (20 % + 14 px haze); MapStyle.skyColors light */
-#sky{position:absolute;left:0;top:0;width:1200px;height:178px;
-  background:linear-gradient(#3478d6 0,#6ea2e3 43px,rgba(170,205,240,.6) 144px,rgba(170,205,240,0) 178px);
-  backdrop-filter:blur(6px);-webkit-mask-image:linear-gradient(#000 120px,transparent 178px)}
+/* sky = DashPerspective.applySky: band = 20 % + 14 px of the 300 px map, sky weight min(1, 1.25 t^0.8) (opaque above ~18 px), map blurred, gradient MapStyle.skyColors light; 2.4 px per dash px */
+#sky{position:absolute;left:0;top:0;width:1200px;height:180px;backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);-webkit-mask-image:linear-gradient(#000 89px,transparent 178px);background:linear-gradient(rgba(53,121,214,1.000) 0px,rgba(59,125,216,1.000) 7px,rgba(65,129,217,1.000) 14px,rgba(71,133,218,1.000) 22px,rgba(77,138,219,1.000) 29px,rgba(82,142,221,1.000) 36px,rgba(88,146,222,0.993) 43px,rgba(94,150,223,0.950) 50px,rgba(100,155,225,0.906) 58px,rgba(106,159,226,0.862) 65px,rgba(112,163,227,0.817) 72px,rgba(118,167,229,0.772) 79px,rgba(124,172,230,0.726) 86px,rgba(130,176,231,0.679) 94px,rgba(136,180,232,0.631) 101px,rgba(141,184,234,0.583) 108px,rgba(147,189,235,0.533) 115px,rgba(153,193,236,0.482) 122px,rgba(159,197,238,0.430) 130px,rgba(165,201,239,0.376) 137px,rgba(170,205,240,0.320) 144px,rgba(170,205,240,0.262) 151px,rgba(170,205,240,0.200) 158px,rgba(170,205,240,0.133) 166px,rgba(170,205,240,0.055) 173px,rgba(170,205,240,0) 178px)}
 text{font-family:D,sans-serif}
 </style></head><body>
 <!-- Tripper dash, day mode, 3D (tilted) map as in 1.1.0. 1000-unit canvas, glass = circle r 462 at (500,500). -->
