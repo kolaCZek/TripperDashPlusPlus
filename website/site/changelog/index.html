@@ -30,7 +30,8 @@
   <div class="wrap">
     <a class="brand" href="../"><img src="../logo-96.png" alt="" width="38" height="38"><span>TripperDash++</span></a>
     <nav aria-label="Main">
-      <ul class="nav">
+      <button class="menu-btn" type="button" popovertarget="nav-menu" aria-label="Menu"><span aria-hidden="true">☰</span></button>
+      <ul class="nav" id="nav-menu" popover onclick="event.target.closest('a')&&this.hidePopover()">
         <li class="opt"><a href="../#features">Features</a></li>
         <li class="opt"><a href="../#screens">Screenshots</a></li>
         <li class="opt"><a href="../#how">How it works</a></li>
@@ -38,8 +39,8 @@
         <li><a href="../support">Support</a></li>
         <li class="opt"><a href="../donate">Donate <span aria-hidden="true">❤️</span></a></li>
         <li class="opt"><a href="../privacy.html">Privacy</a></li>
-        <li><a class="btn" href="https://apps.apple.com/app/id6801485851">Get the app</a></li>
       </ul>
+      <a class="btn" href="https://apps.apple.com/app/id6801485851">Get the app</a>
     </nav>
   </div>
 </header>
