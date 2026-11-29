@@ -77,7 +77,8 @@ strong{font-weight:600;color:var(--cream)}
 .nav a{font:600 1.125rem/1 var(--display);text-transform:uppercase;letter-spacing:.05em;text-decoration:none;color:var(--cream-soft);padding:8px 0}
 .nav a:hover,.nav a[aria-current]{color:var(--gold-hi);text-decoration:underline;text-decoration-thickness:2px}
 .nav .btn,.nav .btn:hover{color:var(--charcoal-ink);padding:10px 16px;min-height:44px;font-size:1.0625rem;text-decoration:none;white-space:nowrap}
-@media (max-width:900px){.nav .opt:not(:has([aria-current])){display:none}}
+/* phones: brand + "Get the app" on the first row, every other link wraps onto the rows below (no hidden links); not sticky, the taller header would cover the page */
+@media (max-width:900px){.top .wrap{flex-wrap:wrap;justify-content:flex-start;column-gap:18px;row-gap:0;padding-bottom:6px}.top .wrap::after{content:"";order:2;flex-basis:100%}.top nav,.nav{display:contents}.nav li{order:3}.nav li:has(.btn){order:1;margin-left:auto}.nav li:not(:has(.btn)) a{font-size:1rem;padding:6px 0}.top{position:static}}
 @media (max-width:440px){.brand span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.nav{gap:14px}}
 
 /* ---------- hero: name plate + round dash ---------- */
