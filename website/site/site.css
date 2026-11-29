@@ -75,14 +75,14 @@ strong{font-weight:600;color:var(--cream)}
 .brand img{width:38px;height:38px;border-radius:50%}
 .top nav{display:flex;align-items:center;gap:clamp(14px,2.2vw,28px)}
 .nav{display:flex;align-items:center;gap:clamp(14px,2.2vw,28px);list-style:none}
-.nav a{font:600 1.125rem/1 var(--display);text-transform:uppercase;letter-spacing:.05em;text-decoration:none;color:var(--cream-soft);padding:8px 0}
+.nav a{white-space:nowrap;font:600 1.125rem/1 var(--display);text-transform:uppercase;letter-spacing:.05em;text-decoration:none;color:var(--cream-soft);padding:8px 0}
 .nav a:hover,.nav a[aria-current]{color:var(--gold-hi);text-decoration:underline;text-decoration-thickness:2px}
 .top .btn,.top .btn:hover{color:var(--charcoal-ink);padding:10px 16px;min-height:44px;font-size:1.0625rem;text-decoration:none;white-space:nowrap}
 .menu-btn{display:none}
 /* wide screens: the popover list is just the inline menu (undo the UA popover styles) */
-@media (min-width:901px){.nav[popover]{position:static;inset:auto;margin:0;padding:0;border:0;background:none;color:inherit;overflow:visible;width:auto;height:auto}}
-/* phones: "Get the app" stays in the bar, every other link sits in a native popover behind the menu button */
-@media (max-width:900px){
+@media (min-width:1181px){.nav[popover]{position:static;inset:auto;margin:0;padding:0;border:0;background:none;color:inherit;overflow:visible;width:auto;height:auto}}
+/* below 1180 px (the full menu needs ~1140 px): "Get the app" stays in the bar, every other link sits in a native popover behind the menu button */
+@media (max-width:1180px){
 .menu-btn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;font-size:1.6rem;line-height:1;color:var(--cream);background:none;border:1px solid rgb(224 165 38/.35);border-radius:10px;cursor:pointer}
 .nav:not(:popover-open){display:none}
 .nav:popover-open{flex-direction:column;align-items:stretch;gap:0;position:fixed;inset:76px 12px auto auto;margin:0;min-width:220px;padding:6px 20px;background:var(--ground);color:inherit;border:1px solid rgb(224 165 38/.35);border-radius:12px;box-shadow:0 12px 32px rgb(0 0 0/.5)}
