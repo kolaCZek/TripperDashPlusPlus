@@ -82,7 +82,7 @@ https://tripperdash.kolaczek.cz/privacy.html
 
 ## Description (4000 chars max)
 
-As live for 1.0.5 (the copy in App Store Connect is the source of truth;
+For 1.1.0 (the copy in App Store Connect is the source of truth;
 update this block when it changes).
 
 ```
@@ -90,28 +90,29 @@ TripperDash++ streams a live turn-by-turn navigation map to your Royal Enfield T
 
 Your bike's Tripper display was built for the official app's basic arrow-and-distance navigation. TripperDash++ replaces that with a full moving map - the same view you'd get from a dedicated GPS unit - rendered on your phone and streamed to the dash over the bike's built-in Wi-Fi.
 
-Plan a route, drop your phone in your pocket, and ride. The dash shows a heading-up map with your route, the next maneuver, distance to the turn, road names, ETA, and progress - all while your phone stays locked.
+Plan a route, drop your phone in your pocket, and ride. The dash shows a tilted 3D heading-up map with your route, the next maneuver, distance to the turn, road names, ETA, and progress - all while your phone stays locked.
 
 What you get on the dash:
-• Full moving map, heading-up, with your route drawn in
-• Next-maneuver glyph, distance-to-turn, and road names, plus a turn arrow drawn right on the route line
-• Live ETA and remaining-distance progress
+• Full moving map, heading-up and tilted in 3D so you see further down the road, with your route drawn in
+• Next-maneuver glyph, distance-to-turn, and road names (in any script), plus a turn arrow drawn right on the route line
+• Live ETA, with route progress or a compass along the bottom
 • Alternative routes with their time difference, shown where they split off
-• Posted speed-limit sign for the road you're on
+• Posted speed-limit sign for the road you're on, all along long routes
 • Speed cameras on the map, plus your average speed and distance left inside average-speed sections
 • Weather ahead along your route, not just overhead: rain, snow, ice, frost risk, storms, gusts, crosswind and fog, with how far away they are
 • Incoming-call card and phone battery, like the factory app
+• Sunset time on the map when you'll arrive after dark
 • Light / Dark / Auto map themes (Auto follows local sunrise & sunset)
 • Dash buttons zoom the map and skip music tracks
 
 On your phone:
-• Search and route with Apple Maps directions, or share a place straight from Google Maps or Apple Maps
+• Search and route with Apple Maps directions, or share a place from Google Maps or Apple Maps, a route from Kurviger or Calimoto, or a GPX file from any app
 • Multi-stop route planning, saved routes, and favorites - add, remove or reorder stops mid-ride without stopping
 • Off the route, rerouting picks a road that carries on in your direction of travel
 • Import GPX routes, and export your rides as GPX
 • Ride history: every ride of the last 30 days, with its map and stats
 • Optional auto-reroute when traffic makes a faster route worth it
-• Spoken turn-by-turn and speed-camera alerts in 8 languages, offline, over the locked screen
+• Spoken turn-by-turn, speed-camera and optional speed-limit alerts in 10 languages, in kilometres or miles, offline, over the locked screen
 • Trip computer: distance, moving time, average and top speed, elevation gained
 • Next turn and ETA on your Lock Screen and in the Dynamic Island
 • Quick Ride home-screen widget: one tap to ride Home, to Work, a free ride, or to the nearest fuel station
@@ -131,7 +132,7 @@ Requires a Royal Enfield motorcycle with the round, map-capable Tripper Dash (Be
 
 TripperDash++ is an independent app, not affiliated with or endorsed by Royal Enfield. "Royal Enfield" and "Tripper" are trademarks of their respective owners.
 ```
-[3678]
+[3952]
 
 Why it is shaped this way:
 - The first two lines are what shows before "more" — they carry the whole
@@ -149,25 +150,28 @@ Why it is shaped this way:
 
 ## What's New (release notes, 4000 chars)
 
-Version 1.0.5:
+Version 1.1.0:
 
 ```
-New in 1.0.5:
+New in 1.1.0:
 
-• Quick Ride widget - one tap on your Home Screen to ride Home, to Work, a free ride, or to the nearest fuel station.
-• Shortcuts and Siri - start a free ride, navigate to a favorite, a saved route or a place, check your ride status, or stop the ride, hands-free. Tip: a Shortcuts automation can start the free ride the moment your phone joins the bike's Wi-Fi.
-• Turn arrow on the route - the next turn is drawn right on the route line on the dash, easy to read at any zoom.
-• Smarter rerouting - off the route, the new route now carries on in your direction of travel instead of sending you back the way you came.
-• Support the app - optional one-off tips in Settings → Support. They unlock nothing; every feature stays free.
+• 3D map - the dash map tilts towards the road ahead, so you see about twice as far, with a sky over the horizon. Zoom out and it flattens. Turn it off in Settings → Map → 3D map.
+• Compass - the bottom row of the dash can show a compass instead of the route progress bar: Settings → Map → Bottom row.
+• Sunset time - when you'll arrive after dark, the dash shows when the sun sets where you'll be riding.
+• Spoken speed-limit warning - optional, in Settings → Voice guidance: "Speed limit 50" once when you go over the posted limit.
+• Two new voice languages - Brazilian Portuguese and Hindi, ten in all.
+• Voice guidance in miles - with miles set, English prompts say "In half a mile" and "In 1000 feet". On phones set to India, the Indian English voice speaks.
+• Share from Kurviger and Calimoto - share a route to TripperDash++ and it plans it with all its points.
+• Open GPX files from other apps - a GPX from Files, Mail or another app goes straight into Saved routes.
+• Fuel adds a stop - mid-ride, the widget's Fuel button adds the nearest station as the next stop and keeps your destination.
 
 Fixes:
-• A stop removed from the dash menu disappears at once, and the route is recalculated from where you are.
-• A route shared from Google Maps no longer shows a stale pin on its first stop.
-• A saved route's map preview updates when you edit its points.
-• Short Wi-Fi blips between the phone and the dash no longer drop the connection.
-• The second turn on the dash (look-ahead) now shows reliably.
+• Speed limits now show all along long routes, not just at the start.
+• Road and place names in Hindi, Thai, Russian, Greek and other scripts are spelled out in Latin letters instead of being blank on the dash.
+• With the phone mounted sideways or upside down, the map no longer turns the wrong way when you stand or ride slowly.
+• The weather notice no longer stays on the dash after you stop navigating.
 ```
-[1146]
+[1529]
 
 First public release (1.0.4) used a short "First public release" note.
 List user-visible changes only; skip fixes nobody can see.
