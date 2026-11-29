@@ -6,18 +6,18 @@ motorcycle, and the background-location justification is what clears Guideline 2
 
 ---
 
-## REVIEW NOTES (paste this), as of 1.0.5 build 2
+## REVIEW NOTES (paste this), as of 1.1.0 build 1
 
 ```
 TripperDash++ streams a live turn-by-turn navigation map to the round TFT dash (Tripper) of Royal Enfield Himalayan 450, Guerrilla 450 and Bear 650 motorcycles, over the bike's own Wi-Fi.
 
 Short video of the app connecting to the bike: https://youtu.be/wqzyT9107rk
 
-NEW IN 1.0.5 (what to look at)
-- Optional tips: Settings > Support (4 consumable in-app purchases). They are a pure thank-you: they unlock no content or features, the app keeps no record of them, and every feature stays free.
-- Shortcuts and Siri actions: start a free ride, navigate to a favorite, a saved route or a place, ride status, stop the ride.
-- Quick Ride home-screen widget: Home, Work, Free Ride, Fuel.
-- Turn arrow on the route line, smarter rerouting, Wi-Fi drop tolerance.
+NEW IN 1.1.0 (what to look at)
+- Dash map: tilted 3D view, optional compass on the bottom row (Settings > Map), sunset time when you arrive after dark.
+- Voice guidance: Brazilian Portuguese and Hindi (10 languages), English in miles, optional spoken speed-limit warning (Settings > Voice guidance).
+- Sharing: the app now opens .gpx files from other apps (share sheet / "Open in"; document type com.topografix.gpx), and its share extension accepts Kurviger and Calimoto route links. For a shared link the app requests only that link (for Calimoto also the route file the page points to) to read the route; no location or user data is sent. To try it: share any .gpx file from Files to TripperDash++; it lands in Saved routes.
+- Optional tips (Settings > Support, 4 consumable in-app purchases) are unchanged from 1.0.5: a pure thank-you that unlocks nothing; every feature stays free.
 
 HOW TO TEST WITHOUT THE MOTORCYCLE (Demo mode)
 1. Tap the gear icon (top right) to open Settings. In "Bikes", turn on "Demo mode".
@@ -40,7 +40,7 @@ Shares the app's own log through the share sheet, only when the user taps it. Hi
 Privacy policy: https://tripperdash.kolaczek.cz/privacy.html
 "Royal Enfield" and "Tripper" are trademarks of their owners. TripperDash++ is an independent app, not affiliated with Royal Enfield.
 ```
-[3472 chars, field max 4000]
+[3869 chars, field max 4000]
 
 ---
 
