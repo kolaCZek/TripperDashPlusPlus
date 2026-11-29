@@ -11,9 +11,9 @@ dark tile couldn't clobber the light PNG at the same (z, x, y). That test
 Now both palettes render from the SAME raw OSM Carto tile — the dark map
 is produced by a composite-time colour transform (`TileColorTransform`),
 not a second download — so `MapStyle.tileCacheNamespace` returns the SAME
-string (`"osm"`) for both. The new invariant this file pins:
+string (`"ofm-bright"`) for both. The new invariant this file pins:
 
-  * both styles resolve to the one `"osm"` namespace;
+  * both styles resolve to the one `"ofm-bright"` namespace;
   * light and dark therefore SHARE one file at a given (z, x, y) — a write
     under one palette is readable under the other (the whole efficiency
     win: one fetch, one cached PNG serves both);
@@ -40,7 +40,7 @@ def tile_cache_namespace(style: str) -> str:
     composite-time recolour of the same OSM tile, not a separate fetch.
     """
     assert style in ("light", "dark"), f"unknown style {style!r}"
-    return "osm"
+    return "ofm-bright"
 
 
 def disk_cache_path(base: Path, style: str, z: int, x: int, y: int) -> Path:
@@ -86,8 +86,8 @@ class TestSharedNamespace(unittest.TestCase):
     def test_both_styles_resolve_to_one_osm_namespace(self):
         """The crux of the shared-cache design: light and dark map to the
         SAME namespace, so the fetcher/disk never double-stores a tile."""
-        self.assertEqual(tile_cache_namespace("light"), "osm")
-        self.assertEqual(tile_cache_namespace("dark"), "osm")
+        self.assertEqual(tile_cache_namespace("light"), "ofm-bright")
+        self.assertEqual(tile_cache_namespace("dark"), "ofm-bright")
         self.assertEqual(
             tile_cache_namespace("light"), tile_cache_namespace("dark")
         )

@@ -67,7 +67,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     /// and filesystem-safe. Change it only when the underlying tile
     /// PROVIDER changes (so stale tiles from the old provider don't get
     /// read as the new one).
-    var tileCacheNamespace: String { "osm" }
+    var tileCacheNamespace: String { "ofm-bright" }
 
     /// Tile provider URL template. `{s}` (optional) is a subdomain shard,
     /// `{z}`/`{x}`/`{y}` the slippy-map address. Substituted in
@@ -75,10 +75,13 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     /// because Dark is synthesised from it (see `colorTransform`), not
     /// fetched separately.
     var tileURLTemplate: String {
-        // OSM Carto standard raster, keyless XYZ. No `{s}` shard (the
-        // canonical host is a single `tile.openstreetmap.org`). Same URL
-        // for both palettes: the bytes are palette-independent.
-        return "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        // OpenFreeMap "Bright" (OSM Bright on OpenMapTiles), rendered to
+        // 256 px raster tiles by tileserver-gl behind nginx with a 30-day
+        // cache. Same URL for both palettes: the bytes are
+        // palette-independent.
+        // ponytail: test host on our own server for the ride test; a real
+        // release needs a production tile host (or a raster provider).
+        return "https://hermes.kolaczek.cz/tiles/bright/{z}/{x}/{y}.png"
     }
 
     /// Subdomain shards for the `{s}` placeholder. OSM Carto's canonical
@@ -111,8 +114,8 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     /// anymore — we no longer use CARTO basemaps.)
     var attribution: String {
         switch self {
-        case .light: return "© OpenStreetMap contributors"
-        case .dark:  return "© OpenStreetMap contributors"
+        case .light: return "OpenFreeMap © OpenMapTiles © OpenStreetMap"
+        case .dark:  return "OpenFreeMap © OpenMapTiles © OpenStreetMap"
         }
     }
 
@@ -145,9 +148,9 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     /// so network drop-outs blend in instead of glaring. Palette-
     /// independent precisely because it is a PRE-transform colour.
     var landFill: CGColor {
-        // OSM Carto land / populated-area fill. The dark palette inverts
-        // this to ~#120F09 via the composite recolour.
-        return CGColor(red: 242.0/255, green: 239.0/255, blue: 233.0/255, alpha: 1.0)
+        // OSM Bright background (#F8F4F0). The dark palette inverts it
+        // via the composite recolour.
+        return CGColor(red: 248.0/255, green: 244.0/255, blue: 240.0/255, alpha: 1.0)
     }
 
     /// Frame clear colour in `renderMapViewToPixelBuffer`, visible at the
