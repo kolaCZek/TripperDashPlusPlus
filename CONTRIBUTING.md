@@ -22,7 +22,7 @@ This is the **most valuable** contribution right now. The Guerrilla 450, Himalay
 - Bike model + Tripper firmware
 - Steps to reproduce
 - Expected vs actual behavior
-- App version from Settings → About (`version (build) · commit`)
+- App version from Settings → About (`version · commit`)
 - Logs, if you can — Console.app on a Mac (subsystem `eu.kolaczek.tripperdashpp`); in a Debug or TestFlight build also Settings → Diagnostics → Export log (App Store builds don't have it; the log is everything since the app was last launched, so export before closing it)
 
 ### 💡 I have a feature idea
