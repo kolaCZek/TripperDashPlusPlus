@@ -269,6 +269,12 @@ final class MapViewSource: NSObject, FrameSource {
     static let coarseLayerZoom = 13
     static let baseLayerZoom = 15
     static let fineLayerZoom = 16
+    /// Grid side of the z=13 / z=16 tiles baked around the rider.
+    static let positionGridSide = 7
+    /// Effective zoom where the fine (z=16) layer takes over, and the
+    /// hysteresis half-width around the layer band edges.
+    static let fineEdge: CGFloat = 1.15
+    static let layerMargin: CGFloat = 0.08
 
     enum TileLayer { case coarse, base, fine }
 
@@ -291,8 +297,8 @@ final class MapViewSource: NSObject, FrameSource {
         // BELOW the resting autozoom band avoids a base/fine quality
         // flicker when the zoom breathes around the handoff at standstill.
         let coarseEdge: CGFloat = 0.85
-        let fineEdge: CGFloat = 1.15
-        let margin: CGFloat = 0.08   // hysteresis half-width
+        let fineEdge = Self.fineEdge
+        let margin = Self.layerMargin
 
         switch activeLayer {
         case .coarse:
@@ -642,6 +648,7 @@ final class MapViewSource: NSObject, FrameSource {
         routeTileCache = cache
         coarseTileCache = nil
         fineTileCache = nil
+        finePositionCache = nil
         activeLayer = .base
         lastTileHintIndex = 0
         lastTileExtendAt = nil
@@ -768,6 +775,13 @@ final class MapViewSource: NSObject, FrameSource {
     /// in-flight reroute bake / defer it to `didBecomeActive`).
     private func restyleCurrentRoute() {
         let style = currentStyle
+        // Free ride: an empty cache whose z=15 rescue tile is in the old
+        // palette. A fresh one re-bakes it (z=13 / z=16 follow the style in
+        // `positionCache`), so the map isn't a patchwork of both palettes.
+        if currentRoute == nil, let cache = routeTileCache, cache.tiles.isEmpty, cache.style != style {
+            routeTileCache = RouteTileCache(style: style)
+            lastPositionFallbackAt = nil
+        }
         // Not navigating yet: nothing to re-bake. The next prerender (when
         // navigation starts) will pick up `currentStyle`. We still flip
         // the vector-fallback colours immediately via currentStyle.
@@ -1014,8 +1028,9 @@ final class MapViewSource: NSObject, FrameSource {
         // is the heaviest bake (7×7 distinct tiles per composite): zoomed
         // all the way in, the renderer falls back to the base z=15 layer.
         // Coarse comes back lazily on the next zoom-out (`ensureCoarseLayer`).
-        // ponytail: fine layer returns only on the next style switch / ride
-        // start; bake it lazily later if riders miss the extra sharpness.
+        // Zoomed in, `drawTileCacheFrame` draws the z=16 tile baked around
+        // the rider instead (`finePositionTile`) until the next style switch
+        // / ride start brings the route's fine layer back.
         setTileCache(fresh, buildLayers: false)
     }
 
@@ -1479,7 +1494,15 @@ extension MapViewSource {
             drawVectorOnlyFrame(into: ctx)
             return
         }
-        finePositionCache = nil                      // back on the corridor: free the off-route z=16 bitmap
+        // Zoomed in with no route z=16 tile here (the fine layer is not
+        // rebuilt after a reroute or leg change, or is still baking): the
+        // z=16 tile around the rider, the route's own tiles under it.
+        if drawCache !== fineTileCache, let (fineTile, fineImage) = finePositionTile(rider: fix.coordinate) {
+            drawProjectedTile(fineTile, image: fineImage, riderCoord: fix.coordinate, into: ctx,
+                              underlays: perspectiveUnderlays(main: fineTile, rider: fix.coordinate,
+                                                              excluding: nil))
+            return
+        }
         drawProjectedTile(refTile, image: cg, riderCoord: fix.coordinate, into: ctx,
                           underlays: perspectiveUnderlays(main: refTile, rider: fix.coordinate,
                                                           excluding: drawCache))
@@ -1513,23 +1536,21 @@ extension MapViewSource {
         // coalesced inside the cache; no-op when already covered).
         ensurePositionFallbackTile(near: fix.coordinate)
 
-        // Draw the covering position tile if we have one, else vector.
-        guard let tile = cache.coveringPositionFallbackTile(for: fix.coordinate),
-              let cg = cache.positionFallbackDecodedImage()?.cgImage else {
-            drawVectorOnlyFrame(into: ctx)
+        var base: (RouteTile, CGImage)?
+        if let tile = cache.coveringPositionFallbackTile(for: fix.coordinate),
+           let cg = cache.positionFallbackDecodedImage()?.cgImage { base = (tile, cg) }
+        // Zoomed in (free ride rests at 1.5–2×), the z=15 tile is upscaled
+        // and blurry (#257): the z=16 one instead, the z=15 one under it for
+        // the far tilted view.
+        if let (fineTile, fineImage) = finePositionTile(rider: fix.coordinate) {
+            let under: [(RouteTile, CGImage)] = activeGround == nil ? [] :
+                perspectiveUnderlays(main: fineTile, rider: fix.coordinate, excluding: nil) + (base.map { [$0] } ?? [])
+            drawProjectedTile(fineTile, image: fineImage, riderCoord: fix.coordinate, into: ctx, underlays: under)
             return
         }
-        // Zoomed in (free ride rests at 1.5–2×), the z=15 tile is upscaled
-        // and blurry (#257). Draw a z=16 tile baked around the rider instead
-        // once it covers the flat view; the z=15 one stays under it for the
-        // far tilted view.
-        if activeLayer == .fine, let fine = positionCache(zoom: Self.fineLayerZoom, rider: fix.coordinate),
-           let fineTile = fine.coveringPositionFallbackTile(for: fix.coordinate),
-           tileCovers(fineTile, rider: fix.coordinate, points: footprint(tilt: 0)),
-           let fineImage = fine.positionFallbackDecodedImage()?.cgImage {
-            let under = perspectiveUnderlays(main: fineTile, rider: fix.coordinate, excluding: nil)
-            drawProjectedTile(fineTile, image: fineImage, riderCoord: fix.coordinate, into: ctx,
-                              underlays: under.isEmpty ? [] : under + [(tile, cg)])
+        // Draw the covering position tile if we have one, else vector.
+        guard let (tile, cg) = base else {
+            drawVectorOnlyFrame(into: ctx)
             return
         }
         drawProjectedTile(tile, image: cg, riderCoord: fix.coordinate, into: ctx,
@@ -4037,7 +4058,7 @@ extension MapViewSource {
         var cache = fine ? finePositionCache : coarsePositionCache
         var bakedAt = fine ? lastFinePositionAt : lastCoarsePositionAt
         if cache?.style != currentStyle {
-            cache = RouteTileCache(style: currentStyle, zoom: zoom, gridSide: 7)
+            cache = RouteTileCache(style: currentStyle, zoom: zoom, gridSide: Self.positionGridSide)
             bakedAt = nil                            // bake the new palette at once
         }
         guard let cache else { return nil }
@@ -4051,6 +4072,16 @@ extension MapViewSource {
         return cache
     }
 
+    /// The z=16 tile around the rider, when the zoom asks for the fine layer
+    /// and the tile covers the flat view (else nil: draw z=15).
+    private func finePositionTile(rider: CLLocationCoordinate2D) -> (RouteTile, CGImage)? {
+        guard activeLayer == .fine, let cache = positionCache(zoom: Self.fineLayerZoom, rider: rider),
+              let tile = cache.coveringPositionFallbackTile(for: rider),
+              tileCovers(tile, rider: rider, points: footprint(tilt: 0)),
+              let image = cache.positionFallbackDecodedImage()?.cgImage else { return nil }
+        return (tile, image)
+    }
+
     /// The tile's bitmap rect in its own px, rider at the origin (Y-down),
     /// placed by the delta from the tile's geographic centre to the rider.
     fileprivate func tileRect(_ tile: RouteTile, rider: CLLocationCoordinate2D) -> CGRect {
@@ -4058,9 +4089,8 @@ extension MapViewSource {
         let dy = -(tile.center.latitude  - rider.latitude)  * tile.pxPerDegLat   // Y-DOWN: north = -y
         let tw = tile.pixelSize.width
         let th = tile.pixelSize.height
-        // For OSM stitches `centerPixel` is the exact bitmap midpoint, so
-        // mpX/mpY are 0; kept general for any tile whose centre isn't
-        // pixel-aligned.
+        // OSM stitches paint whole-pixel tile offsets, so `centerPixel` is
+        // up to half a pixel off the bitmap midpoint.
         let mpX = tw / 2 - tile.centerPixel.x
         let mpY = th / 2 - tile.centerPixel.y
         return CGRect(x: CGFloat(dx) - tw / 2 + mpX, y: CGFloat(dy) - th / 2 + mpY,

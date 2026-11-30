@@ -145,11 +145,14 @@ def painted_region(anchor, grid_side: int, zoom: int = ZOOM):
     half = grid_side // 2
     tlx = math.floor(fx) - half
     tly = math.floor(fy) - half
-    po_x = bs / 2 - (fx - tlx) * TILE_PIXELS
-    po_y = bs / 2 - (fy - tly) * TILE_PIXELS
+    # Swift `.rounded()`: whole-pixel paint offsets (half away from zero).
+    rnd = lambda v: math.copysign(math.floor(abs(v) + 0.5), v)
+    po_x = rnd(bs / 2 - (fx - tlx) * TILE_PIXELS)
+    po_y = rnd(bs / 2 - (fy - tly) * TILE_PIXELS)
     xlo, xhi = max(0.0, po_x), min(bs, po_x + bs)
     ylo, yhi = max(0.0, po_y), min(bs, po_y + bs)
-    return xlo, xhi, ylo, yhi, bs / 2.0
+    # `centerPixel`: where the anchor landed (within 0.5 px of the midpoint).
+    return xlo, xhi, ylo, yhi, (po_x + (fx - tlx) * TILE_PIXELS, po_y + (fy - tly) * TILE_PIXELS)
 
 
 def frame_corner_black_count(rider, heading_deg, zoom, anchor, grid_side: int, osm_zoom: int = ZOOM) -> int:
@@ -178,8 +181,8 @@ def frame_corner_black_count(rider, heading_deg, zoom, anchor, grid_side: int, o
         vy = (sy - puck[1]) / zoom
         ox = vx * cos_ - vy * sin_
         oy = vx * sin_ + vy * cos_
-        bx = ctr + (ox - dx)
-        by = ctr + (oy - dy)
+        bx = ctr[0] + (ox - dx)
+        by = ctr[1] + (oy - dy)
         if not (xlo <= bx <= xhi and ylo <= by <= yhi):
             black += 1
     return black
@@ -372,8 +375,10 @@ def test_painted_region_is_symmetric_for_odd_grid():
     # Worst fractional placements: anchor tile fraction near 0 and near 1.
     for anchor in [(50.2500, 14.1000), (50.2333, 14.0845), (50.2401, 14.1099)]:
         xlo, xhi, ylo, yhi, ctr = painted_region(anchor, grid)
-        left, right = ctr - xlo, xhi - ctr
-        top, bottom = ctr - ylo, yhi - ctr
+        left, right = ctr[0] - xlo, xhi - ctr[0]
+        top, bottom = ctr[1] - ylo, yhi - ctr[1]
+        # Whole-pixel paint offsets: the centre stays within 0.5 px of the midpoint.
+        assert abs(ctr[0] - bs / 2) <= 0.5 and abs(ctr[1] - bs / 2) <= 0.5, ctr
         # Each side must reach at least (grid//2 - 1) full tiles from the
         # centre — i.e. the frame (≈260 px half-diagonal at 0.8x) is far
         # inside the painted area on every side.
@@ -511,7 +516,7 @@ def test_layer_band_edges_match_swift():
     src = (_repo_root() / "TripperDashPP" / "Map" / "MapViewSource.swift").read_text()
     m_coarse = re.search(r"let coarseEdge: CGFloat = ([0-9.]+)", src)
     m_fine = re.search(r"let fineEdge: CGFloat = ([0-9.]+)", src)
-    m_margin = re.search(r"let margin: CGFloat = ([0-9.]+)", src)
+    m_margin = re.search(r"let layerMargin: CGFloat = ([0-9.]+)", src)
     assert m_coarse and m_fine and m_margin, "could not find layer band edges in Swift"
     assert abs(float(m_coarse.group(1)) - COARSE_EDGE) < 1e-9, m_coarse.group(1)
     assert abs(float(m_fine.group(1)) - FINE_EDGE) < 1e-9, m_fine.group(1)

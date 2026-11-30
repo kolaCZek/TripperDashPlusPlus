@@ -1408,8 +1408,11 @@ final class RouteTileCache {
         // for tx, ty in 0..<gridSide.
         let centerPxInBlockX = (fx - Double(tlx)) * Double(WebMercator.tilePixels)
         let centerPxInBlockY = (fy - Double(tly)) * Double(WebMercator.tilePixels)
-        let paintOffsetX = Double(bitmapSize) / 2.0 - centerPxInBlockX
-        let paintOffsetY = Double(bitmapSize) / 2.0 - centerPxInBlockY
+        // Rounded to whole pixels so every tile is copied, not resampled
+        // (no half-pixel blur, no land fill bleeding through the seams);
+        // `centerPixel` carries the sub-pixel remainder instead.
+        let paintOffsetX = (Double(bitmapSize) / 2.0 - centerPxInBlockX).rounded()
+        let paintOffsetY = (Double(bitmapSize) / 2.0 - centerPxInBlockY).rounded()
 
         // Assemble into one bitmap. Background light grey (matches
         // OSM Carto land color, so missing tiles blend in instead
@@ -1517,9 +1520,8 @@ final class RouteTileCache {
             center: center,
             jpeg: png,
             pixelSize: CGSize(width: bitmapSize, height: bitmapSize),
-            // Pixel-exact: we stitched the composite so that `center`
-            // lands at the bitmap midpoint. No clamp drift.
-            centerPixel: CGPoint(x: Double(bitmapSize) / 2.0, y: Double(bitmapSize) / 2.0),
+            // Where `center` landed: within half a pixel of the midpoint.
+            centerPixel: CGPoint(x: paintOffsetX + centerPxInBlockX, y: paintOffsetY + centerPxInBlockY),
             pxPerDegLon: pxPerDegLon,
             pxPerDegLat: pxPerDegLat,
             osmZoom: z

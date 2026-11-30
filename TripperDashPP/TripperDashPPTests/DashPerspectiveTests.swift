@@ -124,20 +124,23 @@ struct DashPerspectiveTests {
     }
 
     @Test func finePositionTileCoversFlatViewInAnyDirection() {
-        // Off-corridor z=16 tile (#257): 7×7 composite (1792 px), rider at the
-        // 400 m refresh ring from its centre, at the fine layer's exit zoom
-        // 1.07 (× 2^(15−16)). Holds to ~60°N; further north the edge of the
-        // ring falls back to the z=15 tile, so never void.
+        // Off-corridor / missing-fine-layer z=16 tile (#257), rider on the
+        // refresh ring from its centre, at the zoom where the fine layer is
+        // left (edge − hysteresis). Holds to ~60°N; further north the edge
+        // of the ring falls back to the z=15 tile, so never void.
         let pts = footprint(cam(0))
+        let half = Double(MapViewSource.positionGridSide * WebMercator.tilePixels) / 2
+        let zoom = MapViewSource.fineEdge - MapViewSource.layerMargin
+        let scale = zoom * pow(2, CGFloat(MapViewSource.baseLayerZoom - MapViewSource.fineLayerZoom))
         for lat in [50.0, 60.0] {
-            let fineMPerPx = 156_543.03392 * cos(lat * .pi / 180) / 65_536
-            let off = 400 / fineMPerPx
+            let off = RouteTileCache.positionFallbackRefreshRadius
+                / WebMercator.metersPerPixel(latitude: lat, zoom: MapViewSource.fineLayerZoom)
             var misses = 0
             for heading in stride(from: 0.0, to: 360, by: 15) {
                 for dir in stride(from: 0.0, to: 360, by: 45) {
                     let c = CGPoint(x: off * cos(dir * .pi / 180), y: off * sin(dir * .pi / 180))
-                    let rect = CGRect(x: c.x - 896, y: c.y - 896, width: 1792, height: 1792)
-                    if !DashPerspective.covers(rect: rect, scale: 1.07 / 2, headingDegrees: heading, points: pts) {
+                    let rect = CGRect(x: c.x - half, y: c.y - half, width: 2 * half, height: 2 * half)
+                    if !DashPerspective.covers(rect: rect, scale: scale, headingDegrees: heading, points: pts) {
                         misses += 1
                     }
                 }
