@@ -101,7 +101,8 @@ def test_frame_reuse_is_wired_to_every_setter_and_bounded():
                "setRideProgress", "setWeatherAlert", "showNotice", "setSpeedSection", "setSpeedCameras",
                "setSpeedLimits", "setSpeedLimitConfig"):
         body = decl_body(src, f"func {fn}(")
-        assert "frameDirty = true" in body, fn
+        assert "frameDirty = true" in strip_comments(body), fn
+    assert "frameDirty = true" in decl_body(src, "private func installSpeedLimits(")
     assert "frameDirty = true" in src[src.index("var perspectiveEnabled"):][:200]
     assert "frameDirty = true" in src[src.index("var bottomRow"):][:120]
     tick = decl_body(src, "private func tickOnMain()")
@@ -113,6 +114,14 @@ def test_frame_reuse_is_wired_to_every_setter_and_bounded():
         float(re.search(r"frameMaxAge: CFTimeInterval = ([\d.]+)", src).group(1)) <= 1.0
     # A restarted stream must never be handed the previous stream's last frame.
     assert "lastBuffer = nil" in decl_body(src, "func start(onFrame:")
+    assert "lastBuffer = nil" in decl_body(src, "func stop()")
+    # A failed render must not consume the pending change.
+    assert re.search(r"if let rendered \{ frameDirty = false;", tick)
+    # A cache that swaps tiles without changing their number still counts as changed.
+    rc = _src("Map/RouteTileCache.swift")
+    assert "var tiles: [RouteTile] = [] { didSet { generation &+= 1 } }" in rc
+    assert "var positionFallbackTile: RouteTile? { didSet { generation &+= 1 } }" in rc
+    assert "generation = cache.generation" in src
 
 
 def test_warp_skips_only_rows_the_sky_fully_covers():

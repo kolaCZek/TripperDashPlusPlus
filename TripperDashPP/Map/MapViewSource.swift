@@ -89,13 +89,13 @@ final class MapViewSource: NSObject, FrameSource {
     // MARK: - Fixed frame cadence
     //
     // The render Task ticks at `targetFps` (4 Hz) and emits EVERY tick —
-    // CGContext composite → VideoToolbox encode → RTP send, plus the
-    // per-frame projection kick — including at a standstill. An earlier
-    // adaptive scheme (drop to 1 Hz + skip identical frames when parked)
-    // was removed on rider request: at 526×300 the idle battery saving was
-    // negligible and the dropped cadence occasionally read as a frozen
-    // picture. A fixed 4 fps (the stock app's rate) is simpler and looks
-    // consistently live; GPS position only moves ~1 Hz anyway.
+    // VideoToolbox encode → RTP send run 4×/s, including at a standstill.
+    // An earlier adaptive scheme (drop to 1 Hz + skip identical frames when
+    // parked) was removed on rider request: the dropped CADENCE occasionally
+    // read as a frozen picture. That is not what happens now: the cadence is
+    // fixed, and only the CGContext composite is skipped when nothing a
+    // frame shows has changed (the last buffer is encoded again; see "Frame
+    // reuse"). A fixed 4 fps (the stock app's rate) looks consistently live.
 
     /// Stream start on the same monotonic clock — PTS base so RTP 90 kHz
     /// timestamps stay real-time-correct.
@@ -380,20 +380,17 @@ final class MapViewSource: NSObject, FrameSource {
 
     private struct CacheKey: Equatable {
         var id: ObjectIdentifier?
-        var tiles = 0
-        var positionLat: Double?, positionLon: Double?
+        var generation = 0
         init(_ cache: RouteTileCache?) {
             guard let cache else { return }
             id = ObjectIdentifier(cache)
-            tiles = cache.tiles.count
-            positionLat = cache.positionFallbackTile?.center.latitude
-            positionLon = cache.positionFallbackTile?.center.longitude
+            generation = cache.generation
         }
     }
 
     /// Everything that changes by itself between two ticks and shows in the
-    /// frame, quantised below a visible step (heading 0.05° ≈ 0.2 px at the
-    /// frame edge, zoom 0.05 %).
+    /// frame, quantised below a visible step (heading 0.05° ≈ 0.3 px at the
+    /// frame corner, zoom 0.0005 absolute).
     private struct FrameInputs: Equatable {
         var heading: Int, zoom: Int
         var fix: [Double]          // lat, lon, speed, course (not the timestamp)
@@ -673,6 +670,7 @@ final class MapViewSource: NSObject, FrameSource {
         self.frameIndex = 0
         self.lastBuffer = nil
         self.frameDirty = true
+        self.renderSumMs = 0; self.renderMaxMs = 0; self.renderedFrames = 0; self.reusedFrames = 0
         self.streamStartMediaTime = CACurrentMediaTime()
         preparePool()
         subscribeLocation()
@@ -766,6 +764,7 @@ final class MapViewSource: NSObject, FrameSource {
                 await coarse.prerender(route: route) { _ in }
             }
             coarseBakeInFlight = false
+            frameDirty = true                  // `positionLayerTile` stops standing in for it
             // Same stale guards as every other late install: a palette
             // switch or route change during the bake discards it.
             guard style == currentStyle, currentRoute === route,
@@ -1326,11 +1325,12 @@ extension MapViewSource {
             rendered = lastBuffer
             reusedFrames += 1
         } else {
-            frameDirty = false
             rendered = renderMapViewToPixelBuffer()
-            if let rendered { lastBuffer = rendered; lastInputs = inputs; lastRenderAt = now }
+            // Cleared only by a frame that came out: a failed render keeps the
+            // change pending instead of re-sending the pre-change buffer.
+            if let rendered { frameDirty = false; lastBuffer = rendered; lastInputs = inputs; lastRenderAt = now }
             let renderMs = Int((CACurrentMediaTime() - now) * 1000)
-            renderSumMs += renderMs; renderMaxMs = max(renderMaxMs, renderMs); renderedFrames += 1
+            if rendered != nil { renderSumMs += renderMs; renderMaxMs = max(renderMaxMs, renderMs); renderedFrames += 1 }
             if renderMs > 1000 / targetFps {   // over its slot: the dash drops below targetFps
                 log.notice("render \(renderMs, privacy: .public) ms (3D=\(self.activeGround != nil, privacy: .public), \(self.drawnSource, privacy: .public)\(self.renderStages, privacy: .public), \(Self.buildConfig, privacy: .public))")
             }
@@ -2782,6 +2782,7 @@ extension MapViewSource {
     }
 
     private func installSpeedLimits(_ data: SpeedLimitData, wayGrid: SegmentGrid?, roadGrid: SegmentGrid?) {
+        frameDirty = true                      // the sign can change at a standstill
         speedLimitWays = data.limits
         speedLimitRoads = data.roads
         speedLimitWayGrid = wayGrid
