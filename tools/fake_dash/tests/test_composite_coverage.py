@@ -726,18 +726,14 @@ FINE_BAND = [FINE_EDGE - LAYER_MARGIN, FINE_EDGE, 1.18, FINE_EDGE + LAYER_MARGIN
 
 # Today's multi-heading black-frame counts for geometry this change leaves
 # alone — recorded, not wished away. Base 5x5 / 700 m / wings goes
-# cosmetically black at the 0.77-0.8 coarse handoff (the review's C9); fine
-# 7x7 / 700 m does the same at its lower hysteresis edge 1.07-1.15, with or
-# without wing rows (an on-route rider's tile is always a main-row one).
-# Both may only get better. Unlisted zooms must be 0.
+# cosmetically black at the 0.77-0.8 coarse handoff (the review's C9); it
+# may only get better. Fine 7x7 / 700 m is black-free since its edge moved
+# to 1.4 (#257). Unlisted zooms must be 0.
 BASE_TODAY = {
     "ROUTE": {COARSE_EDGE - LAYER_MARGIN: 4},
     "ZIGZAG": {COARSE_EDGE - LAYER_MARGIN: 38, 0.8: 4},
 }
-FINE_TODAY = {
-    "ROUTE": {FINE_EDGE - LAYER_MARGIN: 24, FINE_EDGE: 2},
-    "ZIGZAG": {FINE_EDGE - LAYER_MARGIN: 80, FINE_EDGE: 4},
-}
+FINE_TODAY = {"ROUTE": {}, "ZIGZAG": {}}
 
 
 @pytest.mark.parametrize("name,route", [("ROUTE", ROUTE), ("ZIGZAG", ZIGZAG)])

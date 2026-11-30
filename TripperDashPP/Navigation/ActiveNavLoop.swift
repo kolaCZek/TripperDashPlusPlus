@@ -491,9 +491,6 @@ final class ActiveNavLoop {
         }()
         let overlay = MapViewSource.NavOverlayState(
             kind: arrowKind ?? kind,   // the arrow's kind (roundabout length) matches its node
-            distanceMeters: distNext,
-            roadName: roadName,
-            unitsImperial: settings.units == .imperial,
             maneuverNode: arrowNode,
             sunsetText: settings.weatherAlertsEnabled ? cachedSunsetText(nav: nav, eta: etaDate) : nil
         )

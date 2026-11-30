@@ -257,9 +257,9 @@ CONTRAST, CONTRAST_DIVISOR = parse_swift_matrix("contrast")
 
 
 class TestContrastLift(unittest.TestCase):
-    """`contrast` runs on every composite before the palette transform:
-    white stays white, everything else darkens, order is kept, and the dark
-    palette built on top of it still reads dark."""
+    """`contrast` runs on light-palette composites (the dark ones get
+    `darkInvert` instead): white stays white, everything else darkens,
+    order is kept."""
 
     def c(self, r, g, b):
         return apply_matrix((r, g, b, 255), CONTRAST, CONTRAST_DIVISOR)
@@ -279,10 +279,6 @@ class TestContrastLift(unittest.TestCase):
         outs = [self.c(v, v, v)[0] for v in range(0, 256, 5)]
         self.assertEqual(outs, sorted(outs))
 
-    def test_dark_palette_on_top_still_dark(self):
-        land = self.c(0xF2, 0xEF, 0xE9)
-        r, g, b, _ = apply_matrix(land, MATRIX, DIVISOR)
-        self.assertLess(max(r, g, b), 40)
 
 
 if __name__ == "__main__":

@@ -647,7 +647,10 @@ final class MapViewSource: NSObject, FrameSource {
         routeTileCache = cache
         coarseTileCache = nil
         fineTileCache = nil
-        finePositionCache = nil
+        // The position tiles follow the rider, not the route: kept across a
+        // reroute and ride start (a sharp tile stays up), freed when the
+        // ride stops.
+        if cache == nil { finePositionCache = nil; coarsePositionCache = nil }
         activeLayer = .base
         lastTileHintIndex = 0
         lastTileExtendAt = nil
@@ -731,6 +734,7 @@ final class MapViewSource: NSObject, FrameSource {
             }
             guard style == currentStyle, currentRoute === route else { return }
             fineTileCache = fine
+            finePositionCache = nil                  // the route's z=16 is drawn now; free the bitmap
             log.info("Fine detail layer installed: \(fine.tiles.count, privacy: .public) tiles")
         }
     }
@@ -777,9 +781,16 @@ final class MapViewSource: NSObject, FrameSource {
         // Free ride: an empty cache whose z=15 rescue tile is in the old
         // palette. A fresh one re-bakes it (z=13 / z=16 follow the style in
         // `positionCache`), so the map isn't a patchwork of both palettes.
-        if currentRoute == nil, let cache = routeTileCache, cache.tiles.isEmpty, cache.style != style {
-            routeTileCache = RouteTileCache(style: style)
-            lastPositionFallbackAt = nil
+        // Swapped in once baked: the old tile stays up meanwhile, never the
+        // vector frame.
+        if currentRoute == nil, let old = routeTileCache, old.tiles.isEmpty, old.style != style {
+            let fresh = RouteTileCache(style: style)
+            Task { @MainActor in
+                if let c = lastFix?.coordinate { await fresh.ensurePositionFallback(near: c) }
+                guard currentStyle == style, currentRoute == nil, routeTileCache === old else { return }
+                routeTileCache = fresh
+                lastPositionFallbackAt = nil
+            }
         }
         // Not navigating yet: nothing to re-bake. The next prerender (when
         // navigation starts) will pick up `currentStyle`. We still flip
@@ -1543,8 +1554,8 @@ extension MapViewSource {
         // the far tilted view. Zoomed out flat, z=13 instead of black
         // wedges past the z=15 tile.
         if let (layerTile, layerImage) = positionLayerTile(rider: fix.coordinate) {
-            let under: [(RouteTile, CGImage)] = activeGround == nil ? [] :
-                perspectiveUnderlays(main: layerTile, rider: fix.coordinate, excluding: nil) + (base.map { [$0] } ?? [])
+            var under = perspectiveUnderlays(main: layerTile, rider: fix.coordinate, excluding: nil)
+            if !under.isEmpty, let base { under.append(base) }   // empty: z=16 alone covers the view
             drawProjectedTile(layerTile, image: layerImage, riderCoord: fix.coordinate, into: ctx, underlays: under)
             return
         }
@@ -2452,17 +2463,13 @@ struct AlternativeRouteRender: Identifiable {
 // State pushed in from ActiveNavLoop on every nav tick: the maneuver node
 // for the on-route turn arrow (`drawRouteArrow`) and the sunset pill text.
 // The top-left glyph + distance + road-name overlay this state was first
-// made for was removed; only `maneuverNode`, `sunsetText` and `kind`'s
-// roundabout check in `drawRouteArrow` are read today. We
+// made for was removed, with its fields. We
 // snapshot just the values we need so we don't have to keep a strong ref
 // to the navigator.
 
 extension MapViewSource {
     struct NavOverlayState {
         var kind: ManeuverKind
-        var distanceMeters: Double  // distance to next maneuver
-        var roadName: String?       // current road, optional
-        var unitsImperial: Bool     // for distance string formatting
         /// Where the upcoming maneuver is: the on-route turn arrow is drawn
         /// there. nil = no arrow (straight on, arrival, recalculating …).
         var maneuverNode: CLLocationCoordinate2D? = nil
@@ -3976,10 +3983,8 @@ extension MapViewSource {
     }
 
     /// The z=13 (coarse) or z=16 (fine) position cache in the current
-    /// palette, asked (throttled) to keep a 7×7 tile baked around the rider.
-    // ponytail: both re-bake on the base rescue tile's 400 m refresh ring,
-    // though a 22 km z=13 tile would last far longer; add a per-layer radius
-    // if those bakes show up on battery.
+    /// palette, asked (throttled) to keep a 7×7 tile baked around the rider
+    /// (re-baked on its own refresh ring, `positionRadiusScale`).
     private func positionCache(zoom: Int, rider: CLLocationCoordinate2D) -> RouteTileCache? {
         let fine = zoom == Self.fineLayerZoom
         var cache = fine ? finePositionCache : coarsePositionCache
@@ -4008,7 +4013,7 @@ extension MapViewSource {
         let zoom: Int
         switch activeLayer {
         case .fine: zoom = Self.fineLayerZoom
-        case .coarse where activeGround == nil: zoom = Self.coarseLayerZoom
+        case .coarse where activeGround == nil && !coarseBakeInFlight: zoom = Self.coarseLayerZoom
         default: return nil
         }
         guard let cache = positionCache(zoom: zoom, rider: rider),

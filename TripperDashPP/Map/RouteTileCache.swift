@@ -1163,7 +1163,7 @@ final class RouteTileCache {
         guard !positionFallbackInFlight else { return }
         positionFallbackInFlight = true
         defer { positionFallbackInFlight = false }
-        log.info("Baking position-fallback tile (off-corridor) around rider")
+        log.info("Baking position-fallback tile (z=\(self.zoom, privacy: .public)) around rider")
         // No PNG: a position tile is never persisted, so its bitmap is kept
         // as decoded instead of encoded here and decoded again per frame.
         let baked = await Self.composite(center: coord, zoom: zoom, gridSide: gridSide, style: style, png: false)
@@ -1287,7 +1287,7 @@ final class RouteTileCache {
     ///      OSMTileFetcher). Missing tiles show the land fill — better
     ///      than a black hole over network drop.
     ///   4. Paint into a tilePixels × tilePixels CGContext at the
-    ///      offset that puts `center` at the bitmap midpoint.
+    ///      whole-pixel offset that puts `center` nearest the midpoint.
     ///   5. PNG-encode (route tiles) and wrap in a RouteTile, with the
     ///      bitmap alongside.
     ///
@@ -1380,7 +1380,8 @@ final class RouteTileCache {
     }
 
     /// CPU half of `composite`: paint the fetched tiles into one bitmap,
-    /// lift the contrast, recolour, sharpen, PNG-encode (unless `png` is false).
+    /// lift the contrast (light) or recolour (dark), sharpen, PNG-encode
+    /// (unless `png` is false).
     /// Synchronous; its only shared state is the thread-safe
     /// `DecodedTileCache`.
     nonisolated private static func stitch(
@@ -1405,7 +1406,8 @@ final class RouteTileCache {
         //   centerPxInBlock_x = (fx - tlx) * 256
         //   centerPxInBlock_y = (fy - tly) * 256
         // We want the center to land at the bitmap midpoint
-        // (bitmapSize/2, bitmapSize/2), so the paint offset is:
+        // (bitmapSize/2, bitmapSize/2), so the paint offset is (rounded,
+        // below: the centre lands within half a pixel of it):
         //   paintOffsetX = bitmapSize/2 - centerPxInBlock_x
         // Same for Y. Tiles drawn at (paintOffsetX + tx*256, paintOffsetY + ty*256)
         // for tx, ty in 0..<gridSide.
@@ -1497,11 +1499,11 @@ final class RouteTileCache {
         // semantics (water blue, parks green). `.light` has no transform
         // and skips this entirely. Done HERE — after the tiles + land
         // fill. CPU-only (vImage) so it runs while the phone is locked.
-        // See `TileColorTransform`. The contrast lift first, so both
-        // palettes get it (#257: white roads on near-white land wash out
-        // in the dash's 4:2:0 H.264).
-        TileColorTransform.contrast.applyInPlace(to: ctx)
-        style.colorTransform?.applyInPlace(to: ctx)
+        // See `TileColorTransform`. The light palette gets the contrast lift
+        // instead (#257: white roads on near-white land wash out in the
+        // dash's 4:2:0 H.264); before the invert it would brighten the dark
+        // map 1.5× (glare at night).
+        (style.colorTransform ?? TileColorTransform.contrast).applyInPlace(to: ctx)
         TileColorTransform.sharpenInPlace(ctx)
 
         guard let outImage = ctx.makeImage() else { return nil }

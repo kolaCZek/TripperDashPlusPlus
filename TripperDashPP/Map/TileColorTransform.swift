@@ -35,8 +35,8 @@ import CoreGraphics
 import Foundation
 
 /// A recolour applied in place to an assembled tile composite: `.contrast`
-/// on every composite, then `.darkInvert` for the dark palette (`.light`
-/// uses `nil`, no second pass). Parameterised as a vImage integer matrix so it stays on the
+/// for the light palette (`MapStyle.colorTransform` nil), `.darkInvert`
+/// for the dark one. Parameterised as a vImage integer matrix so it stays on the
 /// CPU and runs while the device is locked.
 nonisolated struct TileColorTransform: Sendable {
 
@@ -94,8 +94,8 @@ nonisolated struct TileColorTransform: Sendable {
         divisor: 256
     )
 
-    /// Contrast lift towards white, applied to every composite before the
-    /// palette transform: `out = 1.5·in − 127.5` per channel, so white
+    /// Contrast lift towards white for the light palette (the dark one
+    /// gets `darkInvert` instead): `out = 1.5·in − 127.5` per channel, so white
     /// stays white and the rest darkens (OSM Carto land #F2EFE9 → #EBE7DE),
     /// raising the faint white-road-on-land contrast that the dash's 4:2:0
     /// H.264 otherwise washes out (#257 audit). Same layout as
@@ -140,12 +140,9 @@ nonisolated struct TileColorTransform: Sendable {
     /// Requirements (all satisfied by `RouteTileCache.stitch`'s
     /// context): 8-bit ARGB8888, `premultipliedLast`, a readable backing
     /// store (`context.data != nil`, true for a CG-allocated bitmap
-    /// context). Safe to call *between* the tile draw and the attribution
-    /// draw — vImage reads and writes the same buffer (a per-pixel matrix
-    /// multiply is order-independent, so in-place is defined), and any
-    /// CoreGraphics drawing that follows sees the recoloured pixels and
-    /// is itself untouched. No-op cost is zero because `.light` returns a
-    /// `nil` transform upstream and never calls this.
+    /// context). vImage reads and writes the same buffer (a per-pixel
+    /// matrix multiply is order-independent, so in-place is defined), and
+    /// any CoreGraphics drawing that follows sees the recoloured pixels.
     func applyInPlace(to context: CGContext) {
         guard let data = context.data else { return }
         var buffer = vImage_Buffer(
