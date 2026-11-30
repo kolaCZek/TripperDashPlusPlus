@@ -361,6 +361,9 @@ final class MapViewSource: NSObject, FrameSource {
     /// What the last frame drew ("route z=16", "rider z=16", "vector" …),
     /// logged on change so a ride log names the layer behind a blur.
     private var drawnSource = ""
+    /// Where the last 3D frame's time went, for the slow-render log.
+    private var renderStartedAt: CFTimeInterval = 0
+    private var renderStages = ""
     fileprivate func noteSource(_ source: String) {
         guard source != drawnSource else { return }
         drawnSource = source
@@ -1176,6 +1179,11 @@ extension MapViewSource {
 extension MapViewSource {
     /// Tick-to-tick gap that counts as a render stall (2 frame slots).
     static let renderStallLogMs = 500
+    #if DEBUG
+    static let buildConfig = "Debug"
+    #else
+    static let buildConfig = "Release"
+    #endif
 
     /// Render loop via Swift Concurrency Task + Task.sleep, on
     /// `SuspendingClock` — in practice the same uptime base as
@@ -1255,7 +1263,7 @@ extension MapViewSource {
         let rendered = renderMapViewToPixelBuffer()
         let renderMs = Int((CACurrentMediaTime() - now) * 1000)
         if renderMs > 1000 / targetFps {   // over its slot: the dash drops below targetFps
-            log.notice("render \(renderMs, privacy: .public) ms (3D=\(self.activeGround != nil, privacy: .public), \(self.drawnSource, privacy: .public))")
+            log.notice("render \(renderMs, privacy: .public) ms (3D=\(self.activeGround != nil, privacy: .public), \(self.drawnSource, privacy: .public)\(self.renderStages, privacy: .public), \(Self.buildConfig, privacy: .public))")
         }
         guard let buffer = rendered else {
             // Otherwise a missing frame would show up only as an
@@ -1286,6 +1294,8 @@ extension MapViewSource {
     }
 
     private func renderMapViewToPixelBuffer() -> CVPixelBuffer? {
+        renderStartedAt = CACurrentMediaTime()
+        renderStages = ""
         guard let pool = pixelBufferPool else { return nil }
         var pb: CVPixelBuffer?
         let r = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb)
@@ -3937,12 +3947,16 @@ extension MapViewSource {
         let p = DashPerspective(tilt: tilt, frame: frameSize, puck: puckCenter)
         framePerspective = p
         g.flush()
+        let t0 = CACurrentMediaTime()
         p.warp(ground: src.assumingMemoryBound(to: UInt8.self), groundBytesPerRow: g.bytesPerRow,
                groundWidth: g.width, groundHeight: g.height, anchor: DashPerspective.groundAnchor,
                into: dst.assumingMemoryBound(to: UInt8.self), frameBytesPerRow: ctx.bytesPerRow)
+        let t1 = CACurrentMediaTime()
         let sky = currentStyle.skyColors
         p.applySky(frame: dst.assumingMemoryBound(to: UInt8.self), bytesPerRow: ctx.bytesPerRow,
                    top: sky.top, horizon: sky.horizon, scratch: &skyScratch)
+        let ms = { (a: CFTimeInterval, b: CFTimeInterval) in Int((b - a) * 1000) }
+        renderStages = ", ground \(ms(renderStartedAt, t0)) warp \(ms(t0, t1)) sky \(ms(t1, CACurrentMediaTime())) ms"
     }
 
     /// The tilt this frame aims for before the coverage cap: the zoom curve,
