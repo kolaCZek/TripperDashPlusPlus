@@ -454,7 +454,11 @@ final class RouteTileCache {
 
     /// Built tiles only — `nearestTile` walks this. Sparse w.r.t.
     /// `allAnchors` (only baked-so-far entries appear).
-    private(set) var tiles: [RouteTile] = []
+    private(set) var tiles: [RouteTile] = [] { didSet { generation &+= 1 } }
+    /// Bumped on every change of `tiles` or the position tile (a batch can
+    /// evict and add the same number): the render loop compares it to know
+    /// whether the cache looks different. `MapViewSource.CacheKey`.
+    private(set) var generation = 0
     /// Parallel-indexed array of `Anchor.lateralRow` for each entry of
     /// `tiles[]`. 0 = main row (on-route), ±1 = lateral wing. Used by
     /// `nearestTile(to:hintIndex:)` to prefer main-row tiles even when
@@ -504,7 +508,7 @@ final class RouteTileCache {
 
     /// The current position-fallback tile, or nil if none is baked yet
     /// (or the last bake failed / went fully offline).
-    private(set) var positionFallbackTile: RouteTile?
+    private(set) var positionFallbackTile: RouteTile? { didSet { generation &+= 1 } }
 
     /// Bitmap of `positionFallbackTile`, installed with it straight from
     /// the stitch (the tile carries no PNG). The standalone slot can't use

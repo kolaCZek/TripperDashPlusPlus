@@ -44,10 +44,21 @@ def test_render_stall_logged_in_render_loop():
 
 def test_missing_frame_is_logged_once_per_run():
     tick = decl_body(_src("Map/MapViewSource.swift"), "private func tickOnMain()")
-    miss = tick[tick.index("guard let buffer = renderMapViewToPixelBuffer() else {"):]
+    miss = tick[tick.index("guard let buffer = rendered else {"):]
     assert re.search(r'if framesMissed == 0 \{\s*log\.error\("render produced no frame', miss)
     assert "framesMissed += 1" in miss[: miss.index("return")]
     assert "framesMissed = 0" in miss[miss.index("return"):]
+
+
+def test_slow_render_logged_with_mode_and_source():
+    """A render over its 250 ms slot names 3D/flat and the drawn layer, so a
+    ride log tells which path made the dash stutter (3D frame ~0.75 s)."""
+    tick = decl_body(_src("Map/MapViewSource.swift"), "private func tickOnMain()")
+    i = tick.index("rendered = renderMapViewToPixelBuffer()")
+    assert i < tick.index("let renderMs = Int((CACurrentMediaTime() - now) * 1000)") \
+        < tick.index("guard let buffer = rendered else {")
+    assert "if renderMs > 1000 / targetFps {" in tick
+    assert re.search(r'log\.notice\("render \\\(renderMs.*3D=\\\(self\.activeGround != nil.*self\.drawnSource', tick)
 
 
 def test_rtp_gap_logged_per_frame():
@@ -77,3 +88,47 @@ def test_dash_rx_gap_logged_on_receive():
 
 def test_fix_gap_still_logged():
     assert 'log.info("fix gap' in _src("App/LocationService.swift")
+
+
+def test_frame_reuse_is_wired_to_every_setter_and_bounded():
+    """A frame is re-sent instead of re-rendered only when nothing visible
+    changed. Every public setter that changes what a frame shows must mark it
+    dirty, or the dash freezes on stale content; and no frame is older than
+    `frameMaxAge` whatever else is missed."""
+    src = _src("Map/MapViewSource.swift")
+    for fn in ("applyZoomButton", "setTileCache", "setCurrentRoute", "setMapStyle", "setRoutePolyline",
+               "setFullRoute", "setTraveled", "setRouteAhead", "setAlternativeRoutes", "setNavOverlay",
+               "setRideProgress", "setWeatherAlert", "showNotice", "setSpeedSection", "setSpeedCameras",
+               "setSpeedLimits", "setSpeedLimitConfig"):
+        body = decl_body(src, f"func {fn}(")
+        assert "frameDirty = true" in strip_comments(body), fn
+    assert "frameDirty = true" in decl_body(src, "private func installSpeedLimits(")
+    assert "frameDirty = true" in src[src.index("var perspectiveEnabled"):][:200]
+    assert "frameDirty = true" in src[src.index("var bottomRow"):][:120]
+    tick = decl_body(src, "private func tickOnMain()")
+    reuse = tick[tick.index("let reuse ="):tick.index("let rendered:")]
+    for must in ("!frameDirty", "inputs == lastInputs", "perspectiveSettled", "activeNotice == nil",
+                 "zoomOsd == nil", "now - lastRenderAt < Self.frameMaxAge"):
+        assert must in reuse, must
+    assert re.search(r"frameMaxAge: CFTimeInterval = ([\d.]+)", src) and \
+        float(re.search(r"frameMaxAge: CFTimeInterval = ([\d.]+)", src).group(1)) <= 1.0
+    # A restarted stream must never be handed the previous stream's last frame.
+    assert "lastBuffer = nil" in decl_body(src, "func start(onFrame:")
+    assert "lastBuffer = nil" in decl_body(src, "func stop()")
+    # A failed render must not consume the pending change.
+    assert re.search(r"if let rendered \{ frameDirty = false;", tick)
+    # A cache that swaps tiles without changing their number still counts as changed.
+    rc = _src("Map/RouteTileCache.swift")
+    assert "var tiles: [RouteTile] = [] { didSet { generation &+= 1 } }" in rc
+    assert "var positionFallbackTile: RouteTile? { didSet { generation &+= 1 } }" in rc
+    assert "generation = cache.generation" in src
+
+
+def test_warp_skips_only_rows_the_sky_fully_covers():
+    """`warp` starts a few rows above `opaqueRow` (the sky blur reads 4 rows
+    up). The sky weight must be 1 above that line, or skipped rows would show."""
+    d = (APP / "Map/DashPerspective.swift").read_text(encoding="utf-8")
+    assert "for y in max(0, Int(opaqueRow) - 5)..<h {" in strip_comments(d)
+    k = float(re.search(r"var opaqueRow: Double \{ skyBand \* ([\d.]+) \}", d).group(1))
+    gain, power = (float(x) for x in re.search(r"min\(1, ([\d.]+) \* pow\(t, ([\d.]+)\)\)", d).groups())
+    assert gain * (1 - k) ** power >= 1.0, "sky not opaque at opaqueRow"
