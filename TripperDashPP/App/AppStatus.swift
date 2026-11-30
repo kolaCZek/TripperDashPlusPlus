@@ -2769,8 +2769,6 @@ final class AppStatus {
 
     let buildVersion: String = Bundle.main
         .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-    let buildNumber: String = Bundle.main
-        .object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
 
     /// Short git commit SHA the build was produced from. Stamped into the
     /// Info.plist at build time by `tools/stamp-git-sha.sh` (a Run Script
