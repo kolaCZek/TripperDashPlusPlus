@@ -25,6 +25,9 @@
 //      and ride alerts go over cellular while Wi-Fi is on the dash AP.
 //      Settings-only toggle; "not restricted" doesn't prove there's a
 //      signal or a SIM, only that the app is allowed to use it.
+//    • Low Power Mode — not a permission, but iOS slows the CPU while it's
+//      on and the dash map renders on the phone. Toggled only in Control
+//      Center / Settings → Battery (no public deep link), so no "Set".
 //
 
 import SwiftUI
@@ -46,6 +49,9 @@ struct PermissionsView: View {
     /// moment right after creation.
     @State private var cellularData = CTCellularData()
     @State private var cellularState: CTCellularDataRestrictedState = .restrictedStateUnknown
+    /// Re-read on foreground: pulling down Control Center to flip it
+    /// makes the scene inactive and back.
+    @State private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     var body: some View {
         NavigationStack {
@@ -91,6 +97,21 @@ struct PermissionsView: View {
                 } footer: {
                     Text("A green check means the permission is granted. “Set” asks the system for it; if it was denied earlier, iOS only lets you change it in Settings.")
                 }
+                Section {
+                    row(
+                        title: "Low Power Mode",
+                        detail: lowPowerMode
+                            ? "On. iOS slows the phone down, so the dash map can stutter. Turn it off in Control Center or Settings → Battery."
+                            : "Off — the phone runs at full speed for the dash.",
+                        granted: !lowPowerMode,
+                        actionable: false,
+                        action: {}
+                    )
+                } header: {
+                    Text("Phone")
+                } footer: {
+                    Text("Not a permission: a red cross means Low Power Mode is on.")
+                }
             }
             .navigationTitle("Permissions")
             .navigationBarTitleDisplayMode(.inline)
@@ -105,6 +126,7 @@ struct PermissionsView: View {
                 musicStatus = MPMediaLibrary.authorizationStatus()
                 liveActivitiesEnabled = ActivityAuthorizationInfo().areActivitiesEnabled
                 cellularState = cellularData.restrictedState
+                lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
             }
         }
         // Polled, not the update notifier: that callback runs on a

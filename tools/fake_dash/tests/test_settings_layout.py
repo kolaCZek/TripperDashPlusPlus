@@ -1,0 +1,73 @@
+"""Settings layout guard: Bikes and (Debug/TestFlight) Export log on the root
+page, everything else one page per category (Map, Dash display, Navigation,
+About), Support on its own.
+
+Swift doesn't compile on the Linux host, so this pins which page each
+setting lives on and that the root page stays short.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from tests.swift_source import decl_body, strip_comments
+
+SRC = strip_comments(
+    (Path(__file__).resolve().parents[3] / "TripperDashPP" / "UI" / "StreamingView.swift").read_text("utf-8")
+)
+
+
+def page(name: str) -> str:
+    return decl_body(SRC, f"private struct {name}: View")
+
+
+def test_root_has_bikes_categories_and_support_only():
+    root = decl_body(SRC, "var body: some View")
+    assert 'Text("Bikes")' in root
+    order = ("MapSettings()", "DashDisplaySettings()", "NavigationSettings()", "LogExportSection()",
+             "AboutSettings()", "SupportView()")
+    # Export log (Debug/TestFlight only) sits right above About.
+    assert [root.index(p) for p in order] == sorted(root.index(p) for p in order), order
+    # Demo mode is the only switch left on the root page.
+    assert root.count("Toggle(") == 1 and 'Toggle("Demo mode"' in root
+    assert "Picker(" not in root and "Stepper(" not in root
+
+
+def test_each_setting_on_its_page():
+    where = {
+        "MapSettings": ['Picker("Appearance"', 'Text("3D map")', 'Picker("Bottom row"', "MapCacheSection()",
+                        "openstreetmap.org/copyright"],
+        "DashDisplaySettings": ['Picker("Units"', 'Picker("Decimal separator"', 'Picker("Clock"',
+                                'Text("Incoming call")', 'Text("Weather alerts")'],
+        "NavigationSettings": ['Text("Spoken turn-by-turn")', 'Picker("Language"', 'Text("Speed cameras")',
+                               'Text("Speak speed-camera alerts")', 'Picker("Speed limit"',
+                               'Text("Speak speed-limit warnings")', '"Speeding tolerance',
+                               'Text("Auto-reroute around traffic")'],
+        "AboutSettings": ['LabeledContent("Version"', '"Report a bug"', '"Check permissions"'],
+    }
+    for name, items in where.items():
+        body = page(name)
+        for item in items:
+            assert item in body, (name, item)
+            assert SRC.count(item) == 1, ("on one page only", item)
+
+
+def test_spoken_alerts_sit_under_their_alert():
+    nav = page("NavigationSettings")
+    # A speak toggle only shows when there is a voice and the alert it speaks is on.
+    cam = nav[:nav.index('Text("Speak speed-camera alerts")')]
+    assert "voiceEnabled && status.dashNavSettings.speedCamerasEnabled" in cam[cam.rindex("if "):]
+    lim = nav[:nav.index('Text("Speak speed-limit warnings")')]
+    assert "voiceEnabled && status.dashNavSettings.speedLimitDisplay != .off" in lim[lim.rindex("if "):]
+    # The old cross-reference to another section is gone.
+    assert "Needs the Speed limit sign" not in SRC
+
+
+def test_moved_controls_keep_their_side_effects():
+    nav = page("NavigationSettings")
+    # The voice switch also gates the synth and silences a sentence in flight.
+    assert "status.voiceNavigator.enabled = $0" in nav
+    assert "if !$0 { status.voiceNavigator.stop() }" in nav
+    m = page("MapSettings")
+    for setter in ("status.setMapStyleMode($0)", "status.setMapPerspective($0)", "status.setBottomRow($0)"):
+        assert setter in m, setter
