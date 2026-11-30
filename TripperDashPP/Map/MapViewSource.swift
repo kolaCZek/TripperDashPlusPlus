@@ -1252,7 +1252,12 @@ extension MapViewSource {
         // 2. Render + emit this tick unconditionally (fixed 4 fps).
         let now = CACurrentMediaTime()
 
-        guard let buffer = renderMapViewToPixelBuffer() else {
+        let rendered = renderMapViewToPixelBuffer()
+        let renderMs = Int((CACurrentMediaTime() - now) * 1000)
+        if renderMs > 1000 / targetFps {   // over its slot: the dash drops below targetFps
+            log.notice("render \(renderMs, privacy: .public) ms (3D=\(self.activeGround != nil, privacy: .public), \(self.drawnSource, privacy: .public))")
+        }
+        guard let buffer = rendered else {
             // Otherwise a missing frame would show up only as an
             // unexplained `rtp gap` and be blamed on the encoder. Once per
             // run of failures, not 4× a second for the rest of the ride.
@@ -3895,7 +3900,9 @@ extension MapViewSource {
         g.fill(CGRect(origin: .zero, size: size))
         g.translateBy(x: 0, y: size.height)
         g.scaleBy(x: 1, y: -1)
-        g.interpolationQuality = .high               // as the frame context
+        // Default filtering, not `.high`: ~2M px of tiles land here every 3D
+        // frame and `warp` resamples them again; `.high` on top made a 3D
+        // frame ~0.75 s (dash ~1 fps).
         return g
     }
 

@@ -172,8 +172,15 @@ nonisolated struct DashPerspective: Sendable {
               into out: UnsafeMutablePointer<UInt8>, frameBytesPerRow fbpr: Int) {
         let w = Int(frame.width), h = Int(frame.height)
         let ax = Double(anchor.x), ay = Double(anchor.y), cx = Double(frame.width) / 2
-        var rows0 = [UnsafePointer<UInt8>](repeating: ground, count: 3), rows1 = rows0
-        var wys = [Double](repeating: 0, count: 3), scales = wys
+        // Per-row tap state in raw buffers and scalar sums, no Swift arrays
+        // or SIMD4 subscripts in the per-pixel loop: this runs on the main
+        // actor every 3D frame, and those calls weren't inlined (a 3D frame
+        // took ~0.75 s, the dash fell to ~1 fps).
+        let rows = UnsafeMutablePointer<UnsafePointer<UInt8>>.allocate(capacity: 6)   // row0 ×3, row1 ×3
+        rows.initialize(repeating: ground, count: 6)
+        let tap = UnsafeMutablePointer<Double>.allocate(capacity: 6)                   // wy ×3, scale ×3
+        tap.initialize(repeating: 0, count: 6)
+        defer { rows.deallocate(); tap.deallocate() }
         for y in 0..<h {
             let step = abs(row(Double(y) + 1).flatY - row(Double(y)).flatY)
             let n = step > 1.5 ? min(3, Int(step.rounded())) : 1
@@ -181,26 +188,29 @@ nonisolated struct DashPerspective: Sendable {
                 let r = row(Double(y) + (Double(k) + 0.5) / Double(n))
                 let sy = ay + r.flatY - 0.5
                 let y0f = sy.rounded(.down)
-                wys[k] = sy - y0f
-                rows0[k] = ground + min(max(Int(y0f), 0), gh - 1) * gbpr
-                rows1[k] = ground + min(max(Int(y0f) + 1, 0), gh - 1) * gbpr
-                scales[k] = r.scale
+                tap[k] = sy - y0f
+                tap[3 + k] = r.scale
+                rows[k] = ground + min(max(Int(y0f), 0), gh - 1) * gbpr
+                rows[3 + k] = ground + min(max(Int(y0f) + 1, 0), gh - 1) * gbpr
             }
+            let inv = 1 / Double(n)
             let dst = out + y * fbpr
             for x in 0..<w {
-                var sum = SIMD4<Double>(repeating: 0)
+                var s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0
                 for k in 0..<n {
-                    let sx = ax + (Double(x) + 0.5 - cx) * scales[k] - 0.5
-                    let x0f = sx.rounded(.down), wx = sx - x0f, wy = wys[k]
+                    let sx = ax + (Double(x) + 0.5 - cx) * tap[3 + k] - 0.5
+                    let x0f = sx.rounded(.down), wx = sx - x0f, wy = tap[k]
                     let x0 = min(max(Int(x0f), 0), gw - 1) * 4, x1 = min(max(Int(x0f) + 1, 0), gw - 1) * 4
-                    let row0 = rows0[k], row1 = rows1[k]
-                    for c in 0..<4 {
-                        let a = Double(row0[x0 + c]) * (1 - wx) + Double(row0[x1 + c]) * wx
-                        let b = Double(row1[x0 + c]) * (1 - wx) + Double(row1[x1 + c]) * wx
-                        sum[c] += a * (1 - wy) + b * wy
-                    }
+                    let a = rows[k], b = rows[3 + k]
+                    let w00 = (1 - wx) * (1 - wy), w01 = wx * (1 - wy), w10 = (1 - wx) * wy, w11 = wx * wy
+                    s0 += Double(a[x0]) * w00 + Double(a[x1]) * w01 + Double(b[x0]) * w10 + Double(b[x1]) * w11
+                    s1 += Double(a[x0 + 1]) * w00 + Double(a[x1 + 1]) * w01 + Double(b[x0 + 1]) * w10 + Double(b[x1 + 1]) * w11
+                    s2 += Double(a[x0 + 2]) * w00 + Double(a[x1 + 2]) * w01 + Double(b[x0 + 2]) * w10 + Double(b[x1 + 2]) * w11
+                    s3 += Double(a[x0 + 3]) * w00 + Double(a[x1 + 3]) * w01 + Double(b[x0 + 3]) * w10 + Double(b[x1 + 3]) * w11
                 }
-                for c in 0..<4 { dst[x * 4 + c] = UInt8(min(255, sum[c] / Double(n) + 0.5)) }
+                let p = dst + x * 4
+                p[0] = UInt8(min(255, s0 * inv + 0.5)); p[1] = UInt8(min(255, s1 * inv + 0.5))
+                p[2] = UInt8(min(255, s2 * inv + 0.5)); p[3] = UInt8(min(255, s3 * inv + 0.5))
             }
         }
     }

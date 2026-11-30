@@ -44,10 +44,21 @@ def test_render_stall_logged_in_render_loop():
 
 def test_missing_frame_is_logged_once_per_run():
     tick = decl_body(_src("Map/MapViewSource.swift"), "private func tickOnMain()")
-    miss = tick[tick.index("guard let buffer = renderMapViewToPixelBuffer() else {"):]
+    miss = tick[tick.index("guard let buffer = rendered else {"):]
     assert re.search(r'if framesMissed == 0 \{\s*log\.error\("render produced no frame', miss)
     assert "framesMissed += 1" in miss[: miss.index("return")]
     assert "framesMissed = 0" in miss[miss.index("return"):]
+
+
+def test_slow_render_logged_with_mode_and_source():
+    """A render over its 250 ms slot names 3D/flat and the drawn layer, so a
+    ride log tells which path made the dash stutter (3D frame ~0.75 s)."""
+    tick = decl_body(_src("Map/MapViewSource.swift"), "private func tickOnMain()")
+    i = tick.index("let rendered = renderMapViewToPixelBuffer()")
+    assert i < tick.index("let renderMs = Int((CACurrentMediaTime() - now) * 1000)") \
+        < tick.index("guard let buffer = rendered else {")
+    assert "if renderMs > 1000 / targetFps {" in tick
+    assert re.search(r'log\.notice\("render \\\(renderMs.*3D=\\\(self\.activeGround != nil.*self\.drawnSource', tick)
 
 
 def test_rtp_gap_logged_per_frame():
