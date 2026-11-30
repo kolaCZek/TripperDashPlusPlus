@@ -19,7 +19,6 @@ APP = pathlib.Path(__file__).resolve().parents[3] / "TripperDashPP"
 
 STATIC_COMPOSITE = "@concurrent nonisolated private static func composite("
 STITCH = "nonisolated private static func stitch("
-ATTRIBUTION = "nonisolated private static func drawAttribution("
 
 
 def _src(rel: str) -> str:
@@ -31,11 +30,9 @@ def test_composite_runs_off_main_and_touches_no_cache_state():
     body = decl_body(src, STATIC_COMPOSITE) + decl_body(src, STITCH)
     # A static takes no `self`, so it cannot reach the cache state.
     assert "self." not in body
-    # No UIKit off the main actor: ImageIO encode, CoreText attribution.
-    attribution = decl_body(src, ATTRIBUTION)
+    # No UIKit off the main actor: ImageIO encode.
     for banned in (r"\bUIImage\b", r"\.pngData\(\)", r"\bUIFont\b", r"\bUIColor\b"):
         assert not re.search(banned, body), banned
-        assert not re.search(banned, attribution), banned
     assert "CGImageDestinationFinalize(dest)" in body
     # The bake's children call the static with Sendable snapshots, not a
     # `@MainActor` closure over `self`.

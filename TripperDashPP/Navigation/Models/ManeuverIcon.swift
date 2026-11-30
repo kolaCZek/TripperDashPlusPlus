@@ -2,21 +2,12 @@
 //  ManeuverIcon.swift
 //  TripperDashPP
 //
-//  Asset-free maneuver glyph renderer for the active-nav video
-//  compositing layer, plus the wire-byte mapping that drives the
-//  dashboard's own bubble glyph via the K1G maneuver TLV
-//  (`05 02 00 01 <byte>`).
+//  `ManeuverKind` and the wire-byte mapping that drives the dashboard's
+//  own bubble glyph via the K1G maneuver TLV (`05 02 00 01 <byte>`).
+//  (The asset-free video burn-in renderer that used to live here was
+//  never drawn since the dash bubble took over, and was removed.)
 //
-//  Two complementary outputs, one shared `ManeuverKind`:
-//
-//   1. **Video burn-in** — `ManeuverIcon.draw(_:in:)` renders a 70 × 70
-//      glyph into a CGContext from pure path commands (no asset bundle,
-//      no SF Symbol rasterisation). Meant for a top-left overlay on
-//      the H.264 frame; currently unused (the `drawNavOverlay` call in
-//      `MapViewSource` is commented out, so the dash bubble is the only
-//      glyph).
-//
-//   2. **Native dash bubble** — `ManeuverKind.wireByte` returns the
+//  `ManeuverKind.wireByte` returns the
 //      catalog byte the dash firmware uses to render its own bubble
 //      glyph on the LEFT side of the screen. The mapping is sourced
 //      from the user-verified catalog at `docs/maneuver-glyphs/`
@@ -26,13 +17,8 @@
 //  every maneuver because the dash's glyph table was undocumented. The
 //  Tripper just rendered "roundabout CCW exit 1" for every step, but
 //  it didn't matter because the burned-in arrow over the video was the
-//  primary signal. With the catalog mapped we can now drive both
-//  layers; the dash bubble is the authoritative glyph and the video
-//  burn-in is kept (undrawn) as a possible fallback cue.
-//
-//  Coordinate convention for the drawer: Y-DOWN canvas where (0,0) is
-//  the top-left corner of a 70 × 70 box. Caller is responsible for
-//  translating the context to the on-screen target position.
+//  primary signal. With the catalog mapped the dash bubble is the
+//  authoritative glyph.
 //
 
 import CoreGraphics
@@ -338,209 +324,5 @@ enum ManeuverKind: Equatable {
         case .ferry:                    return "ferry"
         case .railroad:                 return "tram.fill"
         }
-    }
-}
-
-/// Asset-free path renderer. All draw methods take a CGContext positioned
-/// at the top-left of a 70 × 70 glyph box and assume Y-DOWN coords.
-///
-/// The renderer is intentionally simpler than the dash firmware's glyph
-/// table — several wire-byte variants (different roundabout exit counts,
-/// arrive-left vs arrive-right, fork variants) collapse to a single
-/// drawn glyph here. That's OK: the dash bubble is the authoritative
-/// rendering; the video burn-in (currently not drawn) was a fallback so
-/// the rider could still see *something* if the K1G control plane stalls.
-enum ManeuverIcon {
-    /// Standard glyph size. Tuned to read cleanly at 526 × 300 on the
-    /// dash TFT (rider distance ~50 cm).
-    static let size: CGFloat = 70
-
-    /// Draws the given maneuver glyph into the provided context. Caller
-    /// is responsible for positioning (use ctx.translateBy beforehand).
-    /// Pen colour comes from `ctx.strokeColor` / `ctx.fillColor`.
-    static func draw(_ kind: ManeuverKind, in ctx: CGContext) {
-        ctx.saveGState()
-        defer { ctx.restoreGState() }
-
-        // Common pen settings — bold white arrow body; the caller draws
-        // the dark backdrop so it stays legible over any map background.
-        ctx.setLineWidth(8)
-        ctx.setLineCap(.round)
-        ctx.setLineJoin(.round)
-        ctx.setStrokeColor(red: 1, green: 1, blue: 1, alpha: 1)
-        ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
-
-        switch kind {
-        case .straight:               drawStraight(ctx)
-        case .slightLeft:             drawAngled(ctx, deltaDeg: -25)
-        case .left:                   drawTurn(ctx, isLeft: true, sharp: false)
-        case .sharpLeft:              drawTurn(ctx, isLeft: true, sharp: true)
-        case .slightRight:            drawAngled(ctx, deltaDeg:  25)
-        case .right:                  drawTurn(ctx, isLeft: false, sharp: false)
-        case .sharpRight:             drawTurn(ctx, isLeft: false, sharp: true)
-        case .uTurnLeft, .uTurnRight: drawUTurn(ctx)
-        case .mergeLeft, .mergeRight: drawMerge(ctx)
-        case .forkLeft, .forkRight, .forkStraight:
-                                      drawMerge(ctx) // visually similar
-        case .exitLeft, .exitRight:   drawExit(ctx)
-        case .roundabout:             drawRoundabout(ctx)
-        case .recalculating:          drawRecalculating(ctx)
-        case .arrive, .arriveLeft, .arriveRight:
-                                      drawArrive(ctx)
-        case .ferry, .railroad:       drawStraight(ctx) // no specific glyph yet
-        }
-    }
-
-    // MARK: - Individual glyph paths
-    //
-    // Coordinate system: 70 × 70 box, (0,0) top-left, Y down.
-    // Centre is at (35, 35). All arrows are drawn pointing in their
-    // canonical direction; rotation/mirroring is handled inline.
-
-    private static func drawStraight(_ ctx: CGContext) {
-        ctx.beginPath()
-        // Shaft
-        ctx.move(to: CGPoint(x: 35, y: 60))
-        ctx.addLine(to: CGPoint(x: 35, y: 18))
-        // Arrowhead (V shape)
-        ctx.move(to: CGPoint(x: 20, y: 30))
-        ctx.addLine(to: CGPoint(x: 35, y: 14))
-        ctx.addLine(to: CGPoint(x: 50, y: 30))
-        ctx.strokePath()
-    }
-
-    /// Diagonal arrow — used for slight left / slight right. `deltaDeg`
-    /// is the heading offset from "straight up" (negative = left).
-    private static func drawAngled(_ ctx: CGContext, deltaDeg: CGFloat) {
-        ctx.saveGState()
-        defer { ctx.restoreGState() }
-        ctx.translateBy(x: 35, y: 35)
-        ctx.rotate(by: deltaDeg * .pi / 180)
-        ctx.translateBy(x: -35, y: -35)
-        drawStraight(ctx)
-    }
-
-    /// 90° turn — used for left/right (sharp variant rotates harder).
-    private static func drawTurn(_ ctx: CGContext, isLeft: Bool, sharp: Bool) {
-        ctx.beginPath()
-        // Shaft starts at bottom centre, rises to mid, then hooks to the side.
-        let hookY: CGFloat = sharp ? 36 : 28
-        let endX: CGFloat = isLeft ? 16 : 54
-
-        ctx.move(to: CGPoint(x: 35, y: 60))
-        ctx.addLine(to: CGPoint(x: 35, y: hookY))
-        ctx.addLine(to: CGPoint(x: endX, y: hookY))
-        // Arrowhead at endX,hookY pointing horizontally (left or right).
-        let dir: CGFloat = isLeft ? -1 : 1
-        ctx.move(to: CGPoint(x: endX, y: hookY))
-        ctx.addLine(to: CGPoint(x: endX - dir * 8, y: hookY - 8))
-        ctx.move(to: CGPoint(x: endX, y: hookY))
-        ctx.addLine(to: CGPoint(x: endX - dir * 8, y: hookY + 8))
-        ctx.strokePath()
-    }
-
-    private static func drawUTurn(_ ctx: CGContext) {
-        ctx.beginPath()
-        // Right-side starting shaft going up, then 180° arc, then short
-        // left-side shaft pointing down with arrowhead.
-        ctx.move(to: CGPoint(x: 47, y: 60))
-        ctx.addLine(to: CGPoint(x: 47, y: 30))
-        // 180° arc from (47,30) clockwise to (23,30) with center (35,30) r=12.
-        ctx.addArc(center: CGPoint(x: 35, y: 30),
-                   radius: 12,
-                   startAngle: 0,
-                   endAngle: .pi,
-                   clockwise: true)
-        ctx.addLine(to: CGPoint(x: 23, y: 48))
-        // Arrowhead at (23,48) pointing down.
-        ctx.move(to: CGPoint(x: 23, y: 48))
-        ctx.addLine(to: CGPoint(x: 16, y: 40))
-        ctx.move(to: CGPoint(x: 23, y: 48))
-        ctx.addLine(to: CGPoint(x: 30, y: 40))
-        ctx.strokePath()
-    }
-
-    private static func drawMerge(_ ctx: CGContext) {
-        ctx.beginPath()
-        // A diagonal from (18,58) up-right to (35,30), then a shaft
-        // continuing up to (35,14) with arrowhead.
-        ctx.move(to: CGPoint(x: 18, y: 58))
-        ctx.addLine(to: CGPoint(x: 35, y: 30))
-        ctx.move(to: CGPoint(x: 35, y: 30))
-        ctx.addLine(to: CGPoint(x: 35, y: 14))
-        ctx.move(to: CGPoint(x: 22, y: 26))
-        ctx.addLine(to: CGPoint(x: 35, y: 14))
-        ctx.addLine(to: CGPoint(x: 48, y: 26))
-        ctx.strokePath()
-    }
-
-    private static func drawExit(_ ctx: CGContext) {
-        ctx.beginPath()
-        // Mainline goes up, exit branches off to the right at 30°.
-        // Mainline shaft (gets cut off — feels like "leaving" it).
-        ctx.move(to: CGPoint(x: 35, y: 60))
-        ctx.addLine(to: CGPoint(x: 35, y: 42))
-        // Exit branch
-        ctx.addLine(to: CGPoint(x: 55, y: 18))
-        // Arrowhead at (55,18) pointing up-right.
-        ctx.move(to: CGPoint(x: 55, y: 18))
-        ctx.addLine(to: CGPoint(x: 45, y: 17))
-        ctx.move(to: CGPoint(x: 55, y: 18))
-        ctx.addLine(to: CGPoint(x: 53, y: 28))
-        ctx.strokePath()
-    }
-
-    private static func drawRoundabout(_ ctx: CGContext) {
-        ctx.beginPath()
-        // Bottom entry shaft.
-        ctx.move(to: CGPoint(x: 35, y: 60))
-        ctx.addLine(to: CGPoint(x: 35, y: 50))
-        ctx.strokePath()
-        // Circle.
-        ctx.strokeEllipse(in: CGRect(x: 18, y: 18, width: 34, height: 34))
-        // Exit shaft to top-right with arrowhead.
-        ctx.beginPath()
-        ctx.move(to: CGPoint(x: 48, y: 22))
-        ctx.addLine(to: CGPoint(x: 60, y: 10))
-        ctx.move(to: CGPoint(x: 60, y: 10))
-        ctx.addLine(to: CGPoint(x: 50, y: 10))
-        ctx.move(to: CGPoint(x: 60, y: 10))
-        ctx.addLine(to: CGPoint(x: 60, y: 20))
-        ctx.strokePath()
-    }
-
-    private static func drawArrive(_ ctx: CGContext) {
-        // Pin shape: lollipop + tip.
-        ctx.beginPath()
-        ctx.strokeEllipse(in: CGRect(x: 23, y: 14, width: 24, height: 24))
-        ctx.move(to: CGPoint(x: 35, y: 38))
-        ctx.addLine(to: CGPoint(x: 35, y: 58))
-        ctx.strokePath()
-        // Inner dot
-        ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
-        ctx.fillEllipse(in: CGRect(x: 31, y: 22, width: 8, height: 8))
-    }
-
-    /// Spinning-compass "recalculating" glyph: a near-closed circular
-    /// arrow. Matches the dash's 0x1C bubble icon so the burned-in
-    /// fallback (if re-enabled) reads the same as the native bubble while
-    /// a reroute is in flight.
-    private static func drawRecalculating(_ ctx: CGContext) {
-        ctx.beginPath()
-        // Open circular arc (gap at the top-right where the arrowhead is).
-        ctx.addArc(center: CGPoint(x: 35, y: 35),
-                   radius: 17,
-                   startAngle: -.pi / 4,      // start just past 1 o'clock
-                   endAngle: 3 * .pi / 2,     // sweep almost all the way round
-                   clockwise: false)
-        ctx.strokePath()
-        // Arrowhead at the open end (top-right), pointing clockwise.
-        ctx.beginPath()
-        let tip = CGPoint(x: 35 + 17 * cos(-.pi / 4), y: 35 + 17 * sin(-.pi / 4))
-        ctx.move(to: tip)
-        ctx.addLine(to: CGPoint(x: tip.x - 10, y: tip.y - 2))
-        ctx.move(to: tip)
-        ctx.addLine(to: CGPoint(x: tip.x + 1, y: tip.y + 11))
-        ctx.strokePath()
     }
 }

@@ -289,6 +289,9 @@ struct StreamingView: View {
                 Text("Auto follows local sunrise and sunset from your GPS position. 3D tilts the map towards the road ahead and flattens it when you zoom out. Route progress shows the compass in free ride.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Link("Map data © OpenStreetMap contributors",
+                     destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+                    .font(.caption)
             }
 
             MapCacheSection()

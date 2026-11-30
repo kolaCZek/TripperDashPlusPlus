@@ -148,7 +148,12 @@ final class H264Encoder {
 
         // Property bag — baseline profile, low latency, average bitrate capped by DataRateLimits.
         let props: [(CFString, CFTypeRef)] = [
-            (kVTCompressionPropertyKey_RealTime, kCFBooleanTrue),
+            // Not RealTime: at 4 fps there is no latency pressure, and
+            // RealTime lets VideoToolbox trade quality for speed (#257 audit).
+            (kVTCompressionPropertyKey_RealTime, kCFBooleanFalse),
+            // …but every frame still leaves the encoder at once (no
+            // look-ahead queue holding it back).
+            (kVTCompressionPropertyKey_MaxFrameDelayCount, NSNumber(value: 0)),
             (kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse),
             (kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Baseline_AutoLevel),
             (kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: bitrate)),

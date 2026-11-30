@@ -32,10 +32,11 @@
 
 import Accelerate
 import CoreGraphics
+import Foundation
 
-/// A recolour applied in place to an assembled tile composite. Currently
-/// the only instance is `.darkInvert`; `.light` uses `nil` (no transform,
-/// no work). Parameterised as a vImage integer matrix so it stays on the
+/// A recolour applied in place to an assembled tile composite: `.contrast`
+/// on every composite, then `.darkInvert` for the dark palette (`.light`
+/// uses `nil`, no second pass). Parameterised as a vImage integer matrix so it stays on the
 /// CPU and runs while the device is locked.
 nonisolated struct TileColorTransform: Sendable {
 
@@ -92,6 +93,47 @@ nonisolated struct TileColorTransform: Sendable {
         ],
         divisor: 256
     )
+
+    /// Contrast lift towards white, applied to every composite before the
+    /// palette transform: `out = 1.5·in − 127.5` per channel, so white
+    /// stays white and the rest darkens (OSM Carto land #F2EFE9 → #EBE7DE),
+    /// raising the faint white-road-on-land contrast that the dash's 4:2:0
+    /// H.264 otherwise washes out (#257 audit). Same layout as
+    /// `darkInvert`: diagonal 1.5 × 256, the −127.5 in the alpha row.
+    // ponytail: one fixed strength; tune `384`/`-128` together (k·256,
+    // −(k−1)·128) after a ride test.
+    static let contrast = TileColorTransform(
+        matrix: [
+             384,    0,    0,   0,
+               0,  384,    0,   0,
+               0,    0,  384,   0,
+            -128, -128, -128, 256,
+        ],
+        divisor: 256
+    )
+
+    /// Mild 3×3 sharpen of a finished composite (centre 2, edge neighbours
+    /// −¼ each), so edges survive the frame's resample and the 4:2:0 H.264
+    /// on the dash (#257 audit). The kernel sums to 1: flat areas and the
+    /// opaque alpha are unchanged.
+    // ponytail: fixed strength; raise the centre/divisor pair (8/4 → 12/8
+    // halves it) if the ride test shows halos.
+    static func sharpenInPlace(_ context: CGContext) {
+        guard let data = context.data else { return }
+        let h = context.height, rowBytes = context.bytesPerRow
+        guard let scratch = malloc(rowBytes * h) else { return }
+        defer { free(scratch) }
+        var src = vImage_Buffer(data: data, height: vImagePixelCount(h),
+                                width: vImagePixelCount(context.width), rowBytes: rowBytes)
+        var dst = vImage_Buffer(data: scratch, height: src.height, width: src.width, rowBytes: rowBytes)
+        let kernel: [Int16] = [0, -1, 0,
+                               -1, 8, -1,
+                               0, -1, 0]
+        let err = vImageConvolve_ARGB8888(&src, &dst, nil, 0, 0, kernel, 3, 3, 4, nil,
+                                          vImage_Flags(kvImageEdgeExtend))
+        guard err == kvImageNoError else { return }
+        memcpy(data, scratch, rowBytes * h)
+    }
 
     /// Recolour the pixels backing `context` **in place**.
     ///

@@ -35,10 +35,9 @@
 //  provider later (self-host, a different XYZ source) is still a one-line
 //  change to `tileURLTemplate`.
 //
-//  Attribution: OSM Carto requires "© OpenStreetMap contributors".
-//  `RouteTileCache.drawAttribution` bakes `style.attribution` into the
-//  composite corner (AFTER the recolour, so its ink is in final palette)
-//  so it survives heading-up rotation.
+//  Attribution: OSM Carto requires "© OpenStreetMap contributors". It is
+//  shown in Settings → Map; a stamp baked into the composite corner never
+//  reached the dash glass (the corner is far outside the visible circle).
 //
 
 import CoreGraphics
@@ -93,7 +92,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     }
 
     /// Optional recolour applied to the assembled composite bitmap after
-    /// the tiles are drawn and before attribution. `nil` for Light (the
+    /// the tiles are drawn and `TileColorTransform.contrast`. `nil` for Light (the
     /// raw OSM tiles ARE the light palette — no work). `.darkInvert` for
     /// Dark (invert + 180° hue-rotate, so the light map becomes a legible
     /// dark one without flipping hues — water stays blue, parks green).
@@ -103,16 +102,6 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
         switch self {
         case .light: return nil
         case .dark:  return .darkInvert
-        }
-    }
-
-    /// Attribution string baked into the composite corner. OSM Carto is
-    /// OSM-derived and requires crediting OpenStreetMap. (No CARTO credit
-    /// anymore — we no longer use CARTO basemaps.)
-    var attribution: String {
-        switch self {
-        case .light: return "© OpenStreetMap contributors"
-        case .dark:  return "© OpenStreetMap contributors"
         }
     }
 
@@ -130,9 +119,6 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     //   * `voidColor` / `vectorBackground` are drawn by `MapViewSource`
     //     OUTSIDE the composite and are NOT recoloured, so they carry
     //     explicit per-palette values.
-    //   * `attribution*` ink/pill are drawn into the composite AFTER the
-    //     recolour, so they are in the FINAL palette (dark ink on the
-    //     light map, light ink on the dark map).
     //
     // The map content itself (tiles), the route polyline, and the user
     // puck are legible on both palettes and stay hard-coded at their draw
@@ -178,26 +164,6 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
         switch self {
         case .light: return (SIMD3(52, 120, 214), SIMD3(170, 205, 240))
         case .dark:  return (SIMD3(6, 10, 24), SIMD3(26, 38, 64))
-        }
-    }
-
-    /// Ink colour for the baked-in attribution text. Drawn AFTER the
-    /// composite recolour, so it is in the FINAL palette: dark ink over
-    /// the light map, light ink over the dark map.
-    var attributionInk: CGColor {
-        switch self {
-        case .light: return CGColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 0.75)
-        case .dark:  return CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.70)
-        }
-    }
-
-    /// Backing colour for the attribution pill behind the text — inverse
-    /// of the ink so the text always has contrast over busy map content.
-    /// Also drawn AFTER the recolour (final palette).
-    var attributionPill: CGColor {
-        switch self {
-        case .light: return CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.70)
-        case .dark:  return CGColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 0.55)
         }
     }
 
@@ -254,7 +220,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
 
     /// Backing colour of the ETA-delta bubble pinned to an alternative
     /// route ("+5 min" / "similar"). Dark pill on Light, light pill on
-    /// Dark, mirroring the attribution treatment.
+    /// Dark.
     var alternativeBubbleFill: CGColor {
         switch self {
         case .light: return CGColor(red: 0.16, green: 0.17, blue: 0.19, alpha: 0.88)

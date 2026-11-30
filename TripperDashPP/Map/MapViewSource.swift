@@ -273,7 +273,7 @@ final class MapViewSource: NSObject, FrameSource {
     static let positionGridSide = 7
     /// Effective zoom where the fine (z=16) layer takes over, and the
     /// hysteresis half-width around the layer band edges.
-    static let fineEdge: CGFloat = 1.15
+    static let fineEdge: CGFloat = 1.4
     static let layerMargin: CGFloat = 0.08
 
     enum TileLayer { case coarse, base, fine }
@@ -289,13 +289,12 @@ final class MapViewSource: NSObject, FrameSource {
         // into the base band (base z=15 only fully covers the frame from
         // ~0.77× out, so the coarse→base handoff sits at 0.85 where BOTH
         // cover it. Fine z=16 (gridSide 7) fully covers the frame from ~1.07× in
-        // (verified test_composite_coverage per layer), so its edge sits
-        // at 1.15 where base (covers to ~2.0×) still fully covers too.
-        // Set low (1.15) so the sharp z=16 streets are engaged for
-        // essentially all normal riding/standstill framing; base z=15
-        // only takes over on a deliberate wide zoom-out. Keeping the edge
-        // BELOW the resting autozoom band avoids a base/fine quality
-        // flicker when the zoom breathes around the handoff at standstill.
+        // (verified test_composite_coverage per layer); base covers to ~2.0×.
+        // The fine edge sits at `fineEdge` (1.4 ≈ √2, where z=16 drawn
+        // smaller and z=15 drawn larger err equally): below it z=16 would be
+        // minified to 0.54–0.7× (labels at ~half size, aliased thin lines,
+        // #257 audit), above it z=15 would be upscaled. That puts z=16 on
+        // from standstill to ~65 km/h and z=15 above.
         let coarseEdge: CGFloat = 0.85
         let fineEdge = Self.fineEdge
         let margin = Self.layerMargin
@@ -1029,7 +1028,7 @@ final class MapViewSource: NSObject, FrameSource {
         // all the way in, the renderer falls back to the base z=15 layer.
         // Coarse comes back lazily on the next zoom-out (`ensureCoarseLayer`).
         // Zoomed in, `drawTileCacheFrame` draws the z=16 tile baked around
-        // the rider instead (`finePositionTile`) until the next style switch
+        // the rider instead (`positionLayerTile`) until the next style switch
         // / ride start brings the route's fine layer back.
         setTileCache(fresh, buildLayers: false)
     }
@@ -1316,6 +1315,9 @@ extension MapViewSource {
         // both palettes; dark style is a touch cooler/darker).
         ctx.setFillColor(currentStyle.voidColor)
         ctx.fill(CGRect(x: 0, y: 0, width: frameSize.width, height: frameSize.height))
+        // The tile draw rotates and scales: filter it properly (the default
+        // aliases on the minified draws).
+        ctx.interpolationQuality = .high
 
         // CGContext for CVPixelBuffer has origin at bottom-left;
         // CALayer/UIImage expect top-left. Flip the Y axis once.
@@ -1377,13 +1379,9 @@ extension MapViewSource {
         // Self-expiring (time-based); no-op when no notice is active.
         drawNotice(into: ctx)
 
-        // The top-left nav overlay (maneuver glyph + distance + road name)
-        // is NOT baked into the stream: turn-by-turn info travels to the
-        // dash via the K1G "active-nav" bubble (separate TLV channel), so
-        // drawing it here would duplicate it. `drawNavOverlay` /
-        // `formatDistance` are kept, unused, in case a video-side hint is
-        // wanted again (e.g. for non-K1G dashes or the in-app preview).
-        // drawNavOverlay(into: ctx)
+        // No top-left nav overlay (maneuver glyph + distance + road name)
+        // in the stream: turn-by-turn info travels to the dash via the K1G
+        // "active-nav" bubble (separate TLV channel).
 
         return buffer
     }
@@ -1494,12 +1492,13 @@ extension MapViewSource {
             drawVectorOnlyFrame(into: ctx)
             return
         }
-        // Zoomed in with no route z=16 tile here (the fine layer is not
-        // rebuilt after a reroute or leg change, or is still baking): the
-        // z=16 tile around the rider, the route's own tiles under it.
-        if drawCache !== fineTileCache, let (fineTile, fineImage) = finePositionTile(rider: fix.coordinate) {
-            drawProjectedTile(fineTile, image: fineImage, riderCoord: fix.coordinate, into: ctx,
-                              underlays: perspectiveUnderlays(main: fineTile, rider: fix.coordinate,
+        // The zoom asks for z=16 / z=13 but no route tile of that layer is
+        // here (the fine layer is not rebuilt after a reroute or leg change,
+        // a layer is still baking, or it missed): the tile around the
+        // rider, the route's own tiles under it in 3D.
+        if drawCache === routeTileCache, let (layerTile, layerImage) = positionLayerTile(rider: fix.coordinate) {
+            drawProjectedTile(layerTile, image: layerImage, riderCoord: fix.coordinate, into: ctx,
+                              underlays: perspectiveUnderlays(main: layerTile, rider: fix.coordinate,
                                                               excluding: nil))
             return
         }
@@ -1541,11 +1540,12 @@ extension MapViewSource {
            let cg = cache.positionFallbackDecodedImage()?.cgImage { base = (tile, cg) }
         // Zoomed in (free ride rests at 1.5–2×), the z=15 tile is upscaled
         // and blurry (#257): the z=16 one instead, the z=15 one under it for
-        // the far tilted view.
-        if let (fineTile, fineImage) = finePositionTile(rider: fix.coordinate) {
+        // the far tilted view. Zoomed out flat, z=13 instead of black
+        // wedges past the z=15 tile.
+        if let (layerTile, layerImage) = positionLayerTile(rider: fix.coordinate) {
             let under: [(RouteTile, CGImage)] = activeGround == nil ? [] :
-                perspectiveUnderlays(main: fineTile, rider: fix.coordinate, excluding: nil) + (base.map { [$0] } ?? [])
-            drawProjectedTile(fineTile, image: fineImage, riderCoord: fix.coordinate, into: ctx, underlays: under)
+                perspectiveUnderlays(main: layerTile, rider: fix.coordinate, excluding: nil) + (base.map { [$0] } ?? [])
+            drawProjectedTile(layerTile, image: layerImage, riderCoord: fix.coordinate, into: ctx, underlays: under)
             return
         }
         // Draw the covering position tile if we have one, else vector.
@@ -2451,10 +2451,9 @@ struct AlternativeRouteRender: Identifiable {
 //
 // State pushed in from ActiveNavLoop on every nav tick: the maneuver node
 // for the on-route turn arrow (`drawRouteArrow`) and the sunset pill text.
-// The top-left glyph + distance + road-name overlay (`drawNavOverlay`)
-// that this state was first made for is no longer drawn (see
-// `renderMapViewToPixelBuffer`); only `maneuverNode`, `sunsetText` and
-// `kind`'s roundabout check in `drawRouteArrow` are read today. We
+// The top-left glyph + distance + road-name overlay this state was first
+// made for was removed; only `maneuverNode`, `sunsetText` and `kind`'s
+// roundabout check in `drawRouteArrow` are read today. We
 // snapshot just the values we need so we don't have to keep a strong ref
 // to the navigator.
 
@@ -2510,81 +2509,8 @@ extension MapViewSource {
         self.rideProgress = progress
     }
 
-    fileprivate func drawNavOverlay(into ctx: CGContext) {
-        guard let s = navOverlayState else { return }
-
-        // 1. Glyph in a 70×70 box at top-left, 12 px margin.
-        // Add a soft dark backdrop so the white arrow + text reads
-        // over bright map backgrounds.
-        let pad: CGFloat = 12
-        let backdrop = CGRect(x: pad - 6, y: pad - 6, width: 70 + 12, height: 70 + 12)
-        ctx.saveGState()
-        ctx.setFillColor(red: 0, green: 0, blue: 0, alpha: 0.55)
-        let path = CGPath(
-            roundedRect: backdrop,
-            cornerWidth: 10,
-            cornerHeight: 10,
-            transform: nil
-        )
-        ctx.addPath(path)
-        ctx.fillPath()
-        ctx.restoreGState()
-
-        ctx.saveGState()
-        ctx.translateBy(x: pad, y: pad)
-        ManeuverIcon.draw(s.kind, in: ctx)
-        ctx.restoreGState()
-
-        // 2. Distance label centred under the glyph backdrop.
-        let distText = Self.formatDistance(meters: s.distanceMeters, imperial: s.unitsImperial)
-        Self.drawText(
-            distText,
-            in: ctx,
-            at: CGPoint(x: pad - 6, y: backdrop.maxY + 4),
-            width: backdrop.width,
-            fontSize: 18,
-            bold: true
-        )
-
-        // 3. Road name to the right of the glyph, vertically centred.
-        if let road = s.roadName, !road.isEmpty {
-            let roadOriginX = backdrop.maxX + 10
-            let roadWidth = frameSize.width - roadOriginX - pad
-            Self.drawText(
-                road,
-                in: ctx,
-                at: CGPoint(x: roadOriginX, y: pad + 20),
-                width: roadWidth,
-                fontSize: 22,
-                bold: false
-            )
-        }
-    }
-
-    private static func formatDistance(meters m: Double, imperial: Bool) -> String {
-        if imperial {
-            let mi = m / 1609.344
-            if m < 160 { // < ~0.1 mi → feet
-                let ft = Int((m * 3.280839895).rounded())
-                return "\(ft) ft"
-            } else if mi < 10 {
-                return String(format: "%.1f mi", mi)
-            } else {
-                return String(format: "%.0f mi", mi)
-            }
-        } else {
-            if m < 1000 {
-                return "\(Int(m.rounded())) m"
-            } else if m < 10_000 {
-                return String(format: "%.1f km", m / 1000.0)
-            } else {
-                return String(format: "%.0f km", m / 1000.0)
-            }
-        }
-    }
-
     /// Compact along-route distance for the weather pill's suffix, e.g.
-    /// "15 km" / "9 mi". Deliberately COARSER than `formatDistance`: a
+    /// "15 km" / "9 mi". Deliberately coarse: a
     /// weather sample is only accurate to its 1–10 km spacing, so showing
     /// "14.7 km" would fake precision and cost pill width. Rounds to whole
     /// km/mi above the sub-unit threshold, and to the nearest 100 m / 500 ft
@@ -3969,6 +3895,7 @@ extension MapViewSource {
         g.fill(CGRect(origin: .zero, size: size))
         g.translateBy(x: 0, y: size.height)
         g.scaleBy(x: 1, y: -1)
+        g.interpolationQuality = .high               // as the frame context
         return g
     }
 
@@ -4072,10 +3999,19 @@ extension MapViewSource {
         return cache
     }
 
-    /// The z=16 tile around the rider, when the zoom asks for the fine layer
-    /// and the tile covers the flat view (else nil: draw z=15).
-    private func finePositionTile(rider: CLLocationCoordinate2D) -> (RouteTile, CGImage)? {
-        guard activeLayer == .fine, let cache = positionCache(zoom: Self.fineLayerZoom, rider: rider),
+    /// The tile baked around the rider for the layer the zoom asks for when
+    /// no route tile of that layer is there: z=16 (`.fine`), or z=13
+    /// (`.coarse`, flat only: in 3D it is already drawn under the main tile
+    /// and `perspectiveUnderlays` frees it when it is the main one). nil
+    /// unless it covers the flat view: draw z=15.
+    private func positionLayerTile(rider: CLLocationCoordinate2D) -> (RouteTile, CGImage)? {
+        let zoom: Int
+        switch activeLayer {
+        case .fine: zoom = Self.fineLayerZoom
+        case .coarse where activeGround == nil: zoom = Self.coarseLayerZoom
+        default: return nil
+        }
+        guard let cache = positionCache(zoom: zoom, rider: rider),
               let tile = cache.coveringPositionFallbackTile(for: rider),
               tileCovers(tile, rider: rider, points: footprint(tilt: 0)),
               let image = cache.positionFallbackDecodedImage()?.cgImage else { return nil }

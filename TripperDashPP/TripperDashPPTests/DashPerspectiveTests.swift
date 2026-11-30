@@ -124,17 +124,19 @@ struct DashPerspectiveTests {
     }
 
     @Test func finePositionTileCoversFlatViewInAnyDirection() {
-        // Off-corridor / missing-fine-layer z=16 tile (#257), rider on the
-        // refresh ring from its centre, at the zoom where the fine layer is
-        // left (edge − hysteresis). Holds to ~60°N; further north the edge
-        // of the ring falls back to the z=15 tile, so never void.
+        // z=16 tile baked around the rider (#257), rider on its refresh ring
+        // (scaled for latitude), at the zoom where the fine layer is left
+        // (edge − hysteresis): covers the flat view in every direction, from
+        // central Europe to the North Cape.
         let pts = footprint(cam(0))
-        let half = Double(MapViewSource.positionGridSide * WebMercator.tilePixels) / 2
+        let grid = MapViewSource.positionGridSide, fine = MapViewSource.fineLayerZoom
+        let half = Double(grid * WebMercator.tilePixels) / 2
         let zoom = MapViewSource.fineEdge - MapViewSource.layerMargin
-        let scale = zoom * pow(2, CGFloat(MapViewSource.baseLayerZoom - MapViewSource.fineLayerZoom))
-        for lat in [50.0, 60.0] {
-            let off = RouteTileCache.positionFallbackRefreshRadius
-                / WebMercator.metersPerPixel(latitude: lat, zoom: MapViewSource.fineLayerZoom)
+        let scale = zoom * pow(2, CGFloat(MapViewSource.baseLayerZoom - fine))
+        for lat in [20.0, 50.0, 65.0, 71.0] {
+            let ring = RouteTileCache.positionFallbackRefreshRadius
+                * RouteTileCache.positionRadiusScale(zoom: fine, gridSide: grid, latitude: lat)
+            let off = ring / WebMercator.metersPerPixel(latitude: lat, zoom: fine)
             var misses = 0
             for heading in stride(from: 0.0, to: 360, by: 15) {
                 for dir in stride(from: 0.0, to: 360, by: 45) {
@@ -147,6 +149,18 @@ struct DashPerspectiveTests {
             }
             #expect(misses == 0, "lat \(lat)")
         }
+    }
+
+    @Test func positionRadiiScaleWithTileSpanAndLatitude() {
+        // Base 5×5 z=15 at 50°N: the radii as tuned.
+        #expect(abs(RouteTileCache.positionRadiusScale(zoom: 15, gridSide: 5, latitude: 50) - 1) < 1e-9)
+        // z=16 7×7 spans less ground than base: never shrunk below 1 at 50°N.
+        #expect(abs(RouteTileCache.positionRadiusScale(zoom: 16, gridSide: 7, latitude: 50) - 1) < 1e-9)
+        // z=13 7×7 spans 5.6× the ground.
+        #expect(abs(RouteTileCache.positionRadiusScale(zoom: 13, gridSide: 7, latitude: 50) - 5.6) < 1e-9)
+        // North: shrinks with cos(lat); south: never grows.
+        #expect(RouteTileCache.positionRadiusScale(zoom: 15, gridSide: 5, latitude: 70) < 0.6)
+        #expect(abs(RouteTileCache.positionRadiusScale(zoom: 15, gridSide: 5, latitude: 20) - 1) < 1e-9)
     }
 
     @Test func coarseLayerCoversFullTiltInAnyDirection() {

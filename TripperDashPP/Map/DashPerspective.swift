@@ -164,29 +164,43 @@ nonisolated struct DashPerspective: Sendable {
     /// Resample the ground buffer into the frame through the camera
     /// (bilinear). Indices clamp at the buffer edge, so a sizing slip shows
     /// smeared edge pixels, never a crash.
-    // ponytail: one bilinear tap per pixel; the far rows are minified up to
-    // ~3× and may shimmer. Add 2×2 supersampling there if the dash shows it.
+    /// Rows whose step through the ground is over 1.5 px (the far, minified
+    /// part at full tilt: ~2× at mid-frame, up to 10× near the sky) take 2–3
+    /// vertical taps instead of one, so roads there don't step and crawl.
     func warp(ground: UnsafePointer<UInt8>, groundBytesPerRow gbpr: Int,
               groundWidth gw: Int, groundHeight gh: Int, anchor: CGPoint,
               into out: UnsafeMutablePointer<UInt8>, frameBytesPerRow fbpr: Int) {
         let w = Int(frame.width), h = Int(frame.height)
         let ax = Double(anchor.x), ay = Double(anchor.y), cx = Double(frame.width) / 2
+        var rows0 = [UnsafePointer<UInt8>](repeating: ground, count: 3), rows1 = rows0
+        var wys = [Double](repeating: 0, count: 3), scales = wys
         for y in 0..<h {
-            let r = row(Double(y) + 0.5)
-            let sy = ay + r.flatY - 0.5
-            let y0f = sy.rounded(.down), wy = sy - y0f
-            let y0 = min(max(Int(y0f), 0), gh - 1), y1 = min(max(Int(y0f) + 1, 0), gh - 1)
-            let row0 = ground + y0 * gbpr, row1 = ground + y1 * gbpr
+            let step = abs(row(Double(y) + 1).flatY - row(Double(y)).flatY)
+            let n = step > 1.5 ? min(3, Int(step.rounded())) : 1
+            for k in 0..<n {
+                let r = row(Double(y) + (Double(k) + 0.5) / Double(n))
+                let sy = ay + r.flatY - 0.5
+                let y0f = sy.rounded(.down)
+                wys[k] = sy - y0f
+                rows0[k] = ground + min(max(Int(y0f), 0), gh - 1) * gbpr
+                rows1[k] = ground + min(max(Int(y0f) + 1, 0), gh - 1) * gbpr
+                scales[k] = r.scale
+            }
             let dst = out + y * fbpr
             for x in 0..<w {
-                let sx = ax + (Double(x) + 0.5 - cx) * r.scale - 0.5
-                let x0f = sx.rounded(.down), wx = sx - x0f
-                let x0 = min(max(Int(x0f), 0), gw - 1) * 4, x1 = min(max(Int(x0f) + 1, 0), gw - 1) * 4
-                for c in 0..<4 {
-                    let a = Double(row0[x0 + c]) * (1 - wx) + Double(row0[x1 + c]) * wx
-                    let b = Double(row1[x0 + c]) * (1 - wx) + Double(row1[x1 + c]) * wx
-                    dst[x * 4 + c] = UInt8(min(255, a * (1 - wy) + b * wy + 0.5))
+                var sum = SIMD4<Double>(repeating: 0)
+                for k in 0..<n {
+                    let sx = ax + (Double(x) + 0.5 - cx) * scales[k] - 0.5
+                    let x0f = sx.rounded(.down), wx = sx - x0f, wy = wys[k]
+                    let x0 = min(max(Int(x0f), 0), gw - 1) * 4, x1 = min(max(Int(x0f) + 1, 0), gw - 1) * 4
+                    let row0 = rows0[k], row1 = rows1[k]
+                    for c in 0..<4 {
+                        let a = Double(row0[x0 + c]) * (1 - wx) + Double(row0[x1 + c]) * wx
+                        let b = Double(row1[x0 + c]) * (1 - wx) + Double(row1[x1 + c]) * wx
+                        sum[c] += a * (1 - wy) + b * wy
+                    }
                 }
+                for c in 0..<4 { dst[x * 4 + c] = UInt8(min(255, sum[c] / Double(n) + 0.5)) }
             }
         }
     }
