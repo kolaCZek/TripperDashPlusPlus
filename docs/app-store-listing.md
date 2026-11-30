@@ -158,7 +158,7 @@ New in 1.1.0:
 • 3D map - the dash map tilts towards the road ahead, so you see about twice as far, with a sky over the horizon. Zoom out and it flattens. Turn it off in Settings → Map → 3D map.
 • Compass - the bottom row of the dash can show a compass instead of the route progress bar: Settings → Map → Bottom row.
 • Sunset time - when you'll arrive after dark, the dash shows when the sun sets where you'll be riding.
-• Spoken speed-limit warning - optional, in Settings → Voice guidance: "Speed limit 50" once when you go over the posted limit.
+• Spoken speed-limit warning - optional, in Settings → Navigation: "Speed limit 50" once when you go over the posted limit.
 • Two new voice languages - Brazilian Portuguese and Hindi, ten in all.
 • Voice guidance in miles - with miles set, English prompts say "In half a mile" and "In 1000 feet". On phones set to India, the Indian English voice speaks.
 • Share from Kurviger and Calimoto - share a route to TripperDash++ and it plans it with all its points.

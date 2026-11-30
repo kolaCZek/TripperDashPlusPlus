@@ -10,7 +10,7 @@ SRC = (Path(__file__).resolve().parents[3] / "TripperDashPP" / "UI" / "Permissio
 
 
 def test_every_permission_has_a_row():
-    for title in ("Location", "Apple Music", "Local Network", "Cellular Data", "Live Activities"):
+    for title in ("Location", "Apple Music", "Local Network", "Cellular Data", "Live Activities", "Low Power Mode"):
         assert f'title: "{title}"' in SRC, title
 
 
@@ -20,3 +20,6 @@ def test_live_state_sources():
     # The CTCellularData notifier runs off-main; a closure written in this
     # MainActor view would trap there. Poll the property instead.
     assert "cellularDataRestrictionDidUpdateNotifier" not in SRC
+    # Read at open and again on every return to the foreground (Control
+    # Center), not only once.
+    assert SRC.count("ProcessInfo.processInfo.isLowPowerModeEnabled") == 2

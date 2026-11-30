@@ -48,7 +48,7 @@ def test_app_logs_under_one_subsystem():
 def test_export_reads_own_entries_off_main_and_shares_a_file():
     src = strip_comments((APP / "UI/StreamingView.swift").read_text(encoding="utf-8"))
     assert "import OSLog" in src
-    view = decl_body(src, "struct StreamingView: View")
+    view = decl_body(src, "private struct AboutSettings: View")
     assert "LogExportSection()" in view
     # Never in the App Store: TestFlight and the App Store both ship the
     # Release archive, so a Release build asks StoreKit where it came from.

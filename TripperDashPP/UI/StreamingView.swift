@@ -24,10 +24,6 @@ struct StreamingView: View {
     /// The bike whose name the edit sheet is changing (swipe → Edit).
     @State private var editingBike: SavedBike?
 
-    /// Presents the permissions checklist sheet.
-    @State private var showPermissions = false
-    /// Debug and TestFlight builds only, see `LogExportSection.isAvailable`.
-    @State private var canExportLog = false
 
     /// Allow connecting/editing the garage only when we're not actively
     /// connected or mid-handshake. Idle and error states are both safe
@@ -75,6 +71,15 @@ struct StreamingView: View {
         }
     }
 
+    /// A category row: icon and name, the current setting on the trail.
+    private func categoryRow(_ title: String, icon: String, value: String) -> some View {
+        LabeledContent {
+            Text(value)
+        } label: {
+            Label(title, systemImage: icon)
+        }
+    }
+
     var body: some View {
         Form {
             Section {
@@ -112,154 +117,75 @@ struct StreamingView: View {
                 Text("Demo mode simulates the dash on-screen without the bike — for trying the app without hardware. Everything else (GPS, routing, voice) stays real; nothing is sent over Wi-Fi.")
             }
 
-            Section("Dash display") {
-                Picker("Units", selection: Binding(
-                    get: { status.dashNavSettings.units },
-                    set: { status.dashNavSettings.units = $0 }
-                )) {
-                    ForEach(DashNavSettings.UnitSystem.allCases) { u in
-                        Text(u.label).tag(u)
-                    }
+            // Everything else lives one level down, one page per category, so
+            // each page has room for its own explanations.
+            Section {
+                NavigationLink {
+                    MapSettings()
+                } label: {
+                    categoryRow("Map", icon: "map",
+                                value: status.mapStyleSettings.mode.label
+                                    + (status.mapStyleSettings.perspective ? " · 3D" : ""))
                 }
-                Picker("Decimal separator", selection: Binding(
-                    get: { status.dashNavSettings.decimalSeparator },
-                    set: { status.dashNavSettings.decimalSeparator = $0 }
-                )) {
-                    ForEach(DashNavSettings.DecimalSeparator.allCases) { d in
-                        Text(d.label).tag(d)
-                    }
+                NavigationLink {
+                    DashDisplaySettings()
+                } label: {
+                    categoryRow("Dash display", icon: "speedometer",
+                                value: status.dashNavSettings.units == .metric ? "km" : "mi")
                 }
-                Picker("Clock", selection: Binding(
-                    get: { status.dashNavSettings.clockFormat },
-                    set: { status.dashNavSettings.clockFormat = $0 }
-                )) {
-                    ForEach(DashNavSettings.ClockFormat.allCases) { c in
-                        Text(c.label).tag(c)
-                    }
+                NavigationLink {
+                    NavigationSettings()
+                } label: {
+                    categoryRow("Navigation", icon: "arrow.triangle.turn.up.right.diamond",
+                                value: status.dashNavSettings.voiceEnabled
+                                    ? status.dashNavSettings.voiceLanguage.label : "Voice off")
                 }
-            }
-
-            Section("Voice guidance") {
-                Toggle(isOn: Binding(
-                    get: { status.dashNavSettings.voiceEnabled },
-                    set: {
-                        status.dashNavSettings.voiceEnabled = $0
-                        // Keep the synth's cheap gate in lock-step so a
-                        // just-toggled-off setting silences the next prompt
-                        // immediately, and toggling off mid-ride stops any
-                        // sentence in flight.
-                        status.voiceNavigator.enabled = $0
-                        if !$0 { status.voiceNavigator.stop() }
-                    }
-                )) {
-                    Text("Spoken turn-by-turn")
-                }
-
-                if status.dashNavSettings.voiceEnabled {
-                    Picker("Language", selection: Binding(
-                        get: { status.dashNavSettings.voiceLanguage },
-                        set: { status.dashNavSettings.voiceLanguage = $0 }
-                    )) {
-                        ForEach(VoiceLanguage.allCases) { l in
-                            Text(l.label).tag(l)
-                        }
-                    }
-
-                    Toggle(isOn: Binding(
-                        get: { status.dashNavSettings.voiceSpeedCameraEnabled },
-                        set: { status.dashNavSettings.voiceSpeedCameraEnabled = $0 }
-                    )) {
-                        Text("Speak speed-camera alerts")
-                    }
-
-                    Toggle(isOn: Binding(
-                        get: { status.dashNavSettings.voiceSpeedLimitEnabled },
-                        set: { status.dashNavSettings.voiceSpeedLimitEnabled = $0 }
-                    )) {
-                        Text("Speak speed-limit warnings")
-                    }
-                    .disabled(status.dashNavSettings.speedLimitDisplay == .off)
-                    if status.dashNavSettings.speedLimitDisplay == .off {
-                        Text("Needs the Speed limit sign (Notifications) on.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                NavigationLink {
+                    AboutSettings()
+                } label: {
+                    categoryRow("About", icon: "info.circle", value: status.buildVersion)
                 }
             }
 
-            Section("Notifications") {
-                Toggle(isOn: Binding(
-                    get: { status.dashNavSettings.callStateEnabled },
-                    set: { status.dashNavSettings.callStateEnabled = $0 }
-                )) {
-                    Text("Incoming call")
-                }
-
-                Toggle(isOn: Binding(
-                    get: { status.dashNavSettings.weatherAlertsEnabled },
-                    set: { status.dashNavSettings.weatherAlertsEnabled = $0 }
-                )) {
-                    Text("Weather alerts")
-                }
-
-                Toggle(isOn: Binding(
-                    get: { status.dashNavSettings.speedCamerasEnabled },
-                    set: { status.dashNavSettings.speedCamerasEnabled = $0 }
-                )) {
-                    Text("Speed cameras")
-                }
-
-                Picker("Speed limit", selection: Binding(
-                    get: { status.dashNavSettings.speedLimitDisplay },
-                    set: { status.dashNavSettings.speedLimitDisplay = $0 }
-                )) {
-                    ForEach(DashNavSettings.SpeedLimitDisplay.allCases) { mode in
-                        Text(mode.label).tag(mode)
+            Section {
+                NavigationLink {
+                    SupportView()
+                } label: {
+                    Label {
+                        Text("Support TripperDash++")
+                    } icon: {
+                        Image(systemName: "heart.fill").foregroundStyle(.red)
                     }
                 }
-                // The spoken warning uses the same tolerance in every sign mode.
-                if status.dashNavSettings.speedLimitDisplay == .overOnly
-                    || (status.dashNavSettings.voiceEnabled
-                        && status.dashNavSettings.voiceSpeedLimitEnabled
-                        && status.dashNavSettings.speedLimitDisplay != .off) {
-                    Stepper(
-                        "Speeding tolerance: +\(status.dashNavSettings.speedLimitOverToleranceDisplay) \(status.dashNavSettings.speedLimitToleranceUnit)",
-                        value: Binding(
-                            get: { status.dashNavSettings.speedLimitOverToleranceDisplay },
-                            set: { status.dashNavSettings.speedLimitOverToleranceDisplay = $0 }
-                        ),
-                        in: 0...20
-                    )
-                }
-                Text("Shows the posted limit as a road sign in the bottom-right corner. From OpenStreetMap data — coverage varies and untagged roads show nothing, so treat a missing sign as unknown, not zero.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
-
-            Section("Live traffic") {
-                Toggle(isOn: Binding(
-                    get: { status.dashNavSettings.trafficRerouteEnabled },
-                    set: { status.dashNavSettings.trafficRerouteEnabled = $0 }
-                )) {
-                    Text("Auto-reroute around traffic")
-                }
-                if status.dashNavSettings.trafficRerouteEnabled {
-                    Stepper(
-                        "Only if it saves ≥ \(status.dashNavSettings.trafficRerouteSavingMinutes) min",
-                        value: Binding(
-                            get: { status.dashNavSettings.trafficRerouteSavingMinutes },
-                            set: { status.dashNavSettings.trafficRerouteSavingMinutes = $0 }
-                        ),
-                        in: 1...30
-                    )
-                }
+        }
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showAddBike) {
+            AddBikeSheet { name, ssid in
+                status.addBike(name: name, ssid: ssid)
             }
+        }
+        .sheet(item: $editingBike) { bike in
+            AddBikeSheet(editing: bike) { name, _ in
+                status.savedBikes.rename(id: bike.id, to: name)
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Done") { dismiss() }
+            }
+        }
+    }
+}
 
-            // Route preferences (avoid highways / tolls) are deliberately not
-            // here: they live only behind the planning toolbar's sliders
-            // button, so there's a single place to edit them.
+/// Settings → Map.
+private struct MapSettings: View {
+    @Environment(AppStatus.self) private var status
 
-            Section("Map") {
+    var body: some View {
+        Form {
+            Section {
                 Picker("Appearance", selection: Binding(
                     get: { status.mapStyleSettings.mode },
                     set: { status.setMapStyleMode($0) }
@@ -295,25 +221,199 @@ struct StreamingView: View {
             }
 
             MapCacheSection()
+        }
+        .navigationTitle("Map")
+    }
+}
 
-            // Debug and TestFlight builds only, never the App Store: the log
-            // carries destination and street names and Wi-Fi network names.
-            if canExportLog {
-                LogExportSection()
-            }
+/// Settings → Dash display: what the dash shows besides the map.
+private struct DashDisplaySettings: View {
+    @Environment(AppStatus.self) private var status
 
+    var body: some View {
+        Form {
             Section {
-                NavigationLink {
-                    SupportView()
-                } label: {
-                    Label {
-                        Text("Support TripperDash++")
-                    } icon: {
-                        Image(systemName: "heart.fill").foregroundStyle(.red)
+                Picker("Units", selection: Binding(
+                    get: { status.dashNavSettings.units },
+                    set: { status.dashNavSettings.units = $0 }
+                )) {
+                    ForEach(DashNavSettings.UnitSystem.allCases) { u in
+                        Text(u.label).tag(u)
+                    }
+                }
+                Picker("Decimal separator", selection: Binding(
+                    get: { status.dashNavSettings.decimalSeparator },
+                    set: { status.dashNavSettings.decimalSeparator = $0 }
+                )) {
+                    ForEach(DashNavSettings.DecimalSeparator.allCases) { d in
+                        Text(d.label).tag(d)
+                    }
+                }
+                Picker("Clock", selection: Binding(
+                    get: { status.dashNavSettings.clockFormat },
+                    set: { status.dashNavSettings.clockFormat = $0 }
+                )) {
+                    ForEach(DashNavSettings.ClockFormat.allCases) { c in
+                        Text(c.label).tag(c)
                     }
                 }
             }
 
+            Section {
+                Toggle(isOn: Binding(
+                    get: { status.dashNavSettings.callStateEnabled },
+                    set: { status.dashNavSettings.callStateEnabled = $0 }
+                )) {
+                    Text("Incoming call")
+                }
+
+                Toggle(isOn: Binding(
+                    get: { status.dashNavSettings.weatherAlertsEnabled },
+                    set: { status.dashNavSettings.weatherAlertsEnabled = $0 }
+                )) {
+                    Text("Weather alerts")
+                }
+            } header: {
+                Text("Notifications")
+            } footer: {
+                Text("Incoming call shows the caller on the dash. Weather alerts show rain, ice, storms, strong wind or fog on the route ahead, and the sunset time when you'd arrive after dark. Weather is checked while navigating only.")
+            }
+        }
+        .navigationTitle("Dash display")
+    }
+}
+
+/// Settings → Navigation: voice, ride alerts along the road, live traffic.
+private struct NavigationSettings: View {
+    @Environment(AppStatus.self) private var status
+
+    var body: some View {
+        Form {
+            Section("Voice") {
+                Toggle(isOn: Binding(
+                    get: { status.dashNavSettings.voiceEnabled },
+                    set: {
+                        status.dashNavSettings.voiceEnabled = $0
+                        // Keep the synth's cheap gate in lock-step so a
+                        // just-toggled-off setting silences the next prompt
+                        // immediately, and toggling off mid-ride stops any
+                        // sentence in flight.
+                        status.voiceNavigator.enabled = $0
+                        if !$0 { status.voiceNavigator.stop() }
+                    }
+                )) {
+                    Text("Spoken turn-by-turn")
+                }
+
+                if status.dashNavSettings.voiceEnabled {
+                    Picker("Language", selection: Binding(
+                        get: { status.dashNavSettings.voiceLanguage },
+                        set: { status.dashNavSettings.voiceLanguage = $0 }
+                    )) {
+                        ForEach(VoiceLanguage.allCases) { l in
+                            Text(l.label).tag(l)
+                        }
+                    }
+                }
+            }
+
+            Section {
+                Toggle(isOn: Binding(
+                    get: { status.dashNavSettings.speedCamerasEnabled },
+                    set: { status.dashNavSettings.speedCamerasEnabled = $0 }
+                )) {
+                    Text("Speed cameras")
+                }
+                // Each spoken alert sits under the alert it speaks, and only
+                // shows when there is a voice and something to speak about.
+                if status.dashNavSettings.voiceEnabled && status.dashNavSettings.speedCamerasEnabled {
+                    Toggle(isOn: Binding(
+                        get: { status.dashNavSettings.voiceSpeedCameraEnabled },
+                        set: { status.dashNavSettings.voiceSpeedCameraEnabled = $0 }
+                    )) {
+                        Text("Speak speed-camera alerts")
+                    }
+                }
+
+                Picker("Speed limit", selection: Binding(
+                    get: { status.dashNavSettings.speedLimitDisplay },
+                    set: { status.dashNavSettings.speedLimitDisplay = $0 }
+                )) {
+                    ForEach(DashNavSettings.SpeedLimitDisplay.allCases) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }
+                if status.dashNavSettings.voiceEnabled && status.dashNavSettings.speedLimitDisplay != .off {
+                    Toggle(isOn: Binding(
+                        get: { status.dashNavSettings.voiceSpeedLimitEnabled },
+                        set: { status.dashNavSettings.voiceSpeedLimitEnabled = $0 }
+                    )) {
+                        Text("Speak speed-limit warnings")
+                    }
+                }
+                // The spoken warning uses the same tolerance in every sign mode.
+                if status.dashNavSettings.speedLimitDisplay == .overOnly
+                    || (status.dashNavSettings.voiceEnabled
+                        && status.dashNavSettings.voiceSpeedLimitEnabled
+                        && status.dashNavSettings.speedLimitDisplay != .off) {
+                    Stepper(
+                        "Speeding tolerance: +\(status.dashNavSettings.speedLimitOverToleranceDisplay) \(status.dashNavSettings.speedLimitToleranceUnit)",
+                        value: Binding(
+                            get: { status.dashNavSettings.speedLimitOverToleranceDisplay },
+                            set: { status.dashNavSettings.speedLimitOverToleranceDisplay = $0 }
+                        ),
+                        in: 0...20
+                    )
+                }
+            } header: {
+                Text("Alerts")
+            } footer: {
+                Text("Speed cameras and limits come from OpenStreetMap data. Coverage varies and untagged roads show no sign, so treat a missing sign as unknown, not zero."
+                     + (status.dashNavSettings.voiceEnabled ? "" : " Turn on spoken turn-by-turn to hear them too."))
+            }
+
+            Section {
+                Toggle(isOn: Binding(
+                    get: { status.dashNavSettings.trafficRerouteEnabled },
+                    set: { status.dashNavSettings.trafficRerouteEnabled = $0 }
+                )) {
+                    Text("Auto-reroute around traffic")
+                }
+                if status.dashNavSettings.trafficRerouteEnabled {
+                    Stepper(
+                        "Only if it saves ≥ \(status.dashNavSettings.trafficRerouteSavingMinutes) min",
+                        value: Binding(
+                            get: { status.dashNavSettings.trafficRerouteSavingMinutes },
+                            set: { status.dashNavSettings.trafficRerouteSavingMinutes = $0 }
+                        ),
+                        in: 1...30
+                    )
+                }
+            } header: {
+                Text("Live traffic")
+            } footer: {
+                Text("While navigating, checks Apple Maps traffic and switches to a faster route to the same destination on its own.")
+            }
+
+            // Route preferences (avoid highways / tolls) are deliberately not
+            // here: they live only behind the planning toolbar's sliders
+            // button, so there's a single place to edit them.
+        }
+        .navigationTitle("Navigation")
+    }
+}
+
+/// Settings → About: version, bug report, permissions, log export.
+private struct AboutSettings: View {
+    @Environment(AppStatus.self) private var status
+
+    /// Presents the permissions checklist sheet.
+    @State private var showPermissions = false
+    /// Debug and TestFlight builds only, see `LogExportSection.isAvailable`.
+    @State private var canExportLog = false
+
+    var body: some View {
+        Form {
             Section("About") {
                 // "1.1.0 · abc1234": marketing version, then the short git
                 // commit SHA stamped by tools/stamp-git-sha.sh (the commit
@@ -328,27 +428,17 @@ struct StreamingView: View {
                     Label("Check permissions", systemImage: "checkmark.shield")
                 }
             }
+
+            // Debug and TestFlight builds only, never the App Store: the log
+            // carries destination and street names and Wi-Fi network names.
+            if canExportLog {
+                LogExportSection()
+            }
         }
-        .navigationTitle("Settings")
+        .navigationTitle("About")
         .task { canExportLog = await LogExportSection.isAvailable() }
-        .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showPermissions) {
             PermissionsView()
-        }
-        .sheet(isPresented: $showAddBike) {
-            AddBikeSheet { name, ssid in
-                status.addBike(name: name, ssid: ssid)
-            }
-        }
-        .sheet(item: $editingBike) { bike in
-            AddBikeSheet(editing: bike) { name, _ in
-                status.savedBikes.rename(id: bike.id, to: name)
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Done") { dismiss() }
-            }
         }
     }
 }
