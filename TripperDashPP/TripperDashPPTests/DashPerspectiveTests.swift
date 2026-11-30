@@ -123,6 +123,29 @@ struct DashPerspectiveTests {
         #expect(out[(below * bpr)..<((below + 1) * bpr)].allSatisfy { $0 == 128 })
     }
 
+    @Test func finePositionTileCoversFlatViewInAnyDirection() {
+        // Off-corridor z=16 tile (#257): 7×7 composite (1792 px), rider at the
+        // 400 m refresh ring from its centre, at the fine layer's exit zoom
+        // 1.07 (× 2^(15−16)). Holds to ~60°N; further north the edge of the
+        // ring falls back to the z=15 tile, so never void.
+        let pts = footprint(cam(0))
+        for lat in [50.0, 60.0] {
+            let fineMPerPx = 156_543.03392 * cos(lat * .pi / 180) / 65_536
+            let off = 400 / fineMPerPx
+            var misses = 0
+            for heading in stride(from: 0.0, to: 360, by: 15) {
+                for dir in stride(from: 0.0, to: 360, by: 45) {
+                    let c = CGPoint(x: off * cos(dir * .pi / 180), y: off * sin(dir * .pi / 180))
+                    let rect = CGRect(x: c.x - 896, y: c.y - 896, width: 1792, height: 1792)
+                    if !DashPerspective.covers(rect: rect, scale: 1.07 / 2, headingDegrees: heading, points: pts) {
+                        misses += 1
+                    }
+                }
+            }
+            #expect(misses == 0, "lat \(lat)")
+        }
+    }
+
     @Test func coarseLayerCoversFullTiltInAnyDirection() {
         let pts = footprint(cam(55))
         // Coarse: 7×7 z=13 composite (1792 px), rider up to half its 1400 m

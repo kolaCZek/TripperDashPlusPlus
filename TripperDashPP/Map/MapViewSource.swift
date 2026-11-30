@@ -533,6 +533,10 @@ final class MapViewSource: NSObject, FrameSource {
     /// palette switch), so the far tilted view still has map under it.
     private var coarsePositionCache: RouteTileCache?
     private var lastCoarsePositionAt: Date?
+    /// z=16 tile baked around the rider off the route corridor (free ride, a
+    /// detour), so the zoomed-in map there isn't a 1.5–2× upscaled z=15 tile.
+    private var finePositionCache: RouteTileCache?
+    private var lastFinePositionAt: Date?
     /// This frame's map target when tilted; nil = draw straight into the frame.
     private var activeGround: CGContext?
     /// This frame's camera, set once the ground is warped; nil = flat.
@@ -1475,6 +1479,7 @@ extension MapViewSource {
             drawVectorOnlyFrame(into: ctx)
             return
         }
+        finePositionCache = nil                      // back on the corridor: free the off-route z=16 bitmap
         drawProjectedTile(refTile, image: cg, riderCoord: fix.coordinate, into: ctx,
                           underlays: perspectiveUnderlays(main: refTile, rider: fix.coordinate,
                                                           excluding: drawCache))
@@ -1512,6 +1517,19 @@ extension MapViewSource {
         guard let tile = cache.coveringPositionFallbackTile(for: fix.coordinate),
               let cg = cache.positionFallbackDecodedImage()?.cgImage else {
             drawVectorOnlyFrame(into: ctx)
+            return
+        }
+        // Zoomed in (free ride rests at 1.5–2×), the z=15 tile is upscaled
+        // and blurry (#257). Draw a z=16 tile baked around the rider instead
+        // once it covers the flat view; the z=15 one stays under it for the
+        // far tilted view.
+        if activeLayer == .fine, let fine = positionCache(zoom: Self.fineLayerZoom, rider: fix.coordinate),
+           let fineTile = fine.coveringPositionFallbackTile(for: fix.coordinate),
+           tileCovers(fineTile, rider: fix.coordinate, points: footprint(tilt: 0)),
+           let fineImage = fine.positionFallbackDecodedImage()?.cgImage {
+            let under = perspectiveUnderlays(main: fineTile, rider: fix.coordinate, excluding: nil)
+            drawProjectedTile(fineTile, image: fineImage, riderCoord: fix.coordinate, into: ctx,
+                              underlays: under.isEmpty ? [] : under + [(tile, cg)])
             return
         }
         drawProjectedTile(tile, image: cg, riderCoord: fix.coordinate, into: ctx,
@@ -4000,7 +4018,7 @@ extension MapViewSource {
         if main.osmZoom == coarse || out.contains(where: { $0.0.osmZoom == coarse }) {
             coarsePositionCache = nil                // the route's layer covers the rider; free the bitmap
         } else if !coarseBakeInFlight,               // don't fetch the same area twice at once
-                  let c = coarseAroundRider(rider), let tile = c.coveringPositionFallbackTile(for: rider),
+                  let c = positionCache(zoom: coarse, rider: rider), let tile = c.coveringPositionFallbackTile(for: rider),
                   let image = c.positionFallbackDecodedImage()?.cgImage {
             // No route coarse tile here (free ride, a 2 km detour, a fresh
             // route or palette): the one baked around the rider, at the bottom.
@@ -4009,22 +4027,27 @@ extension MapViewSource {
         return out
     }
 
-    /// The z=13 position cache in the current palette, asked (throttled) to
-    /// keep a tile baked around the rider.
-    // ponytail: re-bakes on the base rescue tile's 400 m refresh ring, though
-    // a 22 km z=13 tile would last far longer; add a per-layer radius if
-    // those bakes show up on battery.
-    private func coarseAroundRider(_ rider: CLLocationCoordinate2D) -> RouteTileCache? {
-        if coarsePositionCache?.style != currentStyle {
-            coarsePositionCache = RouteTileCache(style: currentStyle, zoom: Self.coarseLayerZoom, gridSide: 7)
-            lastCoarsePositionAt = nil               // bake the new palette at once
+    /// The z=13 (coarse) or z=16 (fine) position cache in the current
+    /// palette, asked (throttled) to keep a 7×7 tile baked around the rider.
+    // ponytail: both re-bake on the base rescue tile's 400 m refresh ring,
+    // though a 22 km z=13 tile would last far longer; add a per-layer radius
+    // if those bakes show up on battery.
+    private func positionCache(zoom: Int, rider: CLLocationCoordinate2D) -> RouteTileCache? {
+        let fine = zoom == Self.fineLayerZoom
+        var cache = fine ? finePositionCache : coarsePositionCache
+        var bakedAt = fine ? lastFinePositionAt : lastCoarsePositionAt
+        if cache?.style != currentStyle {
+            cache = RouteTileCache(style: currentStyle, zoom: zoom, gridSide: 7)
+            bakedAt = nil                            // bake the new palette at once
         }
-        guard let cache = coarsePositionCache else { return nil }
+        guard let cache else { return nil }
         let now = Date()
-        if lastCoarsePositionAt.map({ now.timeIntervalSince($0) >= Self.tileExtendThrottle }) ?? true {
-            lastCoarsePositionAt = now
+        if bakedAt.map({ now.timeIntervalSince($0) >= Self.tileExtendThrottle }) ?? true {
+            bakedAt = now
             Task { @MainActor in await cache.ensurePositionFallback(near: rider) }
         }
+        if fine { finePositionCache = cache; lastFinePositionAt = bakedAt }
+        else { coarsePositionCache = cache; lastCoarsePositionAt = bakedAt }
         return cache
     }
 
