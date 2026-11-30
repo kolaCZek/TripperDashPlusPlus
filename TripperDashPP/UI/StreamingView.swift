@@ -27,7 +27,6 @@ struct StreamingView: View {
     /// Debug and TestFlight builds only, see `LogExportSection.isAvailable`.
     @State private var canExportLog = false
 
-
     /// Allow connecting/editing the garage only when we're not actively
     /// connected or mid-handshake. Idle and error states are both safe
     /// entry points for (re)connecting.

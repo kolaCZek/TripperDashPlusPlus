@@ -61,3 +61,13 @@ def test_spoken_alerts_sit_under_their_alert():
     assert "voiceEnabled && status.dashNavSettings.speedLimitDisplay != .off" in lim[lim.rindex("if "):]
     # The old cross-reference to another section is gone.
     assert "Needs the Speed limit sign" not in SRC
+
+
+def test_moved_controls_keep_their_side_effects():
+    nav = page("NavigationSettings")
+    # The voice switch also gates the synth and silences a sentence in flight.
+    assert "status.voiceNavigator.enabled = $0" in nav
+    assert "if !$0 { status.voiceNavigator.stop() }" in nav
+    m = page("MapSettings")
+    for setter in ("status.setMapStyleMode($0)", "status.setMapPerspective($0)", "status.setBottomRow($0)"):
+        assert setter in m, setter

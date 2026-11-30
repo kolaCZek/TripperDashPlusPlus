@@ -97,7 +97,7 @@ struct PermissionsView: View {
                 } footer: {
                     Text("A green check means the permission is granted. “Set” asks the system for it; if it was denied earlier, iOS only lets you change it in Settings.")
                 }
-                Section("Phone") {
+                Section {
                     row(
                         title: "Low Power Mode",
                         detail: lowPowerMode
@@ -107,6 +107,10 @@ struct PermissionsView: View {
                         actionable: false,
                         action: {}
                     )
+                } header: {
+                    Text("Phone")
+                } footer: {
+                    Text("Not a permission: a red cross means Low Power Mode is on.")
                 }
             }
             .navigationTitle("Permissions")
