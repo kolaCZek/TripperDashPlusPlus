@@ -363,6 +363,57 @@ final class MapViewSource: NSObject, FrameSource {
     private var drawnSource = ""
     /// Where the last 3D frame's time went, for the slow-render log.
     private var renderStartedAt: CFTimeInterval = 0
+
+    // MARK: Frame reuse
+    // A frame that would come out identical to the last one (standing at a
+    // light, nothing animating) is not re-rendered: the last buffer goes to
+    // the encoder again, so the dash still gets its 4 fps. `frameDirty` is
+    // set by every setter that changes what a frame shows; `FrameInputs`
+    // covers what changes by itself (animation lerps, fixes, async tile
+    // installs); a frame is never older than `frameMaxAge` whatever else.
+    fileprivate var frameDirty = true
+    private var lastBuffer: CVPixelBuffer?
+    private var lastInputs: FrameInputs?
+    private var lastRenderAt: CFTimeInterval = 0
+    private static let frameMaxAge: CFTimeInterval = 1
+    private var renderSumMs = 0, renderMaxMs = 0, renderedFrames = 0, reusedFrames = 0
+
+    private struct CacheKey: Equatable {
+        var id: ObjectIdentifier?
+        var tiles = 0
+        var positionLat: Double?, positionLon: Double?
+        init(_ cache: RouteTileCache?) {
+            guard let cache else { return }
+            id = ObjectIdentifier(cache)
+            tiles = cache.tiles.count
+            positionLat = cache.positionFallbackTile?.center.latitude
+            positionLon = cache.positionFallbackTile?.center.longitude
+        }
+    }
+
+    /// Everything that changes by itself between two ticks and shows in the
+    /// frame, quantised below a visible step (heading 0.05° ≈ 0.2 px at the
+    /// frame edge, zoom 0.05 %).
+    private struct FrameInputs: Equatable {
+        var heading: Int, zoom: Int
+        var fix: [Double]          // lat, lon, speed, course (not the timestamp)
+        var layer: TileLayer
+        var style: MapStyle
+        var perspective: Bool
+        var caches: [CacheKey]
+    }
+
+    /// The 3D tilt has reached its candidate (it climbs 2° a frame); while
+    /// it is held below by tile coverage this stays false: re-rendering is
+    /// the safe side.
+    private var perspectiveSettled: Bool { !perspectiveEnabled || tiltCandidate == displayedTilt }
+
+    private var frameInputs: FrameInputs {
+        FrameInputs(heading: Int((lastHeading * 20).rounded()), zoom: Int((currentZoom * 2000).rounded()),
+                    fix: lastFix.map { [$0.coordinate.latitude, $0.coordinate.longitude, $0.speed, $0.course] } ?? [],
+                    layer: activeLayer, style: currentStyle, perspective: perspectiveEnabled,
+                    caches: [routeTileCache, coarseTileCache, fineTileCache, coarsePositionCache, finePositionCache].map(CacheKey.init))
+    }
     private var renderStages = ""
     fileprivate func noteSource(_ source: String) {
         guard source != drawnSource else { return }
@@ -459,6 +510,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// clear the zoom can't go any further.
     /// Called on the main actor from AppStatus's button hook.
     func applyZoomButton(zoomIn: Bool) {
+        frameDirty = true
         let factor = zoomIn ? zoomBiasStep : 1.0 / zoomBiasStep
         let before = userZoomBias
         userZoomBias = min(max(userZoomBias * factor, zoomBiasRange.lowerBound),
@@ -523,10 +575,10 @@ final class MapViewSource: NSObject, FrameSource {
     /// (`compositePerspective`). Off = the flat map, drawn straight into
     /// the frame as before.
     /// Settings → Map → Bottom row (`AppStatus.setBottomRow`).
-    var bottomRow: DashNavSettings.BottomRow = .progress
+    var bottomRow: DashNavSettings.BottomRow = .progress { didSet { frameDirty = true } }
 
     var perspectiveEnabled = true {
-        didSet { if !perspectiveEnabled { displayedTilt = 0; coarsePositionCache = nil } }
+        didSet { frameDirty = true; if !perspectiveEnabled { displayedTilt = 0; coarsePositionCache = nil } }
     }
     /// Tilt drawn on the last frame (degrees). Follows the zoom curve down
     /// at once, but climbs at most `tiltStepUp` per frame after a coverage
@@ -619,6 +671,8 @@ final class MapViewSource: NSObject, FrameSource {
     func start(onFrame: @escaping (CVPixelBuffer, CMTime) -> Void) {
         self.onFrame = onFrame
         self.frameIndex = 0
+        self.lastBuffer = nil
+        self.frameDirty = true
         self.streamStartMediaTime = CACurrentMediaTime()
         preparePool()
         subscribeLocation()
@@ -636,6 +690,7 @@ final class MapViewSource: NSObject, FrameSource {
         fixSubscription = nil
         headingSubscription = nil
         onFrame = nil
+        lastBuffer = nil
         log.info("MapViewSource stopped after \(self.frameIndex) frames")
     }
 
@@ -653,6 +708,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// transparently falls back to base. The coarse overview (z=13) is
     /// never built here — only on demand, see `ensureCoarseLayer`.
     func setTileCache(_ cache: RouteTileCache?, buildLayers: Bool = true) {
+        frameDirty = true
         routeTileCache = cache
         coarseTileCache = nil
         fineTileCache = nil
@@ -757,6 +813,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// ride and ride start all come through here, and a queued route of a
     /// ride that ended must never be baked (it would reinstall that ride).
     func setCurrentRoute(_ route: MKRoute?) {
+        frameDirty = true
         currentRoute = route
         pendingRebakeRoute = nil
     }
@@ -776,6 +833,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// fallback mid-switch. Runs with the phone locked too: the dash shows
     /// the map the whole ride (BG-safe: URLSession + CGContext + vImage).
     func setMapStyle(_ style: MapStyle) {
+        frameDirty = true
         guard style != currentStyle else { return }
         currentStyle = style
         log.info("Map style → \(style.tileCacheNamespace, privacy: .public)")
@@ -1257,13 +1315,25 @@ extension MapViewSource {
         updateHeading()
         updateZoom()
 
-        // 2. Render + emit this tick unconditionally (fixed 4 fps).
+        // 2. Render + emit this tick (fixed 4 fps) — or re-send the last
+        //    buffer when nothing visible changed (see "Frame reuse").
         let now = CACurrentMediaTime()
-
-        let rendered = renderMapViewToPixelBuffer()
-        let renderMs = Int((CACurrentMediaTime() - now) * 1000)
-        if renderMs > 1000 / targetFps {   // over its slot: the dash drops below targetFps
-            log.notice("render \(renderMs, privacy: .public) ms (3D=\(self.activeGround != nil, privacy: .public), \(self.drawnSource, privacy: .public)\(self.renderStages, privacy: .public), \(Self.buildConfig, privacy: .public))")
+        let inputs = frameInputs
+        let reuse = !frameDirty && inputs == lastInputs && lastBuffer != nil && perspectiveSettled
+            && activeNotice == nil && zoomOsd == nil && now - lastRenderAt < Self.frameMaxAge
+        let rendered: CVPixelBuffer?
+        if reuse {
+            rendered = lastBuffer
+            reusedFrames += 1
+        } else {
+            frameDirty = false
+            rendered = renderMapViewToPixelBuffer()
+            if let rendered { lastBuffer = rendered; lastInputs = inputs; lastRenderAt = now }
+            let renderMs = Int((CACurrentMediaTime() - now) * 1000)
+            renderSumMs += renderMs; renderMaxMs = max(renderMaxMs, renderMs); renderedFrames += 1
+            if renderMs > 1000 / targetFps {   // over its slot: the dash drops below targetFps
+                log.notice("render \(renderMs, privacy: .public) ms (3D=\(self.activeGround != nil, privacy: .public), \(self.drawnSource, privacy: .public)\(self.renderStages, privacy: .public), \(Self.buildConfig, privacy: .public))")
+            }
         }
         guard let buffer = rendered else {
             // Otherwise a missing frame would show up only as an
@@ -1288,7 +1358,8 @@ extension MapViewSource {
         frameIndex &+= 1
         if frameIndex % 60 == 0 {
             let state = UIApplication.shared.applicationState.rawValue
-            log.info("frame tick #\(self.frameIndex, privacy: .public) (appState=\(state, privacy: .public))")
+            log.info("frame tick #\(self.frameIndex, privacy: .public) (appState=\(state, privacy: .public)), render avg \(self.renderSumMs / max(1, self.renderedFrames), privacy: .public) max \(self.renderMaxMs, privacy: .public) ms, reused \(self.reusedFrames, privacy: .public)/60 (\(Self.buildConfig, privacy: .public))")
+            renderSumMs = 0; renderMaxMs = 0; renderedFrames = 0; reusedFrames = 0
         }
         onFrame?(buffer, pts)
     }
@@ -2387,6 +2458,7 @@ extension MapViewSource {
 
 extension MapViewSource {
     func setRoutePolyline(_ polyline: MKPolyline?) {
+        frameDirty = true
         if let polyline {
             // Cache coords for the BG composite path.
             let n = polyline.pointCount
@@ -2409,6 +2481,7 @@ extension MapViewSource {
     /// legacy paths fall back to `routePolylineCoords`).
     func setFullRoute(coords full: [CLLocationCoordinate2D],
                       waypoints: [CLLocationCoordinate2D]) {
+        frameDirty = true
         fullRouteCoords = full
         waypointDots = waypoints
     }
@@ -2417,6 +2490,7 @@ extension MapViewSource {
     /// Pass an empty array to clear (fresh ride / not navigating). Pushed
     /// each nav tick from `ActiveNavigator.traveledCoordinates`.
     func setTraveled(_ coords: [CLLocationCoordinate2D]) {
+        frameDirty = true
         traveledCoords = coords
     }
 
@@ -2426,6 +2500,7 @@ extension MapViewSource {
     /// ahead retraces an already-ridden segment — the upcoming stretch reads
     /// blue again, not "done" grey. Pass empty to clear (not navigating).
     func setRouteAhead(_ coords: [CLLocationCoordinate2D]) {
+        frameDirty = true
         routeAheadCoords = coords
     }
 
@@ -2440,6 +2515,7 @@ extension MapViewSource {
     /// or the feature is off). Called from MapPickerView / AppStatus as the
     /// active leg's alternatives change.
     func setAlternativeRoutes(_ alts: [AlternativeRouteRender]) {
+        frameDirty = true
         alternativeRoutes = alts
     }
 }
@@ -2490,6 +2566,7 @@ extension MapViewSource {
     /// Caller (typically ActiveNavLoop) pushes the latest nav state.
     /// Pass `nil` to clear the overlay (stops drawing).
     func setNavOverlay(_ state: NavOverlayState?) {
+        frameDirty = true
         self.navOverlayState = state
     }
 
@@ -2521,6 +2598,7 @@ extension MapViewSource {
     /// Push the latest ride-progress (or `nil` to hide the bar). Mirrors
     /// `setNavOverlay`'s shape so the nav pump drives both the same way.
     func setRideProgress(_ progress: RideProgress?) {
+        frameDirty = true
         self.rideProgress = progress
     }
 
@@ -2632,6 +2710,7 @@ extension MapViewSource {
     /// `imperial` sets the distance-suffix units for the pill; it's
     /// irrelevant on a clear (`nil`) so it defaults to the metric case.
     func setWeatherAlert(_ alert: WeatherAlert?, imperial: Bool = false) {
+        frameDirty = true
         self.weatherAlert = alert
         self.weatherImperial = imperial
     }
@@ -2644,6 +2723,7 @@ extension MapViewSource {
     /// the duration elapses. Duration is clamped to a sane 1…15 s band.
     /// Passing `nil` clears any active notice immediately.
     func showNotice(_ notice: DashNotice?) {
+        frameDirty = true
         guard let notice else {
             self.activeNotice = nil
             return
@@ -2654,12 +2734,14 @@ extension MapViewSource {
 
     /// Show (or with nil, hide) the average-speed section panel.
     func setSpeedSection(_ reading: SpeedSectionTracker.Reading?) {
+        frameDirty = true
         self.speedSection = reading
     }
 
     /// Install the speed cameras to plot (prefetched along the route).
     /// Pass `[]` to clear.
     func setSpeedCameras(_ cameras: [SpeedCamera]) {
+        frameDirty = true
         self.speedCameras = cameras
     }
 
@@ -2669,6 +2751,7 @@ extension MapViewSource {
     /// the route): the tagged limit ways AND the bare road geometry for the
     /// shadow guard. Pass `.empty` to clear (also clears the current sign).
     func setSpeedLimits(_ data: SpeedLimitData) {
+        frameDirty = true
         speedLimitInstallGeneration &+= 1
         guard !data.limits.isEmpty else {
             installSpeedLimits(data, wayGrid: nil, roadGrid: nil)
@@ -2716,6 +2799,7 @@ extension MapViewSource {
     /// called on prefetch and every nav tick so a settings change takes
     /// effect on the next frame without a re-fetch.
     func setSpeedLimitConfig(mode: String, toleranceKmh: Double, imperial: Bool) {
+        frameDirty = true
         self.speedLimitMode = mode
         self.speedLimitToleranceKmh = toleranceKmh
         self.speedLimitImperial = imperial

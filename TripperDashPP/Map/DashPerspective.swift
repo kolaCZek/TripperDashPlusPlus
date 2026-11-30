@@ -113,7 +113,8 @@ nonisolated struct DashPerspective: Sendable {
     /// Rows above this are sky (scales with the tilt; 0 when flat).
     var skyRow: Double { Double(frame.height) * Self.skyFraction * tilt / Self.maxTilt }
     var skyBand: Double { skyRow + Self.skyFadePx * tilt / Self.maxTilt }
-    /// Rows above this are fully covered by sky, so no map shows there.
+    /// Rows above this are fully covered by sky, so no map shows there
+    /// (`warp` skips them).
     var opaqueRow: Double { skyBand * 0.24 }
 
     /// Blend weights for row `y`: how much of the blurred map replaces the
@@ -182,7 +183,10 @@ nonisolated struct DashPerspective: Sendable {
         let tap = UnsafeMutablePointer<Double>.allocate(capacity: 6)                   // wy ×3, scale ×3
         tap.initialize(repeating: 0, count: 6)
         defer { rows.deallocate(); tap.deallocate() }
-        for y in 0..<h {
+        // Rows fully under the sky (`opaqueRow`) are overwritten by `applySky`;
+        // only the 4 rows its 9×9 blur reads from above that line are needed.
+        // The frame is void-filled first, so skipped rows are never stale.
+        for y in max(0, Int(opaqueRow) - 5)..<h {
             let step = abs(row(Double(y) + 1).flatY - row(Double(y)).flatY)
             let n = step > 1.5 ? min(3, Int(step.rounded())) : 1
             for k in 0..<n {
