@@ -19,6 +19,7 @@
 //  background render loop, where iOS forbids GPU work.
 //
 
+import Accelerate
 import CoreGraphics
 import Foundation
 
@@ -219,37 +220,35 @@ nonisolated struct DashPerspective: Sendable {
     /// into a vertical gradient from `top` to `horizon` (RGB 0–255).
     /// `scratch` is reused across frames so the render loop doesn't allocate.
     func applySky(frame out: UnsafeMutablePointer<UInt8>, bytesPerRow bpr: Int,
-                  top: SIMD3<Double>, horizon: SIMD3<Double>, scratch horiz: inout [Double]) {
+                  top: SIMD3<Double>, horizon: SIMD3<Double>, scratch: inout [UInt8]) {
         let w = Int(frame.width)
         let band = min(Int(frame.height), Int(skyBand.rounded(.up)))
         guard band > 0 else { return }
-        let r = 4
-        // Box blur of the band (separable, edge-clamped), B G R only.
-        if horiz.count < w * band * 3 { horiz = [Double](repeating: 0, count: w * band * 3) }
-        for y in 0..<band {
-            let src = out + y * bpr
-            for x in 0..<w {
-                for c in 0..<3 {
-                    var sum = 0.0
-                    for d in -r...r { sum += Double(src[min(max(x + d, 0), w - 1) * 4 + c]) }
-                    horiz[(y * w + x) * 3 + c] = sum / Double(2 * r + 1)
-                }
-            }
-        }
-        let skyLine = max(1, skyRow)
-        for y in 0..<band {
-            let wt = skyWeights(row: Double(y) + 0.5)
-            let g = min(1, (Double(y) + 0.5) / skyLine)
-            let rgb = top * (1 - g) + horizon * g
-            let bgr = SIMD3(rgb.z, rgb.y, rgb.x)
-            let dst = out + y * bpr
-            for x in 0..<w {
-                for c in 0..<3 {
-                    var sum = 0.0
-                    for d in -r...r { sum += horiz[(min(max(y + d, 0), band - 1) * w + x) * 3 + c] }
-                    let blurred = sum / Double(2 * r + 1)
-                    let mapped = Double(dst[x * 4 + c]) * (1 - wt.blur) + blurred * wt.blur
-                    dst[x * 4 + c] = UInt8(min(255, max(0, mapped * (1 - wt.sky) + bgr[c] * wt.sky + 0.5)))
+        // 9×9 box blur of the band (edge-clamped) by vImage: the hand-rolled
+        // loop took ~290 ms of every 3D frame on the main actor (Debug).
+        if scratch.count < w * 4 * band { scratch = [UInt8](repeating: 0, count: w * 4 * band) }
+        scratch.withUnsafeMutableBytes { raw in
+            var src = vImage_Buffer(data: out, height: vImagePixelCount(band),
+                                    width: vImagePixelCount(w), rowBytes: bpr)
+            var dst = vImage_Buffer(data: raw.baseAddress, height: src.height,
+                                    width: src.width, rowBytes: w * 4)
+            guard vImageBoxConvolve_ARGB8888(&src, &dst, nil, 0, 0, 9, 9, nil,
+                                             vImage_Flags(kvImageEdgeExtend)) == kvImageNoError else { return }
+            let blurred = raw.baseAddress!.assumingMemoryBound(to: UInt8.self)
+            let skyLine = max(1, skyRow)
+            for y in 0..<band {
+                let wt = skyWeights(row: Double(y) + 0.5)
+                let g = min(1, (Double(y) + 0.5) / skyLine)
+                let rgb = top * (1 - g) + horizon * g
+                // out = (map·(1−blur) + blurred·blur)·(1−sky) + skyColour·sky, BGRA
+                let keep = (1 - wt.blur) * (1 - wt.sky), mix = wt.blur * (1 - wt.sky)
+                let b = rgb.z * wt.sky + 0.5, gr = rgb.y * wt.sky + 0.5, r = rgb.x * wt.sky + 0.5
+                let d = out + y * bpr, s = blurred + y * w * 4
+                for x in 0..<w {
+                    let i = x * 4
+                    d[i] = UInt8(min(255, Double(d[i]) * keep + Double(s[i]) * mix + b))
+                    d[i + 1] = UInt8(min(255, Double(d[i + 1]) * keep + Double(s[i + 1]) * mix + gr))
+                    d[i + 2] = UInt8(min(255, Double(d[i + 2]) * keep + Double(s[i + 2]) * mix + r))
                 }
             }
         }

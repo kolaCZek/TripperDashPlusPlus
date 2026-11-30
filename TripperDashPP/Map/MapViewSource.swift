@@ -539,7 +539,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// Reused flat-map buffer for the tilted view (`DashPerspective.groundSize`).
     private var groundContext: CGContext?
     /// Reused blur scratch for the sky band (`DashPerspective.applySky`).
-    private var skyScratch: [Double] = []
+    private var skyScratch: [UInt8] = []
     /// z=13 tile baked around the rider while the route's coarse layer is
     /// missing (free ride, before its first bake, after a reroute or a
     /// palette switch): under the far tilted view, or the main tile when
