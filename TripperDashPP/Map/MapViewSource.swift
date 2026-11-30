@@ -358,6 +358,14 @@ final class MapViewSource: NSObject, FrameSource {
     /// `lastTileExtendAt` throttles the rolling window. Nil until the
     /// first off-corridor frame.
     private var lastPositionFallbackAt: Date?
+    /// What the last frame drew ("route z=16", "rider z=16", "vector" …),
+    /// logged on change so a ride log names the layer behind a blur.
+    private var drawnSource = ""
+    fileprivate func noteSource(_ source: String) {
+        guard source != drawnSource else { return }
+        drawnSource = source
+        log.info("Map source: \(source, privacy: .public)")
+    }
 
     /// Minimum interval between rolling-extend evaluations. At 130
     /// km/h that's ~72 m between calls — fine granularity given the
@@ -535,11 +543,13 @@ final class MapViewSource: NSObject, FrameSource {
     private var skyScratch: [Double] = []
     /// z=13 tile baked around the rider while the route's coarse layer is
     /// missing (free ride, before its first bake, after a reroute or a
-    /// palette switch), so the far tilted view still has map under it.
+    /// palette switch): under the far tilted view, or the main tile when
+    /// zoomed out flat.
     private var coarsePositionCache: RouteTileCache?
     private var lastCoarsePositionAt: Date?
-    /// z=16 tile baked around the rider off the route corridor (free ride, a
-    /// detour), so the zoomed-in map there isn't a 1.5–2× upscaled z=15 tile.
+    /// z=16 tile baked around the rider wherever the route has no z=16 tile
+    /// (free ride, a detour, after a reroute, while the fine layer bakes),
+    /// so the zoomed-in map isn't a 1.5–2× upscaled z=15 tile.
     private var finePositionCache: RouteTileCache?
     private var lastFinePositionAt: Date?
     /// This frame's map target when tilted; nil = draw straight into the frame.
@@ -787,7 +797,8 @@ final class MapViewSource: NSObject, FrameSource {
             let fresh = RouteTileCache(style: style)
             Task { @MainActor in
                 if let c = lastFix?.coordinate { await fresh.ensurePositionFallback(near: c) }
-                guard currentStyle == style, currentRoute == nil, routeTileCache === old else { return }
+                guard currentStyle == style, currentRoute == nil, routeTileCache === old,
+                      fresh.positionFallbackTile != nil || old.positionFallbackTile == nil else { return }
                 routeTileCache = fresh
                 lastPositionFallbackAt = nil
             }
@@ -1508,11 +1519,13 @@ extension MapViewSource {
         // a layer is still baking, or it missed): the tile around the
         // rider, the route's own tiles under it in 3D.
         if drawCache === routeTileCache, let (layerTile, layerImage) = positionLayerTile(rider: fix.coordinate) {
+            noteSource("rider z=\(layerTile.osmZoom)")
             drawProjectedTile(layerTile, image: layerImage, riderCoord: fix.coordinate, into: ctx,
                               underlays: perspectiveUnderlays(main: layerTile, rider: fix.coordinate,
                                                               excluding: nil))
             return
         }
+        noteSource("route z=\(refTile.osmZoom)")
         drawProjectedTile(refTile, image: cg, riderCoord: fix.coordinate, into: ctx,
                           underlays: perspectiveUnderlays(main: refTile, rider: fix.coordinate,
                                                           excluding: drawCache))
@@ -1555,7 +1568,11 @@ extension MapViewSource {
         // wedges past the z=15 tile.
         if let (layerTile, layerImage) = positionLayerTile(rider: fix.coordinate) {
             var under = perspectiveUnderlays(main: layerTile, rider: fix.coordinate, excluding: nil)
-            if !under.isEmpty, let base { under.append(base) }   // empty: z=16 alone covers the view
+            if let base, activeGround != nil,
+               !tileCovers(layerTile, rider: fix.coordinate, points: footprint(tilt: tiltCandidate)) {
+                under.append(base)
+            }
+            noteSource("rider z=\(layerTile.osmZoom)")
             drawProjectedTile(layerTile, image: layerImage, riderCoord: fix.coordinate, into: ctx, underlays: under)
             return
         }
@@ -1564,6 +1581,7 @@ extension MapViewSource {
             drawVectorOnlyFrame(into: ctx)
             return
         }
+        noteSource("rider z=\(tile.osmZoom)")
         drawProjectedTile(tile, image: cg, riderCoord: fix.coordinate, into: ctx,
                           underlays: perspectiveUnderlays(main: tile, rider: fix.coordinate,
                                                           excluding: nil))
@@ -2240,6 +2258,7 @@ extension MapViewSource {
     /// no decodable tile, or off the baked corridor with no covering
     /// position-fallback tile baked yet.
     private func drawVectorOnlyFrame(into ctx: CGContext) {
+        noteSource("vector")
         // NOTE: heading/zoom lerps are advanced once per tick in
         // `tickOnMain`, never here — this path is also reached as the
         // off-route fallback from drawTileCacheFrame, so stepping the
@@ -3989,8 +4008,12 @@ extension MapViewSource {
         let fine = zoom == Self.fineLayerZoom
         var cache = fine ? finePositionCache : coarsePositionCache
         var bakedAt = fine ? lastFinePositionAt : lastCoarsePositionAt
-        if cache?.style != currentStyle {
-            cache = RouteTileCache(style: currentStyle, zoom: zoom, gridSide: Self.positionGridSide)
+        // The z=15 tiles' palette, not `currentStyle`: a switch re-bakes
+        // them later (bake-then-swap in free ride, deferred while locked in
+        // navigation), and z=16 / z=13 follow, so the palettes never mix.
+        let style = routeTileCache?.style ?? currentStyle
+        if cache?.style != style {
+            cache = RouteTileCache(style: style, zoom: zoom, gridSide: Self.positionGridSide)
             bakedAt = nil                            // bake the new palette at once
         }
         guard let cache else { return nil }

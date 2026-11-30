@@ -968,6 +968,7 @@ final class AppStatus {
         // start whose camera fetch fails never replaces them).
         mapViewSource.setSpeedCameras([])
         stopStreaming()
+        mapViewSource.setTileCache(nil)              // free the tiles baked around the rider
     }
 
     /// Re-evaluate whether the wakelocks should be active. Called any

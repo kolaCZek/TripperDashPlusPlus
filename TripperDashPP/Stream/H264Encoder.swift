@@ -146,7 +146,7 @@ final class H264Encoder {
         }
         self.session = session
 
-        // Property bag — baseline profile, low latency, average bitrate capped by DataRateLimits.
+        // Property bag — baseline profile, no frame delay, average bitrate capped by DataRateLimits.
         let props: [(CFString, CFTypeRef)] = [
             // Not RealTime: at 4 fps there is no latency pressure, and
             // RealTime lets VideoToolbox trade quality for speed (#257 audit).

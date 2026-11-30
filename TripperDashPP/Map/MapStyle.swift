@@ -92,8 +92,8 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     }
 
     /// Optional recolour applied to the assembled composite bitmap after
-    /// the tiles are drawn and `TileColorTransform.contrast`. `nil` for Light (the
-    /// raw OSM tiles ARE the light palette — no work). `.darkInvert` for
+    /// the tiles are drawn. `nil` for Light (the raw OSM tiles with
+    /// `TileColorTransform.contrast` applied instead). `.darkInvert` for
     /// Dark (invert + 180° hue-rotate, so the light map becomes a legible
     /// dark one without flipping hues — water stays blue, parks green).
     /// Runs on the CPU via Accelerate so it works while the phone is

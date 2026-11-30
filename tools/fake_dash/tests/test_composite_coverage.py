@@ -720,9 +720,9 @@ def _multi_heading_black(route, osm_zoom, grid, stride, lateral_rows, effs, step
 
 COARSE_BAND = [0.12, 0.20, 0.35, 0.55, 0.77, COARSE_EDGE, COARSE_EDGE + LAYER_MARGIN]
 BASE_BAND = [COARSE_EDGE - LAYER_MARGIN, 0.8, 1.0, FINE_EDGE + LAYER_MARGIN]
-# Fine is drawn from FINE_EDGE - margin (1.07, only while zooming out of
-# fine) up to the 2.5 bias ceiling.
-FINE_BAND = [FINE_EDGE - LAYER_MARGIN, FINE_EDGE, 1.18, FINE_EDGE + LAYER_MARGIN, 1.5, 2.0, 2.5]
+# Fine is drawn from FINE_EDGE - margin (only while zooming out of fine) up
+# to the 2.5 bias ceiling.
+FINE_BAND = [FINE_EDGE - LAYER_MARGIN, FINE_EDGE, FINE_EDGE + LAYER_MARGIN, 1.5, 2.0, 2.5]
 
 # Today's multi-heading black-frame counts for geometry this change leaves
 # alone — recorded, not wished away. Base 5x5 / 700 m / wings goes

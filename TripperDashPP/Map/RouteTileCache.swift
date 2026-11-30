@@ -1113,15 +1113,19 @@ final class RouteTileCache {
     func coveringPositionFallbackTile(for coord: CLLocationCoordinate2D) -> RouteTile? {
         guard let tile = positionFallbackTile else { return nil }
         let d = PolylineMath.haversine(coord, tile.center)
-        let scale = Self.positionRadiusScale(zoom: zoom, gridSide: gridSide, latitude: coord.latitude)
-        return d <= Self.positionFallbackValidRadius * scale ? tile : nil
+        // Span only, not latitude: past the true reach the frame shows black
+        // corners (as before), not the vector frame, and the refresh lead
+        // stays ≥ 400 m at any latitude.
+        return d <= Self.positionFallbackValidRadius * Self.positionRadiusScale(zoom: zoom, gridSide: gridSide) ? tile : nil
     }
 
     /// The position-fallback radii are tuned for the base 5×5 z=15 tile at
     /// 50°N. A wider tile (7×7 z=13: 5.6× the ground) re-bakes that much
     /// less often; further north every tile spans less ground, so the
-    /// radii shrink with it (never grow south: the tiles get bigger there).
-    nonisolated static func positionRadiusScale(zoom: Int, gridSide: Int, latitude: Double) -> Double {
+    /// refresh ring (pass `latitude`) shrinks with it and the next tile is
+    /// baked before the rider nears the edge (never grows south: the tiles
+    /// get bigger there).
+    nonisolated static func positionRadiusScale(zoom: Int, gridSide: Int, latitude: Double = 50) -> Double {
         let span = Double(gridSide) / Double(Self.gridSide) * pow(2, Double(Self.zoom - zoom))
         return max(1, span) * min(1, cos(latitude * .pi / 180) / cos(50 * .pi / 180))
     }
@@ -1131,14 +1135,13 @@ final class RouteTileCache {
     /// slot is missing or the rider has drifted more than
     /// `positionFallbackRefreshRadius` from it.
     ///
-    /// This is the ONLY producer of position-fallback tiles, and the
-    /// render path calls it ONLY when off the route corridor. So when the
-    /// rider is on-route (the overwhelmingly common case) this never runs
-    /// and never fetches a byte — the whole feature is dormant until an
-    /// actual off-corridor moment (bad turn + failed/slow reroute, or a
-    /// deliberate detour). That keeps the OSM tile budget spent on the
-    /// route, exactly as before, and only adds fetches in the situation
-    /// that today shows a blank vector fallback.
+    /// This is the ONLY producer of position-fallback tiles. The z=15
+    /// rescue tile is baked only off the route corridor (bad turn +
+    /// failed/slow reroute, a deliberate detour, free ride); the z=16 /
+    /// z=13 ones around the rider (`MapViewSource.positionLayerTile`) also
+    /// on route, while the route has no tile of that layer there (after a
+    /// reroute, while the layer bakes). A rider on a fully baked corridor
+    /// fetches nothing extra.
     ///
     /// Idempotent + self-throttling: a valid covering tile is a no-op,
     /// and an in-flight bake blocks a second concurrent one. BG-safe
@@ -1170,9 +1173,9 @@ final class RouteTileCache {
         if let baked = baked {
             positionFallbackTile = baked.tile
             positionFallbackImage = UIImage(cgImage: baked.image.cgImage)
-            log.info("Position-fallback tile installed")
+            log.info("Position-fallback tile installed (z=\(self.zoom, privacy: .public))")
         } else {
-            // Fully offline / all 25 tiles missed. Leave the slot as-is
+            // Fully offline / every tile missed. Leave the slot as-is
             // (a stale-but-nearby tile still beats nothing; a nil slot
             // means the renderer stays on vector-only). Don't thrash.
             log.warning("Position-fallback bake produced no tile (offline?) — keeping previous slot")
