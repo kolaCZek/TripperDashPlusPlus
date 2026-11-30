@@ -77,15 +77,16 @@ nonisolated struct RouteTile: Sendable {
     /// Center coordinate of the tile composite.
     let center: CLLocationCoordinate2D
     /// Image bytes (PNG). Decoded lazily — see `RouteTileCache.image`.
+    /// Empty for a position-fallback tile, whose decoded image is kept
+    /// instead (`RouteTileCache.positionFallbackDecodedImage`).
     let jpeg: Data
     /// Pixel dimensions of the decoded image. Always
     /// `(tilePixels, tilePixels)` for OSM stitches, but kept as a
     /// field for backward compatibility with the MapKit-era renderer.
     let pixelSize: CGSize
-    /// Pixel coordinates inside the bitmap where `center` lands.
-    /// For OSM stitches this is ALWAYS the exact bitmap midpoint —
-    /// the stitcher pixel-aligns the composite around the requested
-    /// center. No `MKMapSnapshotter`-style clamping to worry about.
+    /// Pixel coordinates inside the bitmap where `center` lands: within
+    /// half a pixel of the midpoint (`stitch` paints whole-pixel tile
+    /// offsets).
     let centerPixel: CGPoint
     /// Pixels per degree of longitude at `center`, derived analytically
     /// from `WebMercator.pixelsPerDegreeLongitude(zoom:)`. No probe,
@@ -100,6 +101,13 @@ nonisolated struct RouteTile: Sendable {
     /// isn't drawn tiny and a fine tile isn't drawn huge — the on-screen
     /// ground scale stays consistent across layers.
     let osmZoom: Int
+}
+
+/// A stitched composite's bitmap handed from the off-main `stitch` to the
+/// cache. `@unchecked Sendable`: a CGImage is immutable.
+nonisolated final class CompositeImage: @unchecked Sendable {
+    let cgImage: CGImage
+    init(_ cgImage: CGImage) { self.cgImage = cgImage }
 }
 
 /// Decoded 256² source tiles shared by every composite build, so the
@@ -498,12 +506,9 @@ final class RouteTileCache {
     /// (or the last bake failed / went fully offline).
     private(set) var positionFallbackTile: RouteTile?
 
-    /// Decoded image for `positionFallbackTile`, memoised so the
-    /// off-corridor render path (which runs at 4 fps while it's active)
-    /// doesn't re-decode a ~0.65 MB PNG every frame. Invalidated (set
-    /// to nil) whenever a fresh position tile is installed — the standalone
-    /// slot can't use the index-keyed `imageCache` (it has no array
-    /// index), and a stale decode would paint the old off-route location.
+    /// Bitmap of `positionFallbackTile`, installed with it straight from
+    /// the stitch (the tile carries no PNG). The standalone slot can't use
+    /// the index-keyed `imageCache` (it has no array index).
     private var positionFallbackImage: UIImage?
 
     /// Guards against overlapping position-fallback bakes when several
@@ -776,7 +781,7 @@ final class RouteTileCache {
                 nextSlot += 1
                 let center = allAnchors[i].coord
                 group.addTask {
-                    let tile = await RouteTileCache.composite(center: center, zoom: z, gridSide: g, style: style)
+                    let tile = await RouteTileCache.composite(center: center, zoom: z, gridSide: g, style: style)?.tile
                     return (i, tile)
                 }
             }
@@ -804,7 +809,7 @@ final class RouteTileCache {
                     // cheap insurance.
                     await Task.yield()
                     group.addTask {
-                        let tile = await RouteTileCache.composite(center: center, zoom: z, gridSide: g, style: style)
+                        let tile = await RouteTileCache.composite(center: center, zoom: z, gridSide: g, style: style)?.tile
                         return (i, tile)
                     }
                 }
@@ -1108,7 +1113,21 @@ final class RouteTileCache {
     func coveringPositionFallbackTile(for coord: CLLocationCoordinate2D) -> RouteTile? {
         guard let tile = positionFallbackTile else { return nil }
         let d = PolylineMath.haversine(coord, tile.center)
-        return d <= Self.positionFallbackValidRadius ? tile : nil
+        // Span only, not latitude: past the true reach the frame shows black
+        // corners (as before), not the vector frame, and the refresh lead
+        // stays ≥ 400 m at any latitude.
+        return d <= Self.positionFallbackValidRadius * Self.positionRadiusScale(zoom: zoom, gridSide: gridSide) ? tile : nil
+    }
+
+    /// The position-fallback radii are tuned for the base 5×5 z=15 tile at
+    /// 50°N. A wider tile (7×7 z=13: 5.6× the ground) re-bakes that much
+    /// less often; further north every tile spans less ground, so the
+    /// refresh ring (pass `latitude`) shrinks with it and the next tile is
+    /// baked before the rider nears the edge (never grows south: the tiles
+    /// get bigger there).
+    nonisolated static func positionRadiusScale(zoom: Int, gridSide: Int, latitude: Double = 50) -> Double {
+        let span = Double(gridSide) / Double(Self.gridSide) * pow(2, Double(Self.zoom - zoom))
+        return max(1, span) * min(1, cos(latitude * .pi / 180) / cos(50 * .pi / 180))
     }
 
     /// Ensure a position-fallback tile exists that covers `coord`, baking
@@ -1116,14 +1135,13 @@ final class RouteTileCache {
     /// slot is missing or the rider has drifted more than
     /// `positionFallbackRefreshRadius` from it.
     ///
-    /// This is the ONLY producer of position-fallback tiles, and the
-    /// render path calls it ONLY when off the route corridor. So when the
-    /// rider is on-route (the overwhelmingly common case) this never runs
-    /// and never fetches a byte — the whole feature is dormant until an
-    /// actual off-corridor moment (bad turn + failed/slow reroute, or a
-    /// deliberate detour). That keeps the OSM tile budget spent on the
-    /// route, exactly as before, and only adds fetches in the situation
-    /// that today shows a blank vector fallback.
+    /// This is the ONLY producer of position-fallback tiles. The z=15
+    /// rescue tile is baked only off the route corridor (bad turn +
+    /// failed/slow reroute, a deliberate detour, free ride); the z=16 /
+    /// z=13 ones around the rider (`MapViewSource.positionLayerTile`) also
+    /// on route, while the route has no tile of that layer there (after a
+    /// reroute, while the layer bakes). A rider on a fully baked corridor
+    /// fetches nothing extra.
     ///
     /// Idempotent + self-throttling: a valid covering tile is a no-op,
     /// and an in-flight bake blocks a second concurrent one. BG-safe
@@ -1138,7 +1156,8 @@ final class RouteTileCache {
         // covering the rider, so the render path never falls through to the
         // bare vector frame while a fetch is in flight.
         if let tile = positionFallbackTile,
-           PolylineMath.haversine(coord, tile.center) <= Self.positionFallbackRefreshRadius {
+           PolylineMath.haversine(coord, tile.center) <= Self.positionFallbackRefreshRadius
+               * Self.positionRadiusScale(zoom: zoom, gridSide: gridSide, latitude: coord.latitude) {
             return
         }
         // A bake is already running; it'll install a tile shortly. Don't
@@ -1147,14 +1166,16 @@ final class RouteTileCache {
         guard !positionFallbackInFlight else { return }
         positionFallbackInFlight = true
         defer { positionFallbackInFlight = false }
-        log.info("Baking position-fallback tile (off-corridor) around rider")
-        let baked = await composite(center: coord, style: style)
+        log.info("Baking position-fallback tile (z=\(self.zoom, privacy: .public)) around rider")
+        // No PNG: a position tile is never persisted, so its bitmap is kept
+        // as decoded instead of encoded here and decoded again per frame.
+        let baked = await Self.composite(center: coord, zoom: zoom, gridSide: gridSide, style: style, png: false)
         if let baked = baked {
-            positionFallbackTile = baked
-            positionFallbackImage = nil   // invalidate stale decode
-            log.info("Position-fallback tile installed")
+            positionFallbackTile = baked.tile
+            positionFallbackImage = UIImage(cgImage: baked.image.cgImage)
+            log.info("Position-fallback tile installed (z=\(self.zoom, privacy: .public))")
         } else {
-            // Fully offline / all 25 tiles missed. Leave the slot as-is
+            // Fully offline / every tile missed. Leave the slot as-is
             // (a stale-but-nearby tile still beats nothing; a nil slot
             // means the renderer stays on vector-only). Don't thrash.
             log.warning("Position-fallback bake produced no tile (offline?) — keeping previous slot")
@@ -1175,16 +1196,10 @@ final class RouteTileCache {
         return img
     }
 
-    /// Decoded UIImage for the standalone `positionFallbackTile`. Memoised
-    /// in its own slot (not the index-keyed `imageCache`) and invalidated
-    /// on re-bake. Returns nil when no fallback tile is baked. Safe to
-    /// call every frame.
+    /// Bitmap of the standalone `positionFallbackTile`, nil when none is
+    /// baked. Safe to call every frame.
     func positionFallbackDecodedImage() -> UIImage? {
-        guard let tile = positionFallbackTile else { return nil }
-        if let cached = positionFallbackImage { return cached }
-        guard let img = UIImage(data: tile.jpeg) else { return nil }
-        positionFallbackImage = img
-        return img
+        positionFallbackTile == nil ? nil : positionFallbackImage
     }
 
     // MARK: - Anchor sampling
@@ -1261,13 +1276,6 @@ final class RouteTileCache {
 
     // MARK: - Composite rendering
 
-    /// Fetch + stitch an OSM tile composite centered on `center`, at THIS
-    /// layer's zoom and grid side. Thin main-actor wrapper: the work runs
-    /// off the main actor in the static `composite` below.
-    private func composite(center: CLLocationCoordinate2D, style: MapStyle) async -> RouteTile? {
-        await Self.composite(center: center, zoom: zoom, gridSide: gridSide, style: style)
-    }
-
     /// Fetch + stitch an OSM tile composite centered on `center`.
     ///
     /// Algorithm:
@@ -1282,8 +1290,9 @@ final class RouteTileCache {
     ///      OSMTileFetcher). Missing tiles show the land fill — better
     ///      than a black hole over network drop.
     ///   4. Paint into a tilePixels × tilePixels CGContext at the
-    ///      offset that puts `center` at the bitmap midpoint.
-    ///   5. PNG-encode and wrap in a RouteTile.
+    ///      whole-pixel offset that puts `center` nearest the midpoint.
+    ///   5. PNG-encode (route tiles) and wrap in a RouteTile, with the
+    ///      bitmap alongside.
     ///
     /// Geometry is fully deterministic — no probe, no measure. The
     /// renderer in `MapViewSource` reads `pxPerDeg` and `centerPixel`
@@ -1297,13 +1306,14 @@ final class RouteTileCache {
     /// (`bakeAnchors` / `ensurePositionFallback`, on the main actor)
     /// installs the returned tile. Everything it calls is nonisolated too:
     /// `WebMercator`, `MapStyle`, `TileColorTransform`, `DecodedTileCache`,
-    /// `drawAttribution`, and the `TileDiskCache` / `OSMTileFetcher` actors.
+    /// and the `TileDiskCache` / `OSMTileFetcher` actors.
     @concurrent nonisolated private static func composite(
         center: CLLocationCoordinate2D,
         zoom z: Int,
         gridSide: Int,
-        style: MapStyle
-    ) async -> RouteTile? {
+        style: MapStyle,
+        png: Bool = true
+    ) async -> (tile: RouteTile, image: CompositeImage)? {
         // Fractional tile coords for the center. `WebMercator.tile` is
         // NaN-hardened: a non-finite coordinate used to trap in the
         // `Int(floor(fx))` below, which is a hard process kill.
@@ -1319,14 +1329,8 @@ final class RouteTileCache {
         // Fetch all gridSide² (25 at gridSide=5) tiles in parallel. Each call
         // hits TileDiskCache first then OSMTileFetcher; misses are
         // rare on a re-bake of familiar territory.
-        //
-        // Each result is tagged disk-cache hit / HTTP fetch (4th tuple
-        // element, `wasCacheHit`), returned from the task rather than
-        // counted in a shared var (a data race under strict concurrency).
-        // Nothing reads the tag or logs a hit/miss count yet; it is there
-        // to check that a re-bake of the same corridor is served from disk.
-        let tilesData: [(tx: Int, ty: Int, data: Data?, wasCacheHit: Bool)] = await withTaskGroup(
-            of: (Int, Int, Data?, Bool).self
+        let tilesData: [(tx: Int, ty: Int, data: Data?)] = await withTaskGroup(
+            of: (Int, Int, Data?).self
         ) { group in
             for ty in 0..<gridSide {
                 for tx in 0..<gridSide {
@@ -1335,7 +1339,7 @@ final class RouteTileCache {
                     group.addTask {
                         // Disk cache first — synchronous-ish via actor.
                         if let cached = await TileDiskCache.shared.read(style: style, z: z, x: absX, y: absY) {
-                            return (tx, ty, cached, true)
+                            return (tx, ty, cached)
                         }
                         // HTTP fallback. On error (network, 429) we
                         // return nil; the composite still draws with
@@ -1344,14 +1348,14 @@ final class RouteTileCache {
                         do {
                             let data = try await OSMTileFetcher.shared.fetch(style: style, z: z, x: absX, y: absY)
                             await TileDiskCache.shared.write(style: style, z: z, x: absX, y: absY, pngData: data)
-                            return (tx, ty, data, false)
+                            return (tx, ty, data)
                         } catch {
-                            return (tx, ty, nil, false)
+                            return (tx, ty, nil)
                         }
                     }
                 }
             }
-            var collected: [(Int, Int, Data?, Bool)] = []
+            var collected: [(Int, Int, Data?)] = []
             collected.reserveCapacity(gridSide * gridSide)
             for await result in group {
                 collected.append(result)
@@ -1372,15 +1376,17 @@ final class RouteTileCache {
         let tile = stitch(
             center: center, zoom: z, gridSide: gridSide, style: style,
             tlx: tlx, tly: tly, fx: fx, fy: fy,
-            tiles: tilesData.map { (tx: $0.tx, ty: $0.ty, data: $0.data) }
+            tiles: tilesData, png: png
         )
         await CompositeGate.shared.release()
         return tile
     }
 
     /// CPU half of `composite`: paint the fetched tiles into one bitmap,
-    /// recolour, stamp attribution, PNG-encode. Synchronous; its only
-    /// shared state is the thread-safe `DecodedTileCache`.
+    /// lift the contrast (light) or recolour (dark), sharpen, PNG-encode
+    /// (unless `png` is false).
+    /// Synchronous; its only shared state is the thread-safe
+    /// `DecodedTileCache`.
     nonisolated private static func stitch(
         center: CLLocationCoordinate2D,
         zoom z: Int,
@@ -1390,8 +1396,9 @@ final class RouteTileCache {
         tly: Int,
         fx: Double,
         fy: Double,
-        tiles tilesData: [(tx: Int, ty: Int, data: Data?)]
-    ) -> RouteTile? {
+        tiles tilesData: [(tx: Int, ty: Int, data: Data?)],
+        png: Bool
+    ) -> (tile: RouteTile, image: CompositeImage)? {
         let pxPerDegLon = WebMercator.pixelsPerDegreeLongitude(zoom: z)
         let pxPerDegLat = WebMercator.pixelsPerDegreeLatitude(latitude: center.latitude, zoom: z)
         // Same derivation as the instance `tilePixels` (Pitfall 11).
@@ -1402,14 +1409,18 @@ final class RouteTileCache {
         //   centerPxInBlock_x = (fx - tlx) * 256
         //   centerPxInBlock_y = (fy - tly) * 256
         // We want the center to land at the bitmap midpoint
-        // (bitmapSize/2, bitmapSize/2), so the paint offset is:
+        // (bitmapSize/2, bitmapSize/2), so the paint offset is (rounded,
+        // below: the centre lands within half a pixel of it):
         //   paintOffsetX = bitmapSize/2 - centerPxInBlock_x
         // Same for Y. Tiles drawn at (paintOffsetX + tx*256, paintOffsetY + ty*256)
         // for tx, ty in 0..<gridSide.
         let centerPxInBlockX = (fx - Double(tlx)) * Double(WebMercator.tilePixels)
         let centerPxInBlockY = (fy - Double(tly)) * Double(WebMercator.tilePixels)
-        let paintOffsetX = Double(bitmapSize) / 2.0 - centerPxInBlockX
-        let paintOffsetY = Double(bitmapSize) / 2.0 - centerPxInBlockY
+        // Rounded to whole pixels so every tile is copied, not resampled
+        // (no half-pixel blur, no land fill bleeding through the seams);
+        // `centerPixel` carries the sub-pixel remainder instead.
+        let paintOffsetX = (Double(bitmapSize) / 2.0 - centerPxInBlockX).rounded()
+        let paintOffsetY = (Double(bitmapSize) / 2.0 - centerPxInBlockY).rounded()
 
         // Assemble into one bitmap. Background light grey (matches
         // OSM Carto land color, so missing tiles blend in instead
@@ -1441,6 +1452,8 @@ final class RouteTileCache {
         ctx.saveGState()
         ctx.translateBy(x: 0, y: CGFloat(bitmapSize))
         ctx.scaleBy(x: 1, y: -1)
+        // Whole-pixel offsets (above): a plain copy, no resampling.
+        ctx.interpolationQuality = .none
 
         for entry in tilesData {
             guard let data = entry.data else { continue }
@@ -1488,19 +1501,23 @@ final class RouteTileCache {
         // so the map reads as a legible dark palette while keeping OSM's
         // semantics (water blue, parks green). `.light` has no transform
         // and skips this entirely. Done HERE — after the tiles + land
-        // fill, BEFORE attribution — so the attribution ink is drawn in
-        // the FINAL palette and is NOT itself inverted. CPU-only (vImage)
-        // so it runs while the phone is locked. See `TileColorTransform`.
-        style.colorTransform?.applyInPlace(to: ctx)
-
-        // Optional: stamp OSM/provider attribution in the bottom-right
-        // corner. Small, style-aware ink so it stays legible over both
-        // light and dark terrain. Drawn AFTER the saveGState restore so
-        // it uses Y-up coords (matches CoreText drawing convention), and
-        // AFTER the colour transform so its ink is in the final palette.
-        Self.drawAttribution(into: ctx, bitmapSize: CGFloat(bitmapSize), style: style)
+        // fill. CPU-only (vImage) so it runs while the phone is locked.
+        // See `TileColorTransform`. The light palette gets the contrast lift
+        // instead (#257: white roads on near-white land wash out in the
+        // dash's 4:2:0 H.264); before the invert it would brighten the dark
+        // map 1.5× (glare at night).
+        (style.colorTransform ?? TileColorTransform.contrast).applyInPlace(to: ctx)
+        TileColorTransform.sharpenInPlace(ctx)
 
         guard let outImage = ctx.makeImage() else { return nil }
+        let image = CompositeImage(outImage)
+        let centerPixel = CGPoint(x: paintOffsetX + centerPxInBlockX, y: paintOffsetY + centerPxInBlockY)
+        guard png else {
+            return (RouteTile(center: center, jpeg: Data(),
+                              pixelSize: CGSize(width: bitmapSize, height: bitmapSize),
+                              centerPixel: centerPixel, pxPerDegLon: pxPerDegLon,
+                              pxPerDegLat: pxPerDegLat, osmZoom: z), image)
+        }
 
         // PNG encode (lossless; OSM Carto's palette compresses well — a
         // base composite measured ~0.65 MB). ImageIO rather than `UIImage.pngData()`: no UIKit
@@ -1511,63 +1528,16 @@ final class RouteTileCache {
         }
         CGImageDestinationAddImage(dest, outImage, nil)
         guard CGImageDestinationFinalize(dest) else { return nil }
-        let png = pngBuffer as Data
 
-        return RouteTile(
+        return (RouteTile(
             center: center,
-            jpeg: png,
+            jpeg: pngBuffer as Data,
             pixelSize: CGSize(width: bitmapSize, height: bitmapSize),
-            // Pixel-exact: we stitched the composite so that `center`
-            // lands at the bitmap midpoint. No clamp drift.
-            centerPixel: CGPoint(x: Double(bitmapSize) / 2.0, y: Double(bitmapSize) / 2.0),
+            // Where `center` landed: within half a pixel of the midpoint.
+            centerPixel: centerPixel,
             pxPerDegLon: pxPerDegLon,
             pxPerDegLat: pxPerDegLat,
             osmZoom: z
-        )
-    }
-
-    /// Draw the style's attribution string in the bottom-right of the
-    /// composite. Required by the OSM Tile Usage Policy: every map view
-    /// must show "© OpenStreetMap contributors". Ink + backing pill come
-    /// from the style so the text stays legible over both the light map
-    /// and the recoloured dark one (this runs AFTER the dark colour
-    /// transform, so the ink is in the final palette and not inverted).
-    ///
-    /// We bake it into the composite (rather than overlay at render
-    /// time) so it survives heading-up rotation — the rider always
-    /// sees attribution somewhere on screen, just not always in the
-    /// same corner. That's fine per OSM policy as long as it IS
-    /// visible.
-    ///
-    /// Pure CoreText + CoreGraphics (no UIFont / UIColor): it runs off the
-    /// main actor inside `stitch`.
-    nonisolated private static func drawAttribution(into ctx: CGContext, bitmapSize: CGFloat, style: MapStyle) {
-        let text = style.attribution
-        // `.system` = the same San Francisco face `UIFont.systemFont` gave.
-        let font = CTFontCreateUIFontForLanguage(.system, 11, nil)
-            ?? CTFontCreateWithName("Helvetica" as CFString, 11, nil)
-        let textAttrs: [NSAttributedString.Key: Any] = [
-            NSAttributedString.Key(kCTFontAttributeName as String): font,
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String): style.attributionInk
-        ]
-        let attr = NSAttributedString(string: text, attributes: textAttrs)
-        let line = CTLineCreateWithAttributedString(attr)
-        let bounds = CTLineGetImageBounds(line, ctx)
-        let pad: CGFloat = 6
-        let x = bitmapSize - bounds.width - pad - 4
-        let y = pad + 2
-        // Style-aware semi-transparent pill behind the text for
-        // legibility against busy map content (light pill on dark ink,
-        // dark pill on light ink).
-        ctx.saveGState()
-        ctx.setFillColor(style.attributionPill)
-        let pill = CGRect(
-            x: x - 4, y: y - 2,
-            width: bounds.width + 8, height: bounds.height + 4
-        )
-        ctx.fill(pill)
-        ctx.textPosition = CGPoint(x: x, y: y)
-        CTLineDraw(line, ctx)
-        ctx.restoreGState()
+        ), image)
     }
 }

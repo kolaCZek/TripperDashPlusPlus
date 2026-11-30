@@ -39,17 +39,17 @@ SWIFT_SRC = REPO_ROOT / "TripperDashPP" / "Map" / "TileColorTransform.swift"
 
 # --- Parse the real coefficients out of the Swift source ---------------
 
-def parse_swift_matrix() -> tuple[list[int], int]:
-    """Pull the `darkInvert` matrix + divisor straight from the Swift file
+def parse_swift_matrix(name: str = "darkInvert") -> tuple[list[int], int]:
+    """Pull a transform's matrix + divisor straight from the Swift file
     so this test guards the actual shipped numbers, not a copy."""
     src = SWIFT_SRC.read_text()
-    # Grab the `static let darkInvert = TileColorTransform( ... )` call.
+    # Grab the `static let <name> = TileColorTransform( ... )` call.
     block = re.search(
-        r"static let darkInvert\s*=\s*TileColorTransform\((.*?)\)",
+        r"static let " + name + r"\s*=\s*TileColorTransform\((.*?)\)",
         src,
         re.DOTALL,
     )
-    assert block, "could not find darkInvert in TileColorTransform.swift"
+    assert block, f"could not find {name} in TileColorTransform.swift"
     body = block.group(1)
     matrix_block = re.search(r"matrix:\s*\[(.*?)\]", body, re.DOTALL)
     assert matrix_block, "could not find matrix: [...] literal"
@@ -250,6 +250,35 @@ class TestColorMatrixBehaviour(unittest.TestCase):
         the dark map actually reads dark."""
         r, g, b, _ = self.t(0xF2, 0xEF, 0xE9)
         self.assertLess(max(r, g, b), 25)
+
+
+
+CONTRAST, CONTRAST_DIVISOR = parse_swift_matrix("contrast")
+
+
+class TestContrastLift(unittest.TestCase):
+    """`contrast` runs on light-palette composites (the dark ones get
+    `darkInvert` instead): white stays white, everything else darkens,
+    order is kept."""
+
+    def c(self, r, g, b):
+        return apply_matrix((r, g, b, 255), CONTRAST, CONTRAST_DIVISOR)
+
+    def test_white_and_alpha_untouched(self):
+        self.assertEqual(self.c(255, 255, 255), (255, 255, 255, 255))
+
+    def test_land_darkens_but_stays_light(self):
+        r, g, b, _ = self.c(0xF2, 0xEF, 0xE9)
+        self.assertTrue(220 <= min(r, g, b) and max(r, g, b) < 0xF2, (r, g, b))
+
+    def test_road_on_land_contrast_grows(self):
+        land = self.c(0xF2, 0xEF, 0xE9)
+        self.assertGreater(255 - land[0], 0xFF - 0xF2)
+
+    def test_monotonic(self):
+        outs = [self.c(v, v, v)[0] for v in range(0, 256, 5)]
+        self.assertEqual(outs, sorted(outs))
+
 
 
 if __name__ == "__main__":

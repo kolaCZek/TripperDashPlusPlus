@@ -24,11 +24,13 @@ background, no map under the rider. This adds a middle rung: a single OSM
 tile baked around the rider's raw GPS position, so they keep real map
 context even off-route.
 
-The design's load-bearing property is that it is DORMANT on-route: the
-render path calls `ensurePositionFallback` ONLY from the off-corridor
-branch, so a normal ride that never leaves the corridor bakes zero
-position tiles and issues zero extra OSM fetches. These tests pin exactly
-that, plus the degradation ladder and the 800 m re-bake coalescing.
+The design's load-bearing property is that the z=15 rescue tile is DORMANT
+on-route: the render path bakes it ONLY from the off-corridor branch, so a
+normal ride that never leaves the corridor bakes no z=15 position tile and
+issues no extra fetches for it (the z=16 / z=13 tiles around the rider are
+only baked while the route lacks that layer, `positionLayerTile`). These
+tests pin that, plus the degradation ladder and the 800 m re-bake
+coalescing.
 
 This is a Python mirror of the Swift state machine (no XCTest/MapKit in
 CI). If the Swift side changes the radius or the ladder ordering, update
@@ -75,7 +77,7 @@ class FakeRouteTileCache:
 
     online: bool = True
     position_fallback_center: Optional[tuple] = None
-    position_fallback_image_decoded: bool = False
+    position_fallback_image: Optional[tuple] = None
     _in_flight: bool = False
     fetch_count: int = 0
 
@@ -101,16 +103,13 @@ class FakeRouteTileCache:
             self.fetch_count += 1        # a composite() call == a bake
             if self.online:
                 self.position_fallback_center = coord
-                self.position_fallback_image_decoded = False   # invalidate memo
+                self.position_fallback_image = coord   # the bitmap comes with the tile
             # else: keep previous slot (stale-but-nearby beats nothing)
         finally:
             self._in_flight = False
 
-    def position_fallback_decoded_image(self) -> Optional[str]:
-        if self.position_fallback_center is None:
-            return None
-        self.position_fallback_image_decoded = True
-        return "decoded"
+    def position_fallback_decoded_image(self) -> Optional[tuple]:
+        return None if self.position_fallback_center is None else self.position_fallback_image
 
 
 # --- Mirror of MapViewSource's render-branch decision -----------------------
@@ -275,17 +274,13 @@ def test_concurrent_off_corridor_bakes_coalesce():
     assert cache.fetch_count == 1
 
 
-def test_rebake_invalidates_decoded_image_memo():
-    """A fresh position tile must clear the decoded-image memo, else the
-    renderer would paint the OLD off-route location's pixels at the new
-    position (same class of bug as the index-reorder image cache)."""
+def test_rebake_installs_the_new_bitmap_with_the_tile():
+    """A fresh position tile comes with its own bitmap, else the renderer
+    would paint the OLD off-route location's pixels at the new position."""
     cache = FakeRouteTileCache(online=True)
     base = (50.2000, 14.3000)
     cache.ensure_position_fallback(base)
-    # Decode once (populates the memo).
-    assert cache.position_fallback_decoded_image() == "decoded"
-    assert cache.position_fallback_image_decoded is True
-    # Drift past the radius → re-bake → memo invalidated.
+    assert cache.position_fallback_decoded_image() == base
     far = (base[0] + 1200 / 111_320.0, base[1])
     cache.ensure_position_fallback(far)
-    assert cache.position_fallback_image_decoded is False
+    assert cache.position_fallback_decoded_image() == far

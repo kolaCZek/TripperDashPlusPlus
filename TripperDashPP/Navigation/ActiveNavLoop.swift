@@ -13,9 +13,8 @@
 //
 //   2. Pushes the same snapshot into `MapViewSource.setNavOverlay(...)`.
 //      Of that state only the on-route turn arrow (`maneuverNode`) and
-//      the sunset pill (`sunsetText`) are drawn; the maneuver glyph +
-//      distance + road name overlay is not (the `drawNavOverlay` call in
-//      `MapViewSource` is commented out).
+//      the sunset pill (`sunsetText`) are drawn; there is no maneuver
+//      glyph + distance + road name overlay in the video.
 //
 //  The same tick also feeds the demo bubble and the Live Activity, the
 //  ride progress bar, spoken guidance (maneuver, reroute, U-turn, speed
@@ -492,9 +491,6 @@ final class ActiveNavLoop {
         }()
         let overlay = MapViewSource.NavOverlayState(
             kind: arrowKind ?? kind,   // the arrow's kind (roundabout length) matches its node
-            distanceMeters: distNext,
-            roadName: roadName,
-            unitsImperial: settings.units == .imperial,
             maneuverNode: arrowNode,
             sunsetText: settings.weatherAlertsEnabled ? cachedSunsetText(nav: nav, eta: etaDate) : nil
         )
