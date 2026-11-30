@@ -108,3 +108,15 @@ def test_rolling_window_advances_as_rider_moves():
     src.extend_tile_cache(8000, now=10.0)
     src.extend_tile_cache(13000, now=20.0)  # 5 km later
     assert max(src.baked_offsets) >= 13000 + 5000 - 700
+
+
+def test_no_map_bake_waits_for_unlock():
+    """No bake in MapViewSource gates on `.active` — the Auto Light/Dark
+    re-bake neither: it was deferred to unlock as "cosmetic, the lock
+    screen shows nothing", but the dash shows the map the whole ride."""
+    import pathlib
+    from tests.swift_source import strip_comments
+    src = strip_comments((pathlib.Path(__file__).resolve().parents[3]
+                          / "TripperDashPP/Map/MapViewSource.swift").read_text(encoding="utf-8"))
+    assert "applicationState == .active" not in src
+    assert "pendingStyleRebake" not in src

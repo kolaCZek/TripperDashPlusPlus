@@ -401,10 +401,6 @@ final class MapViewSource: NSObject, FrameSource {
     /// Set by `setCurrentRoute` / `performPendingRebake`; cleared on stop.
     private var currentRoute: MKRoute?
 
-    /// A style re-bake that couldn't run yet (app backgrounded / locked).
-    /// Drained on `didBecomeActive`, same pattern as `pendingRebakeRoute`.
-    /// Most recent value wins.
-    private var pendingStyleRebake: (route: MKRoute, style: MapStyle)?
     /// Speed-adaptive zoom factor applied to the rendered tile composite
     /// and polyline. 1.0 = native scale (~3 m/px at z=15, 50°N).
     /// Lerped each frame toward `targetZoom(forSpeedMPS:)` so the view
@@ -774,9 +770,8 @@ final class MapViewSource: NSObject, FrameSource {
     /// fast-start window around the rider's current position, then swaps
     /// it in — holding the OLD cache installed and visible until the new
     /// bake's first batch lands, so the dash never flashes to the vector
-    /// fallback mid-switch. Deferred to `didBecomeActive` when the app is
-    /// backgrounded (the rider can't see the map on the lock screen, and
-    /// Auto flips are purely cosmetic, so there's nothing to lose).
+    /// fallback mid-switch. Runs with the phone locked too: the dash shows
+    /// the map the whole ride (BG-safe: URLSession + CGContext + vImage).
     func setMapStyle(_ style: MapStyle) {
         guard style != currentStyle else { return }
         currentStyle = style
@@ -785,7 +780,7 @@ final class MapViewSource: NSObject, FrameSource {
     }
 
     /// Re-bake the current route in `currentStyle` (or leave it to the
-    /// in-flight reroute bake / defer it to `didBecomeActive`).
+    /// in-flight reroute bake).
     private func restyleCurrentRoute() {
         let style = currentStyle
         // Free ride: an empty cache whose z=15 rescue tile is in the old
@@ -816,11 +811,6 @@ final class MapViewSource: NSObject, FrameSource {
             return
         }
 
-        guard UIApplication.shared.applicationState == .active else {
-            pendingStyleRebake = (route, style)
-            log.info("Style re-bake deferred — app not active; will run on didBecomeActive")
-            return
-        }
         Task { @MainActor in await performStyleRebake(route: route, style: style, around: fix.coordinate) }
     }
 
@@ -951,7 +941,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// line on a blank ground) for the rest of the trip after a single
     /// wrong turn. Same lesson as the rolling `extendTileCache` guard
     /// removed in PR #30: CPU/network ride-critical work must NOT gate on
-    /// `.active`; only cosmetic/GPU work (the Auto style re-bake) does.
+    /// `.active` (nor the Auto style re-bake: the dash shows it, locked).
     ///
     /// Calling twice quickly (e.g. two reroutes in 30 s) coalesces via
     /// `pendingRebakeInFlight`: a reroute that lands mid-bake just updates
@@ -1055,15 +1045,13 @@ final class MapViewSource: NSObject, FrameSource {
         setTileCache(fresh, buildLayers: false)
     }
 
-    /// Wire up the `didBecomeActiveNotification` observer that drains a
-    /// deferred STYLE re-bake when the user unlocks / returns to fg.
-    /// Called once from init.
+    /// Wire up the `didBecomeActiveNotification` observer. Called once
+    /// from init.
     ///
-    /// Note: reroute tile re-bakes are NO LONGER deferred here — since the
-    /// bake is BG-safe (URLSession + CGContext) they run immediately in
-    /// `scheduleTileCacheRebuild` regardless of app state. Only the Auto
-    /// style re-bake (cosmetic Light/Dark flip) is deferred to `.active`.
-    /// The reroute drain below is kept purely as a belt-and-braces net:
+    /// Reroute and style re-bakes are NOT deferred here — the bake is
+    /// BG-safe (URLSession + CGContext + vImage), so they run immediately
+    /// regardless of app state (the dash shows the map with the phone
+    /// locked). The reroute drain below is kept purely as a belt-and-braces net:
     /// `performPendingRebake` is idempotent (no-ops when nothing pending),
     /// so it harmlessly catches any `pendingRebakeRoute` that somehow
     /// outlived its bake Task (e.g. a cancelled task).
@@ -1080,20 +1068,6 @@ final class MapViewSource: NSObject, FrameSource {
             // actor explicitly to touch main-actor state (safe: main queue).
             MainActor.assumeIsolated {
                 guard let self else { return }
-                // Drain a deferred style re-bake first (most recent style
-                // wins). This IS still deferred — it's cosmetic, so there's
-                // no point recolouring a map on the lock screen.
-                if let pending = self.pendingStyleRebake {
-                    self.pendingStyleRebake = nil
-                    if let fix = self.lastFix {
-                        self.log.info("App became active — draining pending style re-bake")
-                        Task { @MainActor in
-                            await self.performStyleRebake(route: pending.route,
-                                                          style: pending.style,
-                                                          around: fix.coordinate)
-                        }
-                    }
-                }
                 // Belt-and-braces: reroute bakes fire immediately now (even in
                 // BG), so this normally finds nothing. Kept as a safety net for
                 // a pendingRebakeRoute that outlived its bake Task.
@@ -4008,9 +3982,9 @@ extension MapViewSource {
         let fine = zoom == Self.fineLayerZoom
         var cache = fine ? finePositionCache : coarsePositionCache
         var bakedAt = fine ? lastFinePositionAt : lastCoarsePositionAt
-        // The z=15 tiles' palette, not `currentStyle`: a switch re-bakes
-        // them later (bake-then-swap in free ride, deferred while locked in
-        // navigation), and z=16 / z=13 follow, so the palettes never mix.
+        // The z=15 tiles' palette, not `currentStyle`: a switch swaps them
+        // only once re-baked (seconds), and z=16 / z=13 follow, so the
+        // palettes never mix.
         let style = routeTileCache?.style ?? currentStyle
         if cache?.style != style {
             cache = RouteTileCache(style: style, zoom: zoom, gridSide: Self.positionGridSide)
