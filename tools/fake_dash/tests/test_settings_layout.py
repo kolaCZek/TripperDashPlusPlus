@@ -1,5 +1,6 @@
-"""Settings layout guard: Bikes on the root page, everything else one page
-per category (Map, Dash display, Navigation, About), Support on its own.
+"""Settings layout guard: Bikes and (Debug/TestFlight) Export log on the root
+page, everything else one page per category (Map, Dash display, Navigation,
+About), Support on its own.
 
 Swift doesn't compile on the Linux host, so this pins which page each
 setting lives on and that the root page stays short.
@@ -23,8 +24,10 @@ def page(name: str) -> str:
 def test_root_has_bikes_categories_and_support_only():
     root = decl_body(SRC, "var body: some View")
     assert 'Text("Bikes")' in root
-    for p in ("MapSettings()", "DashDisplaySettings()", "NavigationSettings()", "AboutSettings()", "SupportView()"):
-        assert p in root, p
+    order = ("MapSettings()", "DashDisplaySettings()", "NavigationSettings()", "LogExportSection()",
+             "AboutSettings()", "SupportView()")
+    # Export log (Debug/TestFlight only) sits right above About.
+    assert [root.index(p) for p in order] == sorted(root.index(p) for p in order), order
     # Demo mode is the only switch left on the root page.
     assert root.count("Toggle(") == 1 and 'Toggle("Demo mode"' in root
     assert "Picker(" not in root and "Stepper(" not in root
@@ -40,7 +43,7 @@ def test_each_setting_on_its_page():
                                'Text("Speak speed-camera alerts")', 'Picker("Speed limit"',
                                'Text("Speak speed-limit warnings")', '"Speeding tolerance',
                                'Text("Auto-reroute around traffic")'],
-        "AboutSettings": ['LabeledContent("Version"', '"Report a bug"', '"Check permissions"', "LogExportSection()"],
+        "AboutSettings": ['LabeledContent("Version"', '"Report a bug"', '"Check permissions"'],
     }
     for name, items in where.items():
         body = page(name)

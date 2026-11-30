@@ -24,6 +24,9 @@ struct StreamingView: View {
     /// The bike whose name the edit sheet is changing (swipe → Edit).
     @State private var editingBike: SavedBike?
 
+    /// Debug and TestFlight builds only, see `LogExportSection.isAvailable`.
+    @State private var canExportLog = false
+
 
     /// Allow connecting/editing the garage only when we're not actively
     /// connected or mid-handshake. Idle and error states are both safe
@@ -140,6 +143,16 @@ struct StreamingView: View {
                                 value: status.dashNavSettings.voiceEnabled
                                     ? status.dashNavSettings.voiceLanguage.label : "Voice off")
                 }
+            }
+
+            // Debug and TestFlight builds only, never the App Store: the log
+            // carries destination and street names and Wi-Fi network names.
+            // On the root page so testers find it first time.
+            if canExportLog {
+                LogExportSection()
+            }
+
+            Section {
                 NavigationLink {
                     AboutSettings()
                 } label: {
@@ -160,6 +173,7 @@ struct StreamingView: View {
             }
         }
         .navigationTitle("Settings")
+        .task { canExportLog = await LogExportSection.isAvailable() }
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAddBike) {
             AddBikeSheet { name, ssid in
@@ -403,14 +417,12 @@ private struct NavigationSettings: View {
     }
 }
 
-/// Settings → About: version, bug report, permissions, log export.
+/// Settings → About: version, bug report, permissions.
 private struct AboutSettings: View {
     @Environment(AppStatus.self) private var status
 
     /// Presents the permissions checklist sheet.
     @State private var showPermissions = false
-    /// Debug and TestFlight builds only, see `LogExportSection.isAvailable`.
-    @State private var canExportLog = false
 
     var body: some View {
         Form {
@@ -428,15 +440,8 @@ private struct AboutSettings: View {
                     Label("Check permissions", systemImage: "checkmark.shield")
                 }
             }
-
-            // Debug and TestFlight builds only, never the App Store: the log
-            // carries destination and street names and Wi-Fi network names.
-            if canExportLog {
-                LogExportSection()
-            }
         }
         .navigationTitle("About")
-        .task { canExportLog = await LogExportSection.isAvailable() }
         .sheet(isPresented: $showPermissions) {
             PermissionsView()
         }
