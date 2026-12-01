@@ -294,7 +294,8 @@ final class DashNavSettings {
         didSet { persist() }
     }
 
-    enum BottomRow: String, Codable, CaseIterable, Identifiable {
+    /// `nonisolated`: the dash frame renders off the main actor (`MapFrame`).
+    nonisolated enum BottomRow: String, Codable, CaseIterable, Identifiable {
         case progress
         case compass
         case off

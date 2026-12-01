@@ -188,6 +188,199 @@ actor CompositeGate {
     }
 }
 
+/// What a dash frame reads of a `RouteTileCache`, copied on the main actor
+/// when the frame is taken (`MapViewSource.makeFrame`), so the frame renders
+/// off the main actor while bakes keep changing the live cache. The arrays
+/// are copy-on-write: a snapshot is O(1). `@unchecked Sendable`: every
+/// member is a `let`; `imageCache` is the live cache's NSCache (thread-safe,
+/// keyed by the stable anchor index) and a UIImage is immutable. A class, so
+/// the frame tells its layers apart with `===` as it did the live caches.
+nonisolated final class RouteTileSnapshot: @unchecked Sendable {
+    let tiles: [RouteTile]
+    let tileRowKind: [Int]
+    let tileAnchorIndex: [Int]
+    let imageCache: NSCache<NSNumber, UIImage>
+    let positionFallbackTile: RouteTile?
+    let positionFallbackImage: UIImage?
+    let style: MapStyle
+    let zoom: Int
+    let gridSide: Int
+    let anchorStride: CLLocationDistance
+    let bakesLateralRows: Bool
+    static let maxTileCentreDistance = RouteTileCache.maxTileCentreDistance
+    static let positionFallbackValidRadius = RouteTileCache.positionFallbackValidRadius
+    static func positionRadiusScale(zoom: Int, gridSide: Int) -> Double {
+        RouteTileCache.positionRadiusScale(zoom: zoom, gridSide: gridSide)
+    }
+
+    @MainActor init(_ cache: RouteTileCache) {
+        tiles = cache.tiles
+        tileRowKind = cache.tileRowKind
+        tileAnchorIndex = cache.tileAnchorIndex
+        imageCache = cache.imageCache
+        positionFallbackTile = cache.positionFallbackTile
+        positionFallbackImage = cache.positionFallbackImage
+        style = cache.style
+        zoom = cache.zoom
+        gridSide = cache.gridSide
+        anchorStride = cache.anchorStride
+        bakesLateralRows = cache.bakesLateralRows
+    }
+
+    // MARK: - Lookup
+
+    /// Find the composite whose center is closest to `coord`. Returns
+    /// `nil` if no tile centre is within `maxTileCentreDistance` (and, on
+    /// a layer without wing rows, no main-row tile within 1.5 km) — the
+    /// off-route / re-routing scenario.
+    ///
+    /// **Main-row preference**: a wing tile is centred 1.5 km lateral
+    /// to the route. If the rider is on the route, both a main tile
+    /// (~350 m away in route direction) and a wing tile (~1.5 km
+    /// lateral) qualify under the 700 m hint guardrail — but only the
+    /// main tile is visually correct (the wing tile's geographic centre
+    /// sits 1.5 km off-route, so the rider would appear in the bitmap
+    /// 1.5 km off the polyline). Bias the search toward main-row.
+    /// **Hint validity**: `hintIndex` comes from the caller's *previous*
+    /// call and may index a DIFFERENT cache instance. `MapViewSource`
+    /// keeps one hint but renders from three sibling layers (base
+    /// bakeAhead 8 km — 2 km after a mid-ride re-bake — coarse 3 km at
+    /// 1400 m spacing, fine 2 km; only base has wing rows) whose `tiles` arrays have
+    /// very different lengths, and a batch bake reorders `tiles` under a
+    /// live hint too. A hint past the end of THIS array must therefore be
+    /// discarded rather than clamped: clamping `lo` to a nonsensical
+    /// window still searches the wrong tiles, whereas falling through to
+    /// the full scan below is correct by construction. Crashed a rider
+    /// mid-ride with `Range requires lowerBound <= upperBound` when a
+    /// base-cache hint (~300) was applied to a freshly-installed fine
+    /// layer (~80 tiles), making `lo=296 > hi=79`.
+    func nearestTile(to coord: CLLocationCoordinate2D, hintIndex: Int? = nil) -> (RouteTile, Int)? {
+        guard !tiles.isEmpty else { return nil }
+
+        // Identify which tiles are main-row (lateralRow == 0). We
+        // cached this at bake-time in `tileRowKind`.
+        func isMain(_ i: Int) -> Bool {
+            return tileRowKind[i] == 0
+        }
+
+        if let hint = hintIndex, hint < tiles.count {
+            let lo = max(0, hint - 4)
+            let hi = min(tiles.count - 1, hint + 4)
+            // First pass: main-row only.
+            var bestMain = -1
+            var bestMainDist = CLLocationDistance.greatestFiniteMagnitude
+            for i in lo...hi where isMain(i) {
+                let d = PolylineMath.haversine(coord, tiles[i].center)
+                if d < bestMainDist {
+                    bestMainDist = d
+                    bestMain = i
+                }
+            }
+            // If a main-row tile is "close enough" (within this layer's
+            // stride — an on-route rider is at most half a stride from a
+            // main anchor), prefer it over any wing tile in the window.
+            if bestMain >= 0 && bestMainDist < anchorStride {
+                return (tiles[bestMain], bestMain)
+            }
+            // Otherwise fall back to ANY tile (main or wing) within window.
+            // Seed with `greatestFiniteMagnitude` and iterate the whole
+            // window rather than special-casing `lo` and starting at
+            // `lo + 1`: the closed range `(lo + 1)...hi` traps when
+            // `lo == hi`, which a single-tile cache reaches with a
+            // perfectly valid hint of 0.
+            var best = lo
+            var bestDist = CLLocationDistance.greatestFiniteMagnitude
+            for i in lo...hi {
+                let d = PolylineMath.haversine(coord, tiles[i].center)
+                if d < bestDist {
+                    bestDist = d
+                    best = i
+                }
+            }
+            if bestDist < 700 {
+                return (tiles[best], best)
+            }
+        }
+
+        // Full-scan fallback: also bias toward main-row.
+        var bestMainIdx = -1
+        var bestMainDist = CLLocationDistance.greatestFiniteMagnitude
+        for (i, t) in tiles.enumerated() where isMain(i) {
+            let d = PolylineMath.haversine(coord, t.center)
+            if d < bestMainDist {
+                bestMainDist = d
+                bestMainIdx = i
+            }
+        }
+        if bestMainIdx >= 0 && bestMainDist < 1500 {
+            return (tiles[bestMainIdx], bestMainIdx)
+        }
+        // A layer without wing rows (coarse / fine) has nothing near a
+        // rider this far off the route — where the old wings would have
+        // won. Miss, so the renderer retries the base layer, whose wings
+        // cover it. (A fine main tile >1.5 km away would not even have the
+        // rider on its ~2.7 km bitmap.)
+        // ponytail: coarse's 22 km composite would still cover 1.5-1.8 km
+        // off-route, but this hands it to base, which blacks the frame
+        // edges below ~0.77×. Only matters when manually zoomed out while
+        // off the route; give coarse its own limit if riders notice.
+        guard bakesLateralRows else { return nil }
+        // Final fallback: any tile within the draw-time limit. Same number
+        // the renderer enforces (`drawTileCacheFrame`): a looser limit here
+        // only hands it tiles it rejects — an error log and a full rescan
+        // every frame between the two limits.
+        var bestIdx = 0
+        var bestDist = CLLocationDistance.greatestFiniteMagnitude
+        for (i, t) in tiles.enumerated() {
+            let d = PolylineMath.haversine(coord, t.center)
+            if d < bestDist {
+                bestDist = d
+                bestIdx = i
+            }
+        }
+        guard bestDist <= Self.maxTileCentreDistance else { return nil }
+        return (tiles[bestIdx], bestIdx)
+    }
+
+    /// Return the position-fallback tile IF it currently covers `coord`
+    /// (rider within `positionFallbackValidRadius` of its centre), else
+    /// nil. Pure query — never triggers a bake. Call this from the
+    /// off-corridor render path AFTER `nearestTile` has already missed (the
+    /// z=16 / z=13 position caches in `MapViewSource` ask it directly).
+    ///
+    /// "Covers" uses the same conservative radius as the re-bake trigger
+    /// so the answer is stable: a tile that says it covers you now won't
+    /// flip to "stale" one fix later unless you actually moved.
+    func coveringPositionFallbackTile(for coord: CLLocationCoordinate2D) -> RouteTile? {
+        guard let tile = positionFallbackTile else { return nil }
+        let d = PolylineMath.haversine(coord, tile.center)
+        // Span only, not latitude: past the true reach the frame shows black
+        // corners (as before), not the vector frame, and the refresh lead
+        // stays ≥ 400 m at any latitude.
+        return d <= Self.positionFallbackValidRadius * Self.positionRadiusScale(zoom: zoom, gridSide: gridSide) ? tile : nil
+    }
+
+    /// Decoded UIImage for `tile`. Cached; safe to call every frame.
+    /// `idx` is the position in `tiles` that `nearestTile` just returned;
+    /// the memo is keyed by the stable anchor index behind it.
+    func image(for tile: RouteTile, atIndex idx: Int) -> UIImage? {
+        guard tileAnchorIndex.indices.contains(idx) else { return UIImage(data: tile.jpeg) }
+        let key = NSNumber(value: tileAnchorIndex[idx])
+        if let cached = imageCache.object(forKey: key) {
+            return cached
+        }
+        guard let img = UIImage(data: tile.jpeg) else { return nil }
+        imageCache.setObject(img, forKey: key)
+        return img
+    }
+
+    /// Bitmap of the standalone `positionFallbackTile`, nil when none is
+    /// baked. Safe to call every frame.
+    func positionFallbackDecodedImage() -> UIImage? {
+        positionFallbackTile == nil ? nil : positionFallbackImage
+    }
+}
+
 /// Container + builder for `RouteTile`s along an `MKRoute`.
 @MainActor
 final class RouteTileCache {
@@ -281,7 +474,7 @@ final class RouteTileCache {
 
     /// Hard upper bound on how far a drawn tile's geographic centre may be
     /// from the live GPS fix. Enforced at draw time in
-    /// `MapViewSource.drawTileCacheFrame`; a violation rejects the tile and
+    /// `MapFrame.drawTileCacheFrame`; a violation rejects the tile and
     /// re-anchors on the fix.
     ///
     /// Derived, not guessed — it has to sit in the gap between two numbers:
@@ -301,7 +494,7 @@ final class RouteTileCache {
     /// guards against is an order of magnitude past this limit, so the exact
     /// value within that window is not critical — what matters is that the
     /// check exists and runs against the raw fix on every frame.
-    static let maxTileCentreDistance: CLLocationDistance = 1800
+    nonisolated static let maxTileCentreDistance: CLLocationDistance = 1800
 
     // MARK: - Rolling-window tunables
 
@@ -360,7 +553,7 @@ final class RouteTileCache {
     /// one-off rescue tile still cover me?". A rider 1 km off-route misses
     /// the corridor (→ fallback path) yet stays inside a fresh position
     /// tile (→ still drawn) until they drift 800 m from where it was baked.
-    static let positionFallbackValidRadius: CLLocationDistance = 800
+    nonisolated static let positionFallbackValidRadius: CLLocationDistance = 800
 
     /// Distance from the tile's centre at which we start baking the NEXT
     /// position-fallback tile, while the current one is still valid.
@@ -468,7 +661,7 @@ final class RouteTileCache {
     /// Stable for the life of the route (a baked anchor never changes),
     /// unlike the position in `tiles[]`, which every batch reshuffles —
     /// so it is the `imageCache` key.
-    private var tileAnchorIndex: [Int] = []
+    fileprivate var tileAnchorIndex: [Int] = []
 
     /// All anchors for the current route. `allAnchors[i]` is unbaked
     /// unless `bakedIndices.contains(i)`. Used as the source of truth
@@ -515,13 +708,13 @@ final class RouteTileCache {
     /// Bitmap of `positionFallbackTile`, installed with it straight from
     /// the stitch (the tile carries no PNG). The standalone slot can't use
     /// the index-keyed `imageCache` (it has no array index).
-    private var positionFallbackImage: UIImage?
+    fileprivate var positionFallbackImage: UIImage?
 
     /// Guards against overlapping position-fallback bakes when several
     /// off-corridor frames render before the first bake finishes.
     private var positionFallbackInFlight = false
 
-    private let imageCache = NSCache<NSNumber, UIImage>()
+    fileprivate let imageCache = NSCache<NSNumber, UIImage>()
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "RouteTileCache")
 
     /// The map palette this cache instance is bound to. One instance ==
@@ -991,140 +1184,7 @@ final class RouteTileCache {
         return bestDist < 3000 ? bestOffset : nil
     }
 
-    // MARK: - Lookup
-
-    /// Find the composite whose center is closest to `coord`. Returns
-    /// `nil` if no tile centre is within `maxTileCentreDistance` (and, on
-    /// a layer without wing rows, no main-row tile within 1.5 km) — the
-    /// off-route / re-routing scenario.
-    ///
-    /// **Main-row preference**: a wing tile is centred 1.5 km lateral
-    /// to the route. If the rider is on the route, both a main tile
-    /// (~350 m away in route direction) and a wing tile (~1.5 km
-    /// lateral) qualify under the 700 m hint guardrail — but only the
-    /// main tile is visually correct (the wing tile's geographic centre
-    /// sits 1.5 km off-route, so the rider would appear in the bitmap
-    /// 1.5 km off the polyline). Bias the search toward main-row.
-    /// **Hint validity**: `hintIndex` comes from the caller's *previous*
-    /// call and may index a DIFFERENT cache instance. `MapViewSource`
-    /// keeps one hint but renders from three sibling layers (base
-    /// bakeAhead 8 km — 2 km after a mid-ride re-bake — coarse 3 km at
-    /// 1400 m spacing, fine 2 km; only base has wing rows) whose `tiles` arrays have
-    /// very different lengths, and a batch bake reorders `tiles` under a
-    /// live hint too. A hint past the end of THIS array must therefore be
-    /// discarded rather than clamped: clamping `lo` to a nonsensical
-    /// window still searches the wrong tiles, whereas falling through to
-    /// the full scan below is correct by construction. Crashed a rider
-    /// mid-ride with `Range requires lowerBound <= upperBound` when a
-    /// base-cache hint (~300) was applied to a freshly-installed fine
-    /// layer (~80 tiles), making `lo=296 > hi=79`.
-    func nearestTile(to coord: CLLocationCoordinate2D, hintIndex: Int? = nil) -> (RouteTile, Int)? {
-        guard !tiles.isEmpty else { return nil }
-
-        // Identify which tiles are main-row (lateralRow == 0). We
-        // cached this at bake-time in `tileRowKind`.
-        func isMain(_ i: Int) -> Bool {
-            return tileRowKind[i] == 0
-        }
-
-        if let hint = hintIndex, hint < tiles.count {
-            let lo = max(0, hint - 4)
-            let hi = min(tiles.count - 1, hint + 4)
-            // First pass: main-row only.
-            var bestMain = -1
-            var bestMainDist = CLLocationDistance.greatestFiniteMagnitude
-            for i in lo...hi where isMain(i) {
-                let d = PolylineMath.haversine(coord, tiles[i].center)
-                if d < bestMainDist {
-                    bestMainDist = d
-                    bestMain = i
-                }
-            }
-            // If a main-row tile is "close enough" (within this layer's
-            // stride — an on-route rider is at most half a stride from a
-            // main anchor), prefer it over any wing tile in the window.
-            if bestMain >= 0 && bestMainDist < anchorStride {
-                return (tiles[bestMain], bestMain)
-            }
-            // Otherwise fall back to ANY tile (main or wing) within window.
-            // Seed with `greatestFiniteMagnitude` and iterate the whole
-            // window rather than special-casing `lo` and starting at
-            // `lo + 1`: the closed range `(lo + 1)...hi` traps when
-            // `lo == hi`, which a single-tile cache reaches with a
-            // perfectly valid hint of 0.
-            var best = lo
-            var bestDist = CLLocationDistance.greatestFiniteMagnitude
-            for i in lo...hi {
-                let d = PolylineMath.haversine(coord, tiles[i].center)
-                if d < bestDist {
-                    bestDist = d
-                    best = i
-                }
-            }
-            if bestDist < 700 {
-                return (tiles[best], best)
-            }
-        }
-
-        // Full-scan fallback: also bias toward main-row.
-        var bestMainIdx = -1
-        var bestMainDist = CLLocationDistance.greatestFiniteMagnitude
-        for (i, t) in tiles.enumerated() where isMain(i) {
-            let d = PolylineMath.haversine(coord, t.center)
-            if d < bestMainDist {
-                bestMainDist = d
-                bestMainIdx = i
-            }
-        }
-        if bestMainIdx >= 0 && bestMainDist < 1500 {
-            return (tiles[bestMainIdx], bestMainIdx)
-        }
-        // A layer without wing rows (coarse / fine) has nothing near a
-        // rider this far off the route — where the old wings would have
-        // won. Miss, so the renderer retries the base layer, whose wings
-        // cover it. (A fine main tile >1.5 km away would not even have the
-        // rider on its ~2.7 km bitmap.)
-        // ponytail: coarse's 22 km composite would still cover 1.5-1.8 km
-        // off-route, but this hands it to base, which blacks the frame
-        // edges below ~0.77×. Only matters when manually zoomed out while
-        // off the route; give coarse its own limit if riders notice.
-        guard bakesLateralRows else { return nil }
-        // Final fallback: any tile within the draw-time limit. Same number
-        // the renderer enforces (`drawTileCacheFrame`): a looser limit here
-        // only hands it tiles it rejects — an error log and a full rescan
-        // every frame between the two limits.
-        var bestIdx = 0
-        var bestDist = CLLocationDistance.greatestFiniteMagnitude
-        for (i, t) in tiles.enumerated() {
-            let d = PolylineMath.haversine(coord, t.center)
-            if d < bestDist {
-                bestDist = d
-                bestIdx = i
-            }
-        }
-        guard bestDist <= Self.maxTileCentreDistance else { return nil }
-        return (tiles[bestIdx], bestIdx)
-    }
-
     // MARK: - Position fallback (off-corridor rescue tile)
-
-    /// Return the position-fallback tile IF it currently covers `coord`
-    /// (rider within `positionFallbackValidRadius` of its centre), else
-    /// nil. Pure query — never triggers a bake. Call this from the
-    /// off-corridor render path AFTER `nearestTile` has already missed (the
-    /// z=16 / z=13 position caches in `MapViewSource` ask it directly).
-    ///
-    /// "Covers" uses the same conservative radius as the re-bake trigger
-    /// so the answer is stable: a tile that says it covers you now won't
-    /// flip to "stale" one fix later unless you actually moved.
-    func coveringPositionFallbackTile(for coord: CLLocationCoordinate2D) -> RouteTile? {
-        guard let tile = positionFallbackTile else { return nil }
-        let d = PolylineMath.haversine(coord, tile.center)
-        // Span only, not latitude: past the true reach the frame shows black
-        // corners (as before), not the vector frame, and the refresh lead
-        // stays ≥ 400 m at any latitude.
-        return d <= Self.positionFallbackValidRadius * Self.positionRadiusScale(zoom: zoom, gridSide: gridSide) ? tile : nil
-    }
 
     /// The position-fallback radii are tuned for the base 5×5 z=15 tile at
     /// 50°N. A wider tile (7×7 z=13: 5.6× the ground) re-bakes that much
@@ -1145,7 +1205,7 @@ final class RouteTileCache {
     /// This is the ONLY producer of position-fallback tiles. The z=15
     /// rescue tile is baked only off the route corridor (bad turn +
     /// failed/slow reroute, a deliberate detour, free ride); the z=16 /
-    /// z=13 ones around the rider (`MapViewSource.positionLayerTile`) also
+    /// z=13 ones around the rider (`MapFrame.positionLayerTile`) also
     /// on route, while the route has no tile of that layer there (after a
     /// reroute, while the layer bakes). A rider on a fully baked corridor
     /// fetches nothing extra.
@@ -1187,26 +1247,6 @@ final class RouteTileCache {
             // means the renderer stays on vector-only). Don't thrash.
             log.warning("Position-fallback bake produced no tile (offline?) — keeping previous slot")
         }
-    }
-
-    /// Decoded UIImage for `tile`. Cached; safe to call every frame.
-    /// `idx` is the position in `tiles` that `nearestTile` just returned;
-    /// the memo is keyed by the stable anchor index behind it.
-    func image(for tile: RouteTile, atIndex idx: Int) -> UIImage? {
-        guard tileAnchorIndex.indices.contains(idx) else { return UIImage(data: tile.jpeg) }
-        let key = NSNumber(value: tileAnchorIndex[idx])
-        if let cached = imageCache.object(forKey: key) {
-            return cached
-        }
-        guard let img = UIImage(data: tile.jpeg) else { return nil }
-        imageCache.setObject(img, forKey: key)
-        return img
-    }
-
-    /// Bitmap of the standalone `positionFallbackTile`, nil when none is
-    /// baked. Safe to call every frame.
-    func positionFallbackDecodedImage() -> UIImage? {
-        positionFallbackTile == nil ? nil : positionFallbackImage
     }
 
     // MARK: - Anchor sampling

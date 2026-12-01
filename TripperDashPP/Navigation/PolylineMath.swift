@@ -205,7 +205,8 @@ enum PolylineMath {
     // MARK: - Geometry primitives
 
     /// Great-circle distance between two coordinates in meters.
-    static func haversine(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> CLLocationDistance {
+    /// `nonisolated`: the dash frame renders off the main actor (`MapFrame`).
+    nonisolated static func haversine(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> CLLocationDistance {
         let R = 6_371_000.0
         let φ1 = a.latitude * .pi / 180
         let φ2 = b.latitude * .pi / 180

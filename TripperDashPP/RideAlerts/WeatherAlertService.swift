@@ -10,7 +10,7 @@
 //  ice, thunderstorms, strong gusts, fog — we surface a compact pill
 //  burned into the bottom-right of the streamed map frame, reporting how
 //  far along the route the next hazard sits ("Rain 15 km"). See
-//  `MapViewSource.drawWeatherAlert`. Polled only while navigating and
+//  `MapFrame.drawWeatherAlert`. Polled only while navigating and
 //  only with the Weather alerts switch on (`AppStatus.refreshWeather`);
 //  the pill is dropped when navigation stops (`AppStatus.clearWeather`).
 //
@@ -70,7 +70,7 @@ struct WeatherAlert: Equatable, Sendable {
     /// ("Rain 15 km") from `distanceAhead`, so the label itself stays
     /// free of "ahead" wording. Kept short (≤ ~11 chars) so label + distance
     /// fits the pill's room on the 526-px-wide frame; when it still
-    /// doesn't, the renderer swaps in `MapViewSource.weatherShortTitle`
+    /// doesn't, the renderer swaps in `MapFrame.weatherShortTitle`
     /// and finally shrinks the font.
     let title: String
 

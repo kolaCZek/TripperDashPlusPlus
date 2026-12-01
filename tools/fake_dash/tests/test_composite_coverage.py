@@ -157,7 +157,7 @@ def painted_region(anchor, grid_side: int, zoom: int = ZOOM):
 
 
 def frame_corner_black_count(rider, heading_deg, zoom, anchor, grid_side: int, osm_zoom: int = ZOOM) -> int:
-    """Mirror of MapViewSource.drawTileCacheFrame's inverse mapping:
+    """Mirror of MapFrame.drawTileCacheFrame's inverse mapping:
     walk the four frame corners back into composite-bitmap pixel space
     and count how many land OUTSIDE the painted region (= black).
 
@@ -425,9 +425,9 @@ def test_swift_block_uses_floor_not_round():
 #
 # The renderer draws each layer's tile at `currentZoom * 2^(15 - osmZoom)`
 # so the on-screen ground scale is identical whichever layer supplied the
-# tile (MapViewSource.drawProjectedTile `layerScale`). These tests prove
+# tile (MapFrame.drawProjectedTile `layerScale`). These tests prove
 # each layer FULLY covers the dash frame across the effective-zoom band it
-# is selected for (MapViewSource.selectLayer), INCLUDING the hysteresis
+# is selected for (MapFrame.selectLayer), INCLUDING the hysteresis
 # overlap at each handoff, so switching layers never exposes a black
 # corner. If someone moves a band edge past a layer's real coverage the
 # matching assertion fails loudly here.
@@ -444,7 +444,7 @@ COARSE_GRID = 7
 BASE_GRID = 5
 FINE_GRID = 7
 
-# Band edges + hysteresis margin — MUST match MapViewSource.selectLayer.
+# Band edges + hysteresis margin — MUST match MapFrame.selectLayer.
 COARSE_EDGE = 0.85
 FINE_EDGE = 1.4
 LAYER_MARGIN = 0.08
@@ -512,7 +512,7 @@ def test_base_layer_alone_cannot_cover_wide_zoom_out():
 
 
 def test_layer_band_edges_match_swift():
-    """The Python band edges above must track MapViewSource.selectLayer so
+    """The Python band edges above must track MapFrame.selectLayer so
     the coverage proof stays honest if someone retunes the Swift edges."""
     src = (_repo_root() / "TripperDashPP" / "Map" / "MapViewSource.swift").read_text()
     m_coarse = re.search(r"let coarseEdge: CGFloat = ([0-9.]+)", src)
@@ -525,7 +525,7 @@ def test_layer_band_edges_match_swift():
 
 
 def _select_layer(layer: str, z: float, bias: float) -> str:
-    """Mirror of MapViewSource.selectLayer (hysteresis state machine)."""
+    """Mirror of MapFrame.selectLayer (hysteresis state machine)."""
     lo, hi = COARSE_EDGE - LAYER_MARGIN, COARSE_EDGE + LAYER_MARGIN
     if layer == "coarse":
         if z > hi or (bias >= 1.0 and z >= lo):
