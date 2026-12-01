@@ -394,6 +394,11 @@ final class MapViewSource: NSObject, FrameSource {
     /// Lerped each frame toward `targetZoom(forSpeedMPS:)` so the view
     /// transitions smoothly between speed regimes (no flicker).
     private var currentZoom: CGFloat = 1.0
+    /// Speed part of `targetZoom` from the last fix that had a speed.
+    /// CoreLocation reports −1 when it has none (typically standing still);
+    /// the zoom buttons and the maneuver boost must still work then.
+    /// Starts at the standstill zoom.
+    private var lastSpeedZoom: CGFloat = 2.0
 
     // MARK: - Manual zoom bias (dash LEFT/RIGHT buttons)
 
@@ -2358,17 +2363,18 @@ extension MapViewSource {
     /// The speed term is clamped to [0.8, 2.0], then multiplied by
     /// `maneuverZoomBoost()` and `userZoomBias`, so the result can leave
     /// that band. If speed is invalid (CoreLocation reports < 0 when
-    /// unknown) we keep the current zoom.
+    /// unknown) the last valid speed term is used, so the bias still applies.
     ///
     /// Tuned up from the original 0.6–1.5 range on rider feedback
     /// (2026-06: "city map is too zoomed out, hard to see where to go").
     private func targetZoom(forSpeedMPS speed: Double) -> CGFloat {
-        guard speed >= 0 else { return currentZoom }
-        let kmh = speed * 3.6
-        // slope: (0.8 - 2.0) / 130 = -0.00923 per km/h
-        let raw = 2.0 - CGFloat(kmh) * 0.00923
-        let speedZoom = min(max(raw, 0.8), 2.0)
-        return speedZoom * maneuverZoomBoost() * userZoomBias
+        if speed >= 0 {
+            let kmh = speed * 3.6
+            // slope: (0.8 - 2.0) / 130 = -0.00923 per km/h
+            let raw = 2.0 - CGFloat(kmh) * 0.00923
+            lastSpeedZoom = min(max(raw, 0.8), 2.0)
+        }
+        return lastSpeedZoom * maneuverZoomBoost() * userZoomBias
     }
 
     /// Extra zoom-in as a maneuver approaches, so the rider can see
