@@ -30,8 +30,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import Optional
 
-# ── Mirror of RoutePoint.navigableCap + RouteStartPlanner constants ──
-# Applied at navigation time (beginPlanningFromSavedRoute), NOT at import.
+# ── Mirror of RoutePoint.navigableCap/.editableListThreshold + RouteStartPlanner.promptThresholdMeters ──
+# The cap is applied at navigation time (beginPlanningFromSavedRoute), NOT at import.
 NAVIGABLE_CAP = 40
 EDITABLE_LIST_THRESHOLD = 20
 PROMPT_THRESHOLD_M = 300.0
@@ -58,7 +58,7 @@ class Pt:
 # sticks. Value-based `==` (the Swift default synthesis, every stored field
 # compared) reports "changed", so the row re-renders.
 #
-# `EQUALITY_MODE` mirrors which conformance SavedRoute.swift ships:
+# The `mode` argument picks which SavedRoute conformance to model:
 #   "value"    → synthesised, all fields  (the FIX)
 #   "identity" → custom l.id == r.id       (the original BUG)
 
@@ -366,7 +366,7 @@ def _first_named_child(root, parent_tag: str) -> Optional[str]:
 
 
 def planned_navigable_points(points, mode, nearest_index, kind, rider=None):
-    """Mirror AppStatus.beginPlanningFromSavedRoute point selection.
+    """Mirror AppStatus.savedRoutePlan point selection (used by beginPlanningFromSavedRoute).
 
     Select the start-mode slice, then — for a `.track` route only — reduce
     to <= NAVIGABLE_CAP significant via-points (Douglas–Peucker) so

@@ -17,8 +17,8 @@
 //  distance tiers as the rider closes in — far (~1 km), near (~300 m), now
 //  (at the turn) — and each tier fires AT MOST ONCE per maneuver.
 //
-//  Maneuver identity is tracked by a caller-supplied token (the arriving
-//  step's polyline hash / index). When the token changes the rider has
+//  Maneuver identity is tracked by a caller-supplied token (a hash of the
+//  arriving step's end node). When the token changes the rider has
 //  advanced to a new maneuver, so the fired-tier set resets.
 //
 //  ── Tier thresholds ──────────────────────────────────────────────────
@@ -33,8 +33,8 @@
 
 import Foundation
 
-/// A decision the scheduler emits on a given tick: speak this tier for the
-/// current maneuver, or stay silent.
+/// Currently unused: `VoicePromptScheduler.onTick` returns the
+/// `VoicePromptTier?` directly.
 struct VoicePromptDecision: Equatable {
     var tier: VoicePromptTier
 }
@@ -69,7 +69,7 @@ struct VoicePromptScheduler {
     ///
     /// - Parameters:
     ///   - token: stable identity of the current upcoming maneuver (e.g.
-    ///     the arriving step's polyline hash). A change resets fired tiers.
+    ///     a hash of the arriving step's end node). A change resets fired tiers.
     ///   - distanceMeters: rider→maneuver distance this tick.
     mutating func onTick(token: Int, distanceMeters d: Double) -> VoicePromptTier? {
         if token != currentToken {

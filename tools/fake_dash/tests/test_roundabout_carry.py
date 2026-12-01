@@ -142,7 +142,7 @@ def test_current_step_ordinal_wins_over_carry():
     ("At the roundabout, take the 5th exit", "Exit the roundabout onto B"),
 ])
 def test_entry_and_exit_glyph_bytes_are_identical(entry, exit_step):
-    """The wire byte is 0x0A + exit for a CCW roundabout. If entry and
+    """The wire byte is 0x0A + exit for a CCW roundabout (exits 0-9). If entry and
     exit steps resolve to the same exit number, the dash shows one stable
     glyph across the whole maneuver instead of flipping to the numberless
     0x0A mid-circle."""

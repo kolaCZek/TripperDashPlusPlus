@@ -20,7 +20,7 @@ string (`"osm"`) for both. The new invariant this file pins:
   * the namespace is a single stable, filesystem-safe path component;
   * clearing the cache removes the one shared tree.
 
-If `MapStyle.tileCacheNamespace` or `TileDiskCache.url(style:z:x:y:)` ever
+If `MapStyle.tileCacheNamespace` or `TileDiskCache.url(style:z:x:y:in:)` ever
 changes shape, mirror it in the helpers below and these assertions still
 pin the behaviour.
 """
@@ -127,7 +127,7 @@ class TestSharedNamespace(unittest.TestCase):
 
     def test_aggregate_stats_count_one_tile_per_zxy(self):
         """Three distinct (z,x,y) written via mixed styles = three files,
-        not six — proves light+dark don't double-count on disk."""
+        not four — proves light+dark don't double-count on disk."""
         write_tile(self.base, "light", 15, 10, 0, b"xxxx")
         write_tile(self.base, "dark", 15, 10, 0, b"yyyy")   # same coord → same file
         write_tile(self.base, "light", 15, 10, 1, b"zzzz")

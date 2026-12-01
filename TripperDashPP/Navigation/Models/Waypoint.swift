@@ -67,7 +67,7 @@ struct Waypoint: Identifiable, Hashable, Sendable {
     // MARK: - Convenience constructors
 
     /// The live-GPS origin. `coordinate` is a snapshot of the last
-    /// known fix (for map-fit); routing resolves the real position at
+    /// known fix; routing resolves the real position at
     /// request time.
     static func currentLocation(_ coord: CLLocationCoordinate2D) -> Waypoint {
         Waypoint(name: "Current location",

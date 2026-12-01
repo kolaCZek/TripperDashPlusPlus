@@ -644,11 +644,7 @@ actor SpeedLimitService {
 
     /// Nuke the whole speed-limit disk cache, then recreate the empty
     /// directory so the next fetch can write straight into it. Called from
-    /// Settings → "Clear cache". Also fixes the stale-schema case: an old
-    /// cache file predating the shadow guard has no road geometry, so the
-    /// guard no-ops and a parallel-road limit (the phantom 90) keeps
-    /// showing until the file is gone — clearing forces a fresh fetch that
-    /// includes the roads.
+    /// Settings → "Clear cache".
     func clearDiskCache() {
         let fm = FileManager.default
         do {

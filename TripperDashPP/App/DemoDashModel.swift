@@ -17,7 +17,7 @@
 //   1. `latestFrame` — the exact CVPixelBuffer that would have fed the H.264
 //      encoder, converted to a CGImage and published here so the on-screen
 //      dash preview shows the burned-in video overlay (map + route + chevron
-//      + burned maneuver glyph + progress bar + weather pill).
+//      + route turn arrow + progress bar + weather pill).
 //
 //   2. `bubble` — a semantic snapshot of the native dash bubble (maneuver +
 //      ETA + distance-to-next + road name) that the real dash firmware would

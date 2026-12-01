@@ -3,8 +3,8 @@
 //  TripperDashPP
 //
 //  Encode and decode K1G envelopes. Mirrors fake_dash/protocol.py
-//  (build_envelope, decode_packet, patch_seq) so tests on either side
-//  speak the same bytes.
+//  (build_envelope, patch_seq) so tests on either side speak the same
+//  bytes; `decode` differs on purpose (see its doc).
 //
 //  Wire layout (big-endian throughout):
 //
@@ -48,7 +48,7 @@ enum K1GPacket {
     ///
     /// The `seg_count` field is always emitted as `actual_count + 1`. This
     /// mirrors `better-dash/tripper_app_like_nav.py` (`seg_count = len(tlvs) + 1`
-    /// in `active_nav_packet`, and a hardcoded `00 02` in every single-segment
+    /// in `build_active_nav_packet`, and a hardcoded `00 02` in every single-segment
     /// better-dash packet constant). The real Tripper dash appears to use this byte as a
     /// sanity check — packets with the "naive" count silently drop.
     static func encode(segments: [K1GSegment], seq: UInt8) -> Data {
@@ -1200,7 +1200,8 @@ enum InitialBurst {
         // pairing burst and the real dash silently drops anything else.
         //
         // Critically different from a `makeHeartbeat0044` payload:
-        //   - 10 TLVs, NOT 11 (no `06 10` engine-temp TLV here)
+        //   - 10 TLVs, no `06 10` engine-temp TLV (`makeHeartbeat0044`
+        //     sends 9, including `06 10`)
         //   - TLV order: 06 08, 06 03, 06 04, 06 0F, 06 01, 05 4C,
         //                05 2D, 05 1B, 05 21, 05 4D
         //   - `seg_count = 0x000A` matches the actual TLV count

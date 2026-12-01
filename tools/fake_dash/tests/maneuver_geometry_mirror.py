@@ -48,7 +48,7 @@ def haversine(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 
 def signed_delta(i: float, o: float) -> float:
-    """Signed smallest delta i->o in (-180, 180]. + = right, - = left."""
+    """Signed smallest delta i->o in [-180, 180). + = right, - = left."""
     return (o - i + 540) % 360 - 180
 
 

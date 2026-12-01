@@ -15,7 +15,7 @@ Responsibilities:
 
 Thread model:
   - One RX thread per port (blocking recvfrom in a loop)
-  - One heartbeat thread for the 1 Hz beacon
+  - One beacon thread for the 1 Hz broadcast
   - Main thread blocks on signal/Event for graceful shutdown
 
 This is deliberately single-process; the test harness only needs to talk
@@ -87,7 +87,7 @@ class PhonePeer:
 class FakeDashServer:
     """
     Top-level coordinator: runs the K1G socket, the RTP sink, the
-    heartbeat broadcaster, and exposes a small API for the CLI to inject
+    beacon broadcaster, and exposes a small API for the CLI to inject
     button events.
     """
 

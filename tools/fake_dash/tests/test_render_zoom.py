@@ -173,7 +173,7 @@ def test_swift_route_line_constant_and_divides_by_zoom():
     # Both dash render paths must divide by zoom for a constant on-screen
     # width. The tile-cache path strokes INSIDE the layer-compensated scale
     # (drawZoom = currentZoom × layerScale), so it must divide by drawZoom —
-    # otherwise the coarse layer (layerScale 8) renders an 8× blue blob.
+    # otherwise the coarse layer (layerScale 4) renders a 4× blue blob.
     # The vector-only fallback has no tile/layerScale, so it uses currentZoom.
     assert "routeLineScreenPx / drawZoom" in src, (
         "tile-cache path must stroke routeLineScreenPx / drawZoom "

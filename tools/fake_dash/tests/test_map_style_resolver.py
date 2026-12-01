@@ -5,8 +5,8 @@ Mirrors `MapStyleResolver.swift` via `map_style_resolver.py`. The sun
 elevations come from the real `solar.py` mirror, so the dusk/dawn sweeps
 below cross 0° and −6° at the actual times for Prague:
 
-  2026-04-01 dusk: elevation crosses  0° at 17:30 UTC, −6° at 18:10 UTC
-  2026-04-02 dawn: elevation crosses −6° at 04:10 UTC,  0° at 04:50 UTC
+  2026-04-01 dusk: elevation crosses  0° at 17:29 UTC, −6° at 18:08 UTC
+  2026-04-02 dawn: elevation crosses −6° at 04:05 UTC,  0° at 04:43 UTC
 
 The point of these tests is the STATE MACHINE (hold inside the dead-band,
 flip past the outer thresholds, respect dwell), not the astronomy — that's

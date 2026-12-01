@@ -23,7 +23,7 @@ classifiers = [
     "Topic :: Software Development :: Testing",
 ]
 dependencies = [
-    # RSA-PKCS1v1.5 decrypt + AES-256/CBC primitives used by the K1G handshake.
+    # RSA-PKCS1v1.5 decrypt primitives used by the K1G handshake.
     "cryptography>=42.0",
 ]
 

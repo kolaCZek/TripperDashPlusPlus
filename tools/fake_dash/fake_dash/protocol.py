@@ -249,5 +249,5 @@ def build_auth_modulus_segment(modulus_bytes: bytes) -> Segment:
 
 
 def build_auth_exponent_segment(exponent_bytes: bytes) -> Segment:
-    """Bike → phone: 07 03 + RSA public-key exponent (typically `00 01 00 01`)."""
+    """Bike → phone: 07 03 + RSA public-key exponent (typically `01 00 01`)."""
     return Segment(type=0x07, sub=0x03, payload=exponent_bytes)

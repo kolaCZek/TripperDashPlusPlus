@@ -34,7 +34,7 @@ def _swift_source() -> str:
 # -----------------------------------------------------------------------
 
 def test_catalog_has_visible_glyph_count_around_90():
-    """The 6/2026 walk captured ~90 visible glyphs in 0x00..0x59."""
+    """The 6/2026 walk covered 0x00..0x59 (90 bytes), 84 of them visible glyphs."""
     catalog = load_catalog()
     # 0x00..0x59 = 90 bytes total. Subtract the 6 known empty-bubble
     # placeholders to get the count of glyph-bearing entries; allow a

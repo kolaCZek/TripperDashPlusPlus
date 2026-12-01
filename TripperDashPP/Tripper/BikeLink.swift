@@ -174,8 +174,9 @@ final class BikeLink {
     /// so we never fight the user's explicit "stop".
     private var shouldAutoReconnect = false
 
-    /// Absolute deadline for the CURRENT reconnect episode. Set once in
-    /// `handleLinkDropped` and deliberately NOT reset by `wakeReconnect`,
+    /// Absolute deadline for the CURRENT reconnect episode. Set in
+    /// `handleLinkDropped`, renewed by `renewReconnectBudget`, and
+    /// deliberately NOT reset by `wakeReconnect`,
     /// so toggling Wi-Fi can't extend the reconnect budget past the moment
     /// the link first dropped. Also kept across a reconnect that drops again
     /// within `K1G.stableLinkDuration` (see `dropEpisodeDeadline`).
@@ -1489,7 +1490,7 @@ final class BikeLink {
                         // to emit. Reading a fixed offset 2 dropped every real
                         // button on the floor (all unmapped → dead zoom). Take
                         // the last byte so both the 1-byte bike frame and the
-                        // longer harness frame decode identically.
+                        // old 3-byte harness frame decode identically.
                         if let byte = seg.payload.last {
                             self.log.info("RX button: code=0x\(String(format: "%02X", byte), privacy: .public) (payload=\(seg.payload.hexString, privacy: .public))")
                             self.handleButton(code: byte)

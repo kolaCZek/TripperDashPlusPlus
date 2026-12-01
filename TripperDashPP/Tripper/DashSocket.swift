@@ -87,7 +87,7 @@ actor DashSocket {
 
     // MARK: - Init
 
-    /// Create a UDP socket targeting `host:remotePort`, bound to
+    /// Create a UDP socket targeting `host:port`, bound to
     /// `localPort`.
     ///
     /// - Parameter localPort: REQUIRED local-bind port. The real dash

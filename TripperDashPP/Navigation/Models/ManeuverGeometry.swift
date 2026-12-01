@@ -249,7 +249,7 @@ enum ManeuverGeometry {
         return (deg + 360).truncatingRemainder(dividingBy: 360)
     }
 
-    /// Signed smallest delta from bearing `i` to `o`, in (−180, 180].
+    /// Signed smallest delta from bearing `i` to `o`, in [−180, 180).
     /// Positive = clockwise (right), negative = counter-clockwise (left).
     static func signedDelta(from i: Double, to o: Double) -> Double {
         (o - i + 540).truncatingRemainder(dividingBy: 360) - 180

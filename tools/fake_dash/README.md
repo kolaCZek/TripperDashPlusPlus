@@ -4,7 +4,7 @@ Python test harness that mimics the Tripper dashboard so you can develop
 **TripperDash++** without parking your iPhone in front of a parked
 motorcycle. Speaks the K1G control plane on UDP/2000 and accepts an RTP
 H.264 stream on UDP/5000 — exactly what the real dash does on the bike's
-`RE_xxxx_yymmdd` Wi-Fi AP.
+`RE_XXXX_XXXXXX` Wi-Fi AP.
 
 ## Quick start (Docker)
 
@@ -27,13 +27,13 @@ The bike's RSA keypair (auto-generated on first run) is persisted in
 ## Configuration
 
 Environment variables (all optional; `docker-compose.yml` sets the first
-three): `FAKE_DASH_BIND` (`0.0.0.0`), `FAKE_DASH_CAPTURES_DIR` (`/captures`),
-`FAKE_DASH_KEYS_DIR` (`/keys`), `FAKE_DASH_K1G_PORT` (`2000`),
+three and `FAKE_DASH_LOG_LEVEL`): `FAKE_DASH_BIND` (`0.0.0.0`),
+`FAKE_DASH_CAPTURES_DIR` (`/captures`), `FAKE_DASH_KEYS_DIR` (`/keys`), `FAKE_DASH_K1G_PORT` (`2000`),
 `FAKE_DASH_RTP_PORT` (`5000`), `FAKE_DASH_SSID` (`RE_FAKE_260616`, the
 SSID the handshake expects), `FAKE_DASH_LOG_LEVEL` (`INFO`),
 `FAKE_DASH_NO_BEACON` (set to disable the 1 Hz UDP broadcast beacon),
 `FAKE_DASH_CONTROL_SOCKET` (`/run/fake_dash.sock`, how `button` reaches the
-running server). `python -m fake_dash --help` lists the flags.
+running server). `python -m fake_dash server --help` lists the flags.
 
 ## Run the tests
 
@@ -75,7 +75,7 @@ open captures/dash_capture_*.h264
 |-------------|-----------|---------|
 | `08 04`     | phone → bike | request pubkey (`REQUEST_PUBKEY`) — NOT 0x07; that family is inbound-only |
 | `07 00`     | bike → phone | RSA modulus (128 B, big-endian) |
-| `07 03`     | bike → phone | RSA exponent (typically `00 01 00 01`) |
+| `07 03`     | bike → phone | RSA exponent (typically `01 00 01`) |
 | `08 00`     | phone → bike | RSA-encrypted `ssid ‖ aes_key` (`SESSION_KEY`) |
 | `07 01 01`  | bike → phone | auth OK |
 | `07 01 00`  | bike → phone | auth fail |

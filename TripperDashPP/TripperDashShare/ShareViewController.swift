@@ -172,7 +172,7 @@ final class ShareViewController: UIViewController {
     }
 
     /// Friendly dead-end for shares from apps we can't parse. Shows a simple
-    /// alert explaining only Google Maps / Apple Maps / Kurviger links are supported,
+    /// alert explaining only Google Maps / Apple Maps / Kurviger / Calimoto links are supported,
     /// then closes the extension when the rider taps OK. Runs on the main
     /// actor because it touches UIKit.
     /// Also used for a supported share that resolved to nothing, so it

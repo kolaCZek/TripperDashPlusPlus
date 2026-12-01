@@ -14,8 +14,8 @@ navigation stack — a saved route is just a pre-seeded `PlannedRoute`.
    - empty state offers **Import GPX**;
    - the toolbar's down-arrow also imports.
 3. **Import GPX** drives the system document picker
-   (`.fileImporter`). Pick a `.gpx` file → it's parsed, reduced if
-   needed, and saved. A green "Imported …" confirmation flashes.
+   (`.fileImporter`). Pick a `.gpx` file → it's parsed and saved
+   (full point set). A green "Imported …" confirmation flashes.
 4. Tap a saved route → **detail**:
    - a **map preview** at the top shows the route's shape (start = green
      dot, end = red dot, blue casing line) so the rider recognises it at
@@ -188,16 +188,12 @@ cd tools/fake_dash && python3 -m pytest tests/test_gpx_import.py -q
 
 ## Saving a recorded ride
 
-*Ride history* (clock icon) and the trip panel offer **Save to routes** for a
-recorded ride: it's stored as a `.track` route built from the GPS trace
+*Ride history* (clock icon) offers **Save to routes**, and the trip panel
+**Save ride**, for a recorded ride: it's stored as a `.track` route built from the GPS trace
 (`RideStatsService.savedRoute(from:)`), and can be exported as GPX.
 
 ## Not done here / future
 
-- **"Open in TripperDash++" from another app** — would need a
-  `UTImportedTypeDeclarations`/`CFBundleDocumentTypes` GPX entry in
-  Info.plist. The current button-driven `.fileImporter` needs no plist
-  change. Left out deliberately.
 - **Pixel-perfect GPX polyline following** — by design we route via
   MKDirections between reduced points, not by snapping to the raw GPX
   line. This keeps maneuver glyphs, reroute, and ETA working. A true

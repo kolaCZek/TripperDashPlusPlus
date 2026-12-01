@@ -12,7 +12,7 @@
 //      No I/O, fully unit-testable (Python mirror in
 //      tools/fake_dash/tests/test_shared_destination_resolver.py).
 //    • A thin async wrapper (`resolve(...)`) that first follows a
-//      Google short-link redirect (maps.app.goo.gl carries NO coords —
+//      short-link redirect (maps.app.goo.gl carries NO coords —
 //      it's a pure redirect) before handing the expanded URL to the
 //      parser. Network only happens for the short-link case.
 //
@@ -370,7 +370,7 @@ enum SharedDestinationResolver {
     /// short form), Kurviger (incl. kurv.gr short-links), Calimoto, or a bare
     /// `geo:` URI. Anything else (Waze, a browser
     /// sharing a random article, another navigation app) is unsupported and
-    /// the Share extension surfaces a friendly "only Google/Apple Maps"
+    /// the Share extension surfaces a friendly "Unsupported share"
     /// message instead of silently handing junk to the app.
     static func isSupportedMapsURL(_ url: URL) -> Bool {
         if url.scheme?.lowercased() == "geo" { return true }

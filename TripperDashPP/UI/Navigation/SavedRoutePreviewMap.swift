@@ -26,7 +26,7 @@ import MapKit
 import SwiftUI
 
 struct SavedRoutePreviewMap: View {
-    /// Ordered navigable points of the route (already reduced for tracks).
+    /// Ordered points of the route (a track's full geometry, not reduced).
     let points: [RoutePoint]
 
     @State private var image: UIImage?

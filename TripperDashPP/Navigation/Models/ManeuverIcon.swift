@@ -27,7 +27,7 @@ import Foundation
 
 /// Semantic maneuver classification, decoupled from the K1G wire format
 /// and from the path renderer. The same value drives the dash bubble
-/// glyph (and the burned video glyph, which is currently not drawn).
+/// glyph.
 ///
 /// Cases are intentionally finer-grained than the legacy enum so the
 /// `wireByte` mapping can pick a distinct catalog entry per variant.

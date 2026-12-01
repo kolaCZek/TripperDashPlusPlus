@@ -103,7 +103,7 @@ def _swift_source() -> str:
     return swift.read_text(encoding="utf-8")
 
 
-# Match `GeoBox(minLat: 49.9, maxLat: 60.9, minLon: -10.7, maxLon: 1.9)`,
+# Match `GeoBox(minLat: 49.9, maxLat: 60.9, minLon: -10.7, maxLon: 1.77)`,
 # tolerant of whitespace and negative / decimal numbers.
 _SWIFT_BOX_RE = re.compile(
     r"GeoBox\(\s*minLat:\s*(-?\d+(?:\.\d+)?)\s*,"

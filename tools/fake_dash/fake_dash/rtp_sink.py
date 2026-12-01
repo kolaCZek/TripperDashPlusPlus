@@ -12,7 +12,7 @@ fragments by RTP timestamp + sequence continuity, and write each complete
 NAL prefixed with `00 00 00 01` into a `.h264` file that ffmpeg/VLC can
 open directly.
 
-The output file is named `dash_capture_<ISO timestamp>.h264` inside the
+The output file is named `dash_capture_<YYYYMMDD_HHMMSS>.h264` inside the
 configured captures directory, with one file per server lifetime. Stats
 (packet/byte/NAL/IDR counts, dropped fragments) are exposed via the
 `RtpSink.stats` attribute; pkt/s and kB/s are logged every 5 s.
@@ -72,8 +72,9 @@ class RtpSink:
     UDP server bound on `bind_addr:port`, dumping reassembled NALs as
     Annex-B to a single growing `.h264` file in `captures_dir`.
 
-    Thread model: one worker thread runs `_serve()`. Call `start()` /
-    `stop()` to manage its lifecycle; both are idempotent.
+    Thread model: one worker thread runs `_serve()`, another logs stats
+    (`_stats_loop()`). Call `start()` / `stop()` to manage its lifecycle;
+    both are idempotent.
     """
 
     def __init__(

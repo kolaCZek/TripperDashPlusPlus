@@ -8,8 +8,9 @@
 	  TripperDash++ streams a navigation map to the bike's dash. It reads
 	  precise location to place the rider on the map and renders/streams it
 	  locally + over the bike's Wi-Fi AP. Nothing is uploaded to a server we
-	  run: tiles come FROM OpenStreetMap and routing FROM Apple MapKit, but
-	  no user data is sent TO a backend, so location is NOT "linked to the
+	  run: tiles come FROM OpenStreetMap, routing FROM Apple MapKit, weather
+	  FROM Open-Meteo and speed cameras / limits FROM Overpass, but no user
+	  data is sent TO a backend of ours, so location is NOT "linked to the
 	  user's identity" and is NOT used for tracking.
 	-->
 
