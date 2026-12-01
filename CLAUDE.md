@@ -207,7 +207,7 @@ When asked to add tests, **also add a fake-dash test** that exercises the same c
 ## What to do when stuck
 
 - **K1G byte-level question** → re-read the Python in `better-dash`, then capture a real packet with the harness and diff. Load the `royal-enfield-tripper-dash` skill's `references/k1g-wire-protocol.md`.
-- **Background / lock-screen rendering question** → the answer is almost certainly already in the skill's "Sustained background nav" section. `MKMapSnapshotter`, `MKMapView`, Metal, and `CADisplayLink` are all known BG dead-ends — don't re-derive them. The working path is `Task + Task.sleep + CGContext on pre-rendered raster`.
+- **Background / lock-screen rendering question** → the answer is almost certainly already in the skill's "BG map rendering" section. `MKMapSnapshotter`, `MKMapView`, Metal, and `CADisplayLink` are all known BG dead-ends — don't re-derive them. The working path is `Task + Task.sleep + CGContext on pre-rendered raster`.
 - **Dash picture froze / jumped on a ride** → export the log from a Debug or TestFlight build (Settings → Export log, above About; App Store builds don't show it). Each stage logs one line when it **resumes** after a pause over its threshold: the line's time is the END of the gap and N is how long it lasted (`rtp gap … (at stop)` covers a stream that never recovered).
   - `fix gap` (> 1.5 s): GPS, `LocationService`.
   - `render stall` (> 500 ms): render loop / main actor, `MapViewSource`.
