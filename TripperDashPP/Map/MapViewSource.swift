@@ -395,8 +395,8 @@ final class MapViewSource: NSObject, FrameSource {
     /// transitions smoothly between speed regimes (no flicker).
     private var currentZoom: CGFloat = 1.0
     /// Speed part of `targetZoom` from the last fix that had a speed.
-    /// CoreLocation reports −1 when it has none (typically standing still);
-    /// the zoom buttons and the maneuver boost must still work then.
+    /// CoreLocation can report −1 (no speed), e.g. standing still with a
+    /// poor fix; the zoom buttons and the maneuver boost must still work then.
     /// Starts at the standstill zoom.
     private var lastSpeedZoom: CGFloat = 2.0
 
