@@ -645,8 +645,8 @@ final class AppStatus {
             await link.sendProjectionOn()
         }
 
-        // Regular 1 Hz active-nav pump — feeds maneuver glyph + distance
-        // + road name overlay onto the streamed map frames and sends
+        // Regular 1 Hz active-nav pump — feeds the route turn arrow +
+        // sunset pill onto the streamed map frames and sends
         // the K1G active-nav TLV bursts to the dash bubble.
         let liveAct = LiveActivityController()
         liveAct.start(destinationName: activeNavigator.rideTitle)
@@ -957,7 +957,7 @@ final class AppStatus {
 
     /// Tear down a free-ride projection: stop the stream (which sends the
     /// dash's nav-stop sequence, stops the ActiveNavLoop, and freezes the
-    /// ride totals for the post-ride GPX export panel) and clear the
+    /// ride totals for the post-ride summary panel) and clear the
     /// free-ride flag so the picker remounts the live map. Also drops the
     /// free-ride fix subscription and the camera markers.
     func stopFreeRide() {
@@ -1566,7 +1566,7 @@ final class AppStatus {
     /// after it resolves a payload, or a direct `geo:` / maps URL the OS
     /// routes to us). Resolves and stages a plan; a `tripperdash://quick`
     /// link from a home-screen widget runs `runWidgetAction` instead. The
-    /// work runs in a `Task` because a Google short-link may need a redirect
+    /// work runs in a `Task` because a short link may need a redirect
     /// follow.
     func handleIncomingURL(_ url: URL) {
         if url.scheme?.lowercased() == "tripperdash", (url.host ?? "").lowercased() == "quick" {
@@ -2076,7 +2076,7 @@ final class AppStatus {
     }
 
     /// Wire ActiveNavigator's reroute callback to our RoutingService
-    /// and NavigationStore preferences. Done lazily after init.
+    /// and NavigationStore preferences. Done once, from `init`.
     private func wireNavigation() {
         // ETA-only refresh + an off-route reroute with no GPS course yet:
         // both read `.first` only, so no alternates, and a hard timeout —

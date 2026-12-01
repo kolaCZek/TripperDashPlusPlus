@@ -45,7 +45,7 @@ struct MapPickerView: View {
     /// link then reaches `.connected`, we auto-start navigation instead of
     /// making them tap a second button. Cleared on start, on a failed/
     /// cancelled connect, or if the plan disappears. Deliberately NOT set
-    /// by the plain "Connect to dash" (no plan) path, nor by reconnects.
+    /// by the plain "Connect to <bike>" (no plan) path, nor by reconnects.
     @State private var pendingAutoStart = false
     /// Presents the bike chooser (confirmationDialog) when the rider taps
     /// Connect with more than one saved bike.
@@ -329,20 +329,6 @@ struct MapPickerView: View {
             Button("Cancel", role: .cancel) { longPressCoord = nil }
         }
         .onChange(of: scenePhase) { _, newPhase in
-            // Diagnostic: record every scene-phase transition. Field
-            // evidence (8/2026): a locked-phone ride disconnected mid-
-            // navigation with NOTHING in the connection log explaining why
-            // (no wifi-path-down, no heartbeat failure) and the staged
-            // route was gone afterward — consistent with iOS jetsam-
-            // killing the app under CPU/memory pressure (locked-screen
-            // CGContext composition + VideoToolbox encoding every frame is
-            // real background load) and the rider re-launching cold. The
-            // connection log alone can't distinguish that from a plain
-            // Wi-Fi drop; this line is the missing half of the picture —
-            // if a future report shows `.background` immediately followed
-            // by a fresh cold-start "Joining Tripper AP" with NO
-            // intervening `.active`, that confirms a kill/relaunch rather
-            // than a network blip.
             switch newPhase {
             case .background, .inactive:
                 if !status.isStreaming, !status.activeNavigator.isNavigating, let token = locationToken {
@@ -506,7 +492,7 @@ struct MapPickerView: View {
     /// Intentionally inert for:
     ///   - mid-ride reconnects: `mode` is `.navigating`, not `.picking`;
     ///   - idle connects with no plan: `pendingAutoStart` was never armed
-    ///     (the no-plan "Connect to dash" path doesn't set it);
+    ///     (the no-plan "Connect to <bike>" path doesn't set it);
     ///   - connects where the route isn't computed yet: we wait for the
     ///     plan-computed trigger to call us again.
     private func tryAutoStartNavigation() {
@@ -1052,7 +1038,7 @@ struct MapPickerView: View {
                                 systemImage: "stop.circle.fill") { status.stopFreeRide() }
 
         // Connection-in-progress takes precedence over the planning UI:
-        // a rider who tapped "Connect to dash" from the plan screen must
+        // a rider who tapped "Connect & start navigation" from the plan screen must
         // still see progress + Cancel.
         case (.picking, .connecting), (.picking, .handshaking):
             connectingControl
@@ -1099,7 +1085,7 @@ struct MapPickerView: View {
         status.connect(to: bike)
     }
 
-    /// "Connect to dash" CTA — shown while idle/errored. When a plan is
+    /// Connect CTA (`connectLabel`) — shown while idle/errored. When a plan is
     /// already laid out, tapping this arms `pendingAutoStart`: the rider
     /// has signalled intent to ride, so navigation auto-starts the moment
     /// the link reaches `.connected` (no second tap on "Start").
@@ -1306,7 +1292,7 @@ struct MapPickerView: View {
         // AppStatus), so the ride opens in the right Light/Dark style.
         status.mapViewSource.setCurrentRoute(route)
         // Prefetch speed cameras along the new route corridor (best-effort,
-        // disk-cached, gated on the Notifications → Speed cameras toggle).
+        // disk-cached, gated on the Settings → Navigation → Speed cameras toggle).
         // Fire-and-forget: navigation must never wait on Overpass.
         status.prefetchSpeedCameras(for: route)
         // Prefetch OSM speed-limit ways along the same corridor (best-

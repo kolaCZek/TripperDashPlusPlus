@@ -1,6 +1,6 @@
 # Website
 
-Source of https://tripperdash.kolaczek.cz: four static pages, no build step,
+Source of https://tripperdash.kolaczek.cz: five static pages, no build step,
 no JavaScript, no third-party requests.
 
 - `site/`: exactly what is served (S3 bucket behind CloudFront).
@@ -10,6 +10,7 @@ no JavaScript, no third-party requests.
   - `shots/`: the app screenshots (webp), `logo*.png`, `favicon.ico`, `appstore-badge.svg`, `og-image.jpg`, `dash-render*.webp`
 - `src/`: sources of the generated images.
   - `dash-render.html`: the hero image, a hand-drawn SVG of the Tripper dash (fonts: Inter, latin subset, SIL OFL).
+  - `dash-render-3d.html`: the tilted (3D) variant of the hero image, drawn like `DashPerspective.swift`.
   - `og.html`: the 1200×630 social share image.
 - `deploy.sh`: uploads `site/` with the right content types and invalidates CloudFront.
 

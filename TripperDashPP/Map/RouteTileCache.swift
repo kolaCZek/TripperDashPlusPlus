@@ -493,8 +493,10 @@ final class RouteTileCache {
     // MARK: - Position-fallback state
     //
     // A SINGLE rescue tile, baked around the rider's raw GPS position
-    // (NOT the route), used only when the rider has left the baked route
-    // corridor entirely — the case `nearestTile(to:)` returns nil for.
+    // (NOT the route), used when the rider has left the baked route
+    // corridor entirely — the case `nearestTile(to:)` returns nil for —
+    // and, in the z=16 / z=13 position caches (`MapViewSource.positionCache`),
+    // wherever the route has no tile of that layer.
     // Without it the renderer drops straight to `drawVectorOnlyFrame`
     // (bare polyline on a flat background); with it the rider keeps real
     // map context under them even while off-route.
@@ -549,8 +551,8 @@ final class RouteTileCache {
     /// cover the immediate surroundings for their zoom band, so they use
     /// a much shorter window to keep tile fetches + RAM down (each coarse
     /// z=13 tile already covers ~4× the span of a z=15 tile, and the
-    /// fine z=16 layer is only ever shown when zoomed right in on the
-    /// rider). Defaults to the base window.
+    /// fine z=16 layer is only shown from `MapViewSource.fineEdge` zoom up,
+    /// standstill to ~65 km/h). Defaults to the base window.
     let bakeAheadMeters: CLLocationDistance
 
     /// Main-row anchor spacing for THIS layer. Base keeps `Self.stride`
@@ -1109,7 +1111,8 @@ final class RouteTileCache {
     /// Return the position-fallback tile IF it currently covers `coord`
     /// (rider within `positionFallbackValidRadius` of its centre), else
     /// nil. Pure query — never triggers a bake. Call this from the
-    /// off-corridor render path AFTER `nearestTile` has already missed.
+    /// off-corridor render path AFTER `nearestTile` has already missed (the
+    /// z=16 / z=13 position caches in `MapViewSource` ask it directly).
     ///
     /// "Covers" uses the same conservative radius as the re-bake trigger
     /// so the answer is stable: a tile that says it covers you now won't

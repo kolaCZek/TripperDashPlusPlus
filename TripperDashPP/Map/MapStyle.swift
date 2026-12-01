@@ -120,9 +120,8 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     //     OUTSIDE the composite and are NOT recoloured, so they carry
     //     explicit per-palette values.
     //
-    // The map content itself (tiles), the route polyline, and the user
-    // puck are legible on both palettes and stay hard-coded at their draw
-    // sites.
+    // The map content itself (tiles) and the user puck are legible on
+    // both palettes and stay hard-coded at their draw sites.
 
     /// Land fill painted behind missing tiles INSIDE a composite bitmap,
     /// before any colour transform. Always the OSM Carto land colour

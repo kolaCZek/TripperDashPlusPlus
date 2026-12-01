@@ -124,8 +124,8 @@ signal that hides the bubble without tearing down the route.
 ## Catalog (byte → glyph)
 
 Each entry shows the bubble captured from the dash. The `100m` distance
-under the symbol comes from a separate TLV (the K1G `05 02 / 05 03`
-maneuver block) and is unrelated to the maneuver byte. Every captured
+under the symbol comes from a separate TLV (the K1G `05 04`
+primary-distance TLV) and is unrelated to the maneuver byte. Every captured
 PNG includes the burned `SCAN 0xNN` label at the bottom for
 self-verification.
 
@@ -261,7 +261,7 @@ ffmpeg -i SCAN_VIDEO.mov \
       to `0x50..0x59`.~~ **User-corrected and field-verified 6/2026**:
       0x0A-0x13 = CCW 0..9, 0x31-0x3A = CW 0..9, 0x46-0x4F = CW 10..19,
       0x50-0x59 = CCW 10..19. Note: small/large-style hypothesis does
-      NOT match — 0x46-0x4F is the CW continuation of 0x0A-0x13's CCW.
+      NOT match — 0x46-0x4F continues the CW run 0x31-0x3A, 0x50-0x59 the CCW run 0x0A-0x13.
 - [ ] **Direction-bit hypothesis** (was raised under earlier mapping):
       whether bits 7..4 control rotation direction for roundabouts —
       drop and re-derive after re-classification

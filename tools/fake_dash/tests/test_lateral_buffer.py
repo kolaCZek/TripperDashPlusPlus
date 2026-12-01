@@ -144,7 +144,8 @@ def test_duplicate_consecutive_anchors_handled():
         (50.001, 14.0),
     ]
     out = lateral_anchors(poly, offset_m=1000)
-    # First and middle should resolve via tangent from broader window.
+    # First falls back to its original position (zero tangent); the middle
+    # one resolves via the wider prev/next window.
     # We don't pin exact values, just confirm we got 3 outputs and no crash.
     assert len(out) == 3
 

@@ -77,7 +77,7 @@ struct SavedRoute: Codable, Identifiable, Hashable, Sendable {
     /// planner save or an edited waypoint route stores the routed road
     /// distance instead when it is known (`fromPlan`, `setRoadDistance`).
     var totalDistanceMeters: Double
-    /// Original filename (e.g. "alps-day2.gpx"), for display + dedupe.
+    /// Original filename (e.g. "alps-day2.gpx"), for display.
     var sourceFilename: String?
     var createdAt: Date
 

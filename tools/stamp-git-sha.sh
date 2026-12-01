@@ -4,7 +4,7 @@
 #
 # Runs as an Xcode "Run Script" build phase. The app reads the resulting
 # `GitCommitSHA` key at runtime (see AppStatus.buildCommitSHA) and shows it
-# in Settings → About → Version, e.g. "1.0.3 (6) · 46ab7a9".
+# in Settings → About → Version, e.g. "1.0.3 · 46ab7a9".
 #
 # Works for local Xcode builds, the GitHub Actions macOS CI build, and
 # Archive / TestFlight — the script always stamps the SHA of the commit the

@@ -45,8 +45,8 @@ class SharedRouteWaitsForFix(unittest.TestCase):
         self.assertLess(wait, body.index("Self.isSameSpot("))
 
     def test_single_wait_helper(self):
-        # #184 adds the same helper for Shortcuts: one copy only, or the
-        # merged file redeclares it (git merges that cleanly).
+        # #184 (Shortcuts) reuses this helper: one copy only, or a merge
+        # redeclares it (git merges that cleanly).
         src = strip_comments(STATUS.read_text(encoding="utf-8"))
         self.assertEqual(src.count("func waitForFirstFix()"), 1)
 

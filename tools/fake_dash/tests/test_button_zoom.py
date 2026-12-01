@@ -275,5 +275,5 @@ def test_swift_zoom_osd_flags_at_limit():
     assert "let atLimit = abs(userZoomBias - before) < 1e-6" in src, (
         "applyZoomButton must set atLimit when the clamp swallows the step"
     )
-    # drawZoomOsd must render a distinct blocked state (red + slash).
+    # drawZoomOsd must render a distinct blocked state (ring + slash).
     assert "if atLimit {" in src, "drawZoomOsd must branch on atLimit"

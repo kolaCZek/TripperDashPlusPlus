@@ -1,6 +1,6 @@
 # TripperDash++
 
-> Stream live, full-color turn-by-turn navigation from your iPhone to the **Royal Enfield Tripper Dash** TFT (Himalayan 450 / Guerrilla 450) — even with your phone's screen off.
+> Stream live, full-color turn-by-turn navigation from your iPhone to the **Royal Enfield Tripper Dash** TFT (Himalayan 450 / Guerrilla 450 / Bear 650) — even with your phone's screen off.
 
 [![License: PolyForm NC](https://img.shields.io/badge/License-PolyForm%20Noncommercial-blue.svg)](LICENSE)
 [![Platform: iOS 18.6+](https://img.shields.io/badge/platform-iOS%2018.6%2B-blue.svg)]()

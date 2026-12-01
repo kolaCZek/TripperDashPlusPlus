@@ -264,7 +264,7 @@ enum RoutingError: LocalizedError {
 }
 
 /// UI-facing wrapper around `MKRoute`. Adds a stable index for the
-/// "Route 1/2/3" labelling and pre-computes display strings so the UI
+/// "Route 1/2/3" labelling and exposes display strings so the UI
 /// layer doesn't have to redo NumberFormatter ceremony per render.
 struct RouteOption: Identifiable, Equatable {
     let id: UUID = UUID()
@@ -314,8 +314,8 @@ struct RouteOption: Identifiable, Equatable {
         return f.string(from: arrival)
     }
 
-    /// "via D7" — best-effort summary built from the first highway-ish
-    /// step name. MKRoute doesn't have a real `summary` property.
+    /// "via D7" — best-effort summary built from the longest step's
+    /// instructions. MKRoute doesn't have a real `summary` property.
     var summary: String {
         // First step often says "Proceed to <road>" or "Take <road>" —
         // not always parseable. As a heuristic, look at the longest

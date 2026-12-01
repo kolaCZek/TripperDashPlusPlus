@@ -5,8 +5,9 @@ The Tripper dash font is ASCII-only: Czech place names with diacritics
 either render as mojibake ("Nižbor") or make the firmware drop the whole
 text field ("Okoř", "Křivoklát", "Zvoleněves"). `dashSafe` folds every
 on-dash string to plain 7-bit ASCII. This test pins the fold table with a
-Python mirror and asserts the Swift source still applies it at both dash
-output points (the road-name TLV and the video overlay's drawText).
+Python mirror and asserts the Swift source still applies it at two dash
+output points (the road-name TLV and the video overlay's drawText; the
+route-card title in `makeRouteCard` is a third, not pinned here).
 
 Rider field report (Martin, 8/2026): on a
 Zvoleněves→Okoř→Nižbor→Křivoklát→Zvoleněves loop only "Nižbor" showed a
@@ -94,7 +95,7 @@ class TestDashSafeFold:
 
 
 # --------------------------------------------------------------------------
-# Drift guards — the fold must be applied at BOTH dash output points
+# Drift guards — the fold must be applied at the road-name TLV and drawText
 # --------------------------------------------------------------------------
 
 

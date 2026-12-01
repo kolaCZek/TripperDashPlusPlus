@@ -153,6 +153,6 @@ def test_export_reimports_as_track_with_same_coords():
            for p in result["points"]]
     want = [(round(p.lat, COORDINATE_PRECISION), round(p.lon, COORDINATE_PRECISION))
             for p in SAMPLE]
-    # A 3-point track is under the reduction cap, so every point survives
-    # unchanged and in order.
+    # Import keeps the full point set (no reduction), so every point
+    # survives unchanged and in order.
     assert got == want

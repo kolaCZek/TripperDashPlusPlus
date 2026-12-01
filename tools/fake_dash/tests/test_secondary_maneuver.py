@@ -172,8 +172,10 @@ def test_secondary_tlvs_round_trip_through_envelope() -> None:
 #
 #   emitSecondary = settings.lookaheadEnabled
 #                   && !isRerouting
+#                   && !nav.isWrongWay
 #                   && lookahead != nil       // nav.lookaheadManeuver
-#                   && distNext <= settings.lookaheadThresholdMeters
+#                   && lookaheadInRange       // distNext <= threshold,
+#                                             // + 30 m once shown
 #
 # (`lookahead != nil` is the derived-model equivalent of the old
 # `secondNextStep != nil` gate: `lookaheadManeuver` is non-nil exactly
@@ -280,8 +282,8 @@ def test_lookahead_default_threshold_is_300m() -> None:
 #
 # Mirrors the primary-glyph override in `ActiveNavLoop.tick()`:
 #
-#   let kind = isRerouting ? .recalculating
-#                          : (nav.upcomingManeuver ?? .straight)
+#   let kind = (isRerouting && !nav.isWrongWay) ? .recalculating
+#                                              : (nav.upcomingManeuver ?? .straight)
 #
 # While a reroute is in flight the upcoming step is from the STALE route,
 # so we show the dash's spinning-compass icon (0x1C) instead of an arrow

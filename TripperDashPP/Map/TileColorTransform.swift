@@ -101,7 +101,7 @@ nonisolated struct TileColorTransform: Sendable {
     /// H.264 otherwise washes out (#257 audit). Same layout as
     /// `darkInvert`: diagonal 1.5 × 256, the −127.5 in the alpha row.
     // ponytail: one fixed strength; tune `384`/`-128` together (k·256,
-    // −(k−1)·128) after a ride test.
+    // −(k−1)·256) after a ride test.
     static let contrast = TileColorTransform(
         matrix: [
              384,    0,    0,   0,

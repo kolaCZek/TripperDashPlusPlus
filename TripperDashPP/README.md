@@ -7,7 +7,7 @@ iOS app source (Swift 6 toolchain in Swift 5 language mode, SwiftUI, iOS 18.6+).
 ```
 App/         @main + AppStatus (shared observable state) + LocationService + VoiceNavigator (offline AVSpeechSynthesizer) + RideIntents (Shortcuts / Siri) + DemoDashModel
 UI/          SwiftUI views (RootView, MapPickerView, StreamingView, InteractiveMapView, RideStatsPanel, RideHistoryView,
-             DashPreviewPanel, AddBikeSheet, PermissionsView)
+             DashPreviewPanel, AddBikeSheet, PermissionsView, SupportView)
   Navigation/  destination search / route preview / favorite-editor / saved-routes sheets, NavigationHUD, FreeRideHUD,
              PlanningMapView, WaypointListView, EditRouteSheet (mid-ride stop editing), RoutePreferencesView, QuickAccessTiles,
              RouteProgressMap, PrerenderProgressView
@@ -17,7 +17,7 @@ Tripper/     K1G control plane — BikeLink, DashSocket (BSD UDP), K1GPacket, K1
 Stream/      VideoToolbox H.264 encoder + RTP packetizer — FrameSource, H264Encoder, RtpStreamer, RtpPacketizer
 Map/         OSM raster tile pipeline + BG-safe CGContext frame source
              (MapViewSource, OSMTileFetcher, RouteTileCache, TileDiskCache, WebMercator, SnapshotterPark, TileColorTransform, SolarClock,
-             MapStyle, MapStyleResolver, DashNotice)
+             MapStyle, MapStyleResolver, DashPerspective (3D tilt), DashNotice)
 Navigation/  routing + search + active-nav loop + on-route geometry (ActiveNavigator, ActiveNavLoop,
              RoutingService, LocalSearchService, NavigationStore, PolylineMath, GPXParser, SavedRoutesStore,
              RecentDestinationsStore, RouteStartPlanner, SharedDeepLink + SharedDestinationResolver (share-extension handoff),
@@ -36,7 +36,7 @@ Assets.xcassets, TripperDashPP-Info.plist, TripperDashPP.entitlements (Hotspot C
 TripperDashPPTests/   Swift Testing unit tests (weather-along-route, ride stats + formatting + persistence + history, next-waypoint label,
              ETA TLV, voice phrase/scheduler, speed-camera announcer + speed-limit warner, sunset pill, route projection, saved bikes,
              recent destinations, save-route-from-planner, link-error mapping, reconnect budget, Shortcuts start/redirect policy,
-             turn-distance text, MapKit leg-tail probe)
+             turn-distance text, bottom-row compass tape, 3D map camera, MapKit leg-tail probe)
 ```
 
 Background keep-alive (background CoreLocation updates) and the

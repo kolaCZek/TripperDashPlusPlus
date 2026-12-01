@@ -1,6 +1,6 @@
 name: Close stale issues
 
-# Marks issues (and PRs) as stale after 14 days of inactivity, then closes
+# Marks issues as stale after 14 days of inactivity, then closes
 # them 7 days later if still untouched. Any comment or activity removes the
 # stale label and resets the clock.
 on:

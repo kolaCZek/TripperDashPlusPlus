@@ -26,10 +26,9 @@ import Foundation
 import MapKit
 import Observation
 
-/// The numbers `PlannedRoute` needs from an alternative to compute its
-/// roll-up totals. `RouteOption` conforms; the seam keeps the totals
-/// (and their unit tests) independent of the non-constructible
-/// `MKRoute`.
+/// The numbers an alternative offers for roll-up totals. `RouteOption`
+/// conforms; currently unused: `PlannedRoute`'s totals read
+/// `RouteOption` directly.
 protocol LegMetrics {
     var distanceMeters: CLLocationDistance { get }
     var travelTime: TimeInterval { get }

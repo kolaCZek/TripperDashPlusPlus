@@ -2,8 +2,8 @@
 Tests for the route progress bar's pure decision core
 (`ActiveNavigator.rideProgressFraction`).
 
-Feature (feat/route-progress-bar, Martin 8/2026): a thin bar centred on
-the bottom edge of the streamed map (75% of the dash width) showing how
+Feature (feat/route-progress-bar, Martin 8/2026): a thin bar on the
+bottom edge of the streamed map (x 146…436 of the 526 px frame) showing how
 far along the route the rider is — grey behind (done), blue ahead
 (remaining), a red right-pointing chevron marking the current position.
 
@@ -242,7 +242,7 @@ class TestProgressBarRenderDriftGuard:
     def test_bar_left_inset_clears_maneuver_glyph(self):
         # The bar must be laid out with an explicit LEFT inset (not a bare
         # centred fraction) so its start clears the dash's own maneuver
-        # glyph in the top-left. Regression for the "left end hidden under
+        # glyph in the bottom-left. Regression for the "left end hidden under
         # the turn card" rider photo (8/2026).
         src = _swift_mapviewsource()
         assert "progressBarLeftInset" in src

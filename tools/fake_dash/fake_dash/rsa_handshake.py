@@ -6,7 +6,7 @@ key pair. After the phone sends `REQUEST_PUBKEY` ("request auth / give me your
 pubkey"), the bike answers with two K1G segments:
 
     07 00  <modulus, 128 B big-endian>
-    07 03  <exponent, typically 00 01 00 01>
+    07 03  <exponent, typically 01 00 01>
 
 The phone derives a payload `ssid_bytes ‖ aes_key_bytes` (see the
 handshake in better-dash), encrypts it with

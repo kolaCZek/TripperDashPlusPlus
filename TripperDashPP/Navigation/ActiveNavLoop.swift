@@ -411,10 +411,10 @@ final class ActiveNavLoop {
         // NOTE: exact wording/length is a first guess, not field-verified.
         // The best hardware evidence for how much text the field renders
         // is better-dash's real capture (`_NAV_FULL`, road "Taille de Mas
-        // du Gr" — 19 characters) — this template can run a few
-        // characters longer than that for a long waypoint name, but the
-        // 60-byte wire cap in `K1GPacket.tlvRoadName` is the only actual
-        // safety net today. `nextWaypointLabel` puts the TIME first for
+        // du Gr" — 19 characters). `nextWaypointLabel` budgets 28
+        // characters for this template, a bit more than that; the
+        // 60-byte wire cap in `K1GPacket.tlvRoadName` sits behind it.
+        // `nextWaypointLabel` puts the TIME first for
         // exactly this reason (Martin, 7/2026): if the real dash clips
         // narrower than our budget guess, only the waypoint NAME's tail
         // gets cut — the ETA a rider actually glances at can never be

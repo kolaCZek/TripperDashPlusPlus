@@ -224,8 +224,8 @@ final class MapViewSource: NSObject, FrameSource {
     private var speedSection: SpeedSectionTracker.Reading?
 
     /// Snap + hysteresis thresholds (m) for the map-match. A way must come
-    /// within `snapMeters` to ACQUIRE the limit; once shown, the sign holds
-    /// until the nearest way is further than `releaseMeters` away, so it
+    /// within `limitSnapMeters` to ACQUIRE the limit; once shown, the sign holds
+    /// until the nearest way is further than `limitReleaseMeters` away, so it
     /// doesn't blink off in the gaps between tagged segments or when GPS
     /// jitter nudges the match distance across a single threshold.
     private static let limitSnapMeters: Double = 35
@@ -246,14 +246,15 @@ final class MapViewSource: NSObject, FrameSource {
 
     /// Pre-rendered tile cache — built from the active route in FG.
     /// This is the BASE layer (OSM z=15). Two optional sibling layers
-    /// give better quality at the extremes of the manual zoom range:
+    /// give better quality at the ends of the zoom range:
     ///   - `coarseTileCache` (z=13): wide overview when zoomed way out,
     ///     so the frame corners stay covered instead of going black.
-    ///   - `fineTileCache` (z=16): sharp streets when zoomed way in,
-    ///     instead of a blurry upscaled z=15 stitch.
+    ///   - `fineTileCache` (z=16): sharp streets when zoomed in (from
+    ///     `fineEdge`: standstill to ~65 km/h), instead of a blurry
+    ///     upscaled z=15 stitch.
     /// The renderer is zoom-agnostic (it reads pxPerDeg from each tile),
     /// so switching layer is purely a matter of which cache we ask for a
-    /// covering tile. `activeTileCache(for:)` picks the layer from the
+    /// covering tile. `activeTileCache(forEffectiveZoom:)` picks the layer from the
     /// current effective zoom with hysteresis to avoid boundary flicker.
     private var routeTileCache: RouteTileCache?
     private var coarseTileCache: RouteTileCache?
@@ -567,13 +568,13 @@ final class MapViewSource: NSObject, FrameSource {
 
     // MARK: - Tilted (3D) map
 
+    /// Settings → Map → Bottom row (`AppStatus.setBottomRow`).
+    var bottomRow: DashNavSettings.BottomRow = .progress { didSet { frameDirty = true } }
+
     /// Settings → Map → 3D map. When on, every frame's map is drawn flat
     /// into `groundContext` and warped into the frame by `DashPerspective`
     /// (`compositePerspective`). Off = the flat map, drawn straight into
     /// the frame as before.
-    /// Settings → Map → Bottom row (`AppStatus.setBottomRow`).
-    var bottomRow: DashNavSettings.BottomRow = .progress { didSet { frameDirty = true } }
-
     var perspectiveEnabled = true {
         didSet { frameDirty = true; if !perspectiveEnabled { displayedTilt = 0; coarsePositionCache = nil } }
     }
@@ -1751,7 +1752,7 @@ extension MapViewSource {
                 // Divide by drawZoom (= currentZoom × layerScale) — the stroke
                 // is inside the layer-compensated scale, so using currentZoom
                 // alone would make the line layerScale× too thick on the coarse
-                // layer (an 8× blue blob) and too thin on fine.
+                // layer (a 4× blue blob) and too thin on fine.
                 ctx.setLineWidth((routeLineScreenPx - 1.5) / drawZoom)
                 for alt in alternativeRoutes {
                     guard alt.coords.count > 1 else { continue }
@@ -1792,7 +1793,7 @@ extension MapViewSource {
                 ctx.setLineJoin(.round)
                 // The line is stroked INSIDE the drawZoom scale (currentZoom ×
                 // layerScale), so the width must divide by drawZoom, not just
-                // currentZoom — otherwise on the coarse layer (layerScale 8) the
+                // currentZoom — otherwise on the coarse layer (layerScale 4) the
                 // route rendered as a giant blue blob covering the map, and on
                 // fine it vanished. Divide by drawZoom for a constant on-screen
                 // width regardless of zoom AND which quality layer is active.
@@ -2925,7 +2926,7 @@ extension MapViewSource {
         // Collision avoidance: the speed-limit sign owns the bottom-right
         // corner (it's the more persistent element). When it's showing,
         // lift the weather pill to sit ABOVE the sign instead of on top of
-        // it. The sign is a `signDiameter` disc at the same margin, so the
+        // it. The sign is a `speedLimitSignDiameter` disc at the same margin, so the
         // pill's baseline moves up by the sign height + a small gap. The
         // section panel shares the sign's row, so it lifts the pill too —
         // even when the sign itself is hidden ("overOnly" / "off").
@@ -2985,8 +2986,8 @@ extension MapViewSource {
         ctx.restoreGState()
 
         // Label text (title + optional distance), vertically centred.
-        // Reuse the same CoreText helper the maneuver overlay uses (white +
-        // black stroke for contrast).
+        // Same CoreText helper as the other overlays (white + black stroke
+        // for contrast).
         let textOrigin = CGPoint(x: pill.minX + padX + glyphSize + gap,
                                  y: pill.midY - fontSize / 2 - 1)
         Self.drawText(label, in: ctx, at: textOrigin,
@@ -3743,15 +3744,6 @@ extension MapViewSource {
         return (visibleCenter.x - half)...(visibleCenter.x + half)
     }
 
-    /// Draw the ride-progress bar along the BOTTOM EDGE between the left/
-    /// right insets (centred 66% fallback). DONE portion (left) is grey; the REMAINING
-    /// portion (right) is blue; a red right-pointing chevron marks the
-    /// current position, overhanging the bar. No traffic tint — we have no per-segment live
-    /// traffic, so the bar makes no green/amber/red claim (a BYOK provider
-    /// would be needed; see routing-engines.md). Transform-independent —
-    /// called on the flat outer `ctx` after the map is composited, in
-    /// Y-DOWN pixel space, exactly like the pills/sign. No-op unless the
-    /// nav pump pushed a `rideProgress` (feature off / not navigating).
     /// Bottom-row compass tape: the heading the map is rotated to
     /// (`lastHeading`, so tape and map always agree) as a strip of
     /// N / NE / E... letters with 15° ticks under a gold centre notch, centred
@@ -3825,6 +3817,15 @@ extension MapViewSource {
         return out
     }
 
+    /// Draw the ride-progress bar along the BOTTOM EDGE between the left/
+    /// right insets (centred 66% fallback). DONE portion (left) is grey; the REMAINING
+    /// portion (right) is blue; a red right-pointing chevron marks the
+    /// current position, overhanging the bar. No traffic tint — we have no per-segment live
+    /// traffic, so the bar makes no green/amber/red claim (a BYOK provider
+    /// would be needed; see routing-engines.md). Transform-independent —
+    /// called on the flat outer `ctx` after the map is composited, in
+    /// Y-DOWN pixel space, exactly like the pills/sign. No-op unless the
+    /// nav pump pushed a `rideProgress` (feature off / not navigating).
     fileprivate func drawProgressBar(into ctx: CGContext) {
         guard let p = rideProgress else { return }
 

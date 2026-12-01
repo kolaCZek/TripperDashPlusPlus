@@ -52,9 +52,10 @@ LATERAL_OFFSET_M = 1500.0
 # MapViewSource render frame + tunables.
 FRAME_W, FRAME_H = 526.0, 300.0
 FORWARD_BIAS_FRACTION = 0.28
-# Widest zoom the renderer ever uses (highway floor). This is the worst
-# case for coverage: the frame covers the most ground, so it reaches
-# furthest toward the unpainted composite edge.
+# Widest zoom autozoom ever uses (highway floor; manual zoom-out goes lower
+# and hands over to the coarse layer). This is the worst base-layer case
+# for coverage: the frame covers the most ground, so it reaches furthest
+# toward the unpainted composite edge.
 MIN_ZOOM = 0.8
 
 EARTH_R = 6_371_000.0

@@ -8,7 +8,7 @@ name: iOS build
 # distance formatting) is covered by the TripperDashPPTests unit-test
 # target (Swift Testing). Unit tests need a CONCRETE simulator destination
 # (a generic destination builds but cannot `test`), so we resolve one
-# booted iPhone runtime and run `xcodebuild test` against it.
+# available iPhone simulator and run `xcodebuild test` against it.
 #
 # Only `push` is wired up (not `pull_request`): a push run's check is
 # attached to the head commit, so it already surfaces on any PR for that

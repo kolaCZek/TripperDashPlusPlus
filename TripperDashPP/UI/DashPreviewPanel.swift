@@ -165,7 +165,7 @@ struct DashPreviewPanel: View {
     }
 
     /// ETA as the dash shows it: the HHMM the ETA TLV carries (12-hour is
-    /// the hour mod 12, no AM/PM), with the colon the dash draws.
+    /// the hour mod 12 with 0 shown as 12, no AM/PM), with the colon the dash draws.
     private func etaText(_ bubble: DemoNavBubble) -> String? {
         guard let date = bubble.etaDate else { return nil }
         let hhmm = String(decoding: K1GPacket.tlvEta(date: date, is24Hour: bubble.is24Hour).payload,

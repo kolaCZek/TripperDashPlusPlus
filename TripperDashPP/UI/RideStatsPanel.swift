@@ -67,7 +67,7 @@ struct RideStatsPanel: View {
                 .monospacedDigit()
                 .contentTransition(.numericText())
 
-            // 2×2 grid of the supporting figures.
+            // Two-column grid of the supporting figures.
             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 10) {
                 GridRow {
                     stat("Moving", RideStatsFormatting.duration(stats.movingSeconds))

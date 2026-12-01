@@ -9,8 +9,8 @@ Two things paint the route on the dash:
 
   1. `MapViewSource.setRoutePolyline(newRoute.polyline)` — the ACTIVE
      leg's line, pushed straight from the reroute result.
-  2. `installFullRouteContext(plan:)` — rebuilds the WHOLE-TRIP line by
-     concatenating every leg's *selected* option from the `PlannedRoute`.
+  2. `installFullRouteContext(plan:fromLeg:)` — rebuilds the WHOLE-TRIP line
+     by concatenating the *selected* option of every leg from the current one on.
 
 The renderer draws `routeDrawCoords = fullRouteCoords.isEmpty ?
 routePolylineCoords : fullRouteCoords` — i.e. the whole-trip line WINS
@@ -18,7 +18,7 @@ whenever it is non-empty.
 
 The off-route reroute path (`ActiveNavigator.installSwappedRoute`) used
 to swap `activeRoute` + call `setRoutePolyline` but NEVER update the
-plan. The route-changed hook then called `installFullRouteContext(plan:)`,
+plan. The route-changed hook then called `installFullRouteContext(plan:fromLeg:)`,
 which rebuilt `fullRouteCoords` from the STALE plan leg — the road the
 rider had already left. That stale whole-trip line is non-empty, so it
 won over the fresh reroute polyline: the dash drew the OLD road (nowhere

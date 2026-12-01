@@ -2,8 +2,8 @@
 //  ActiveNavigator.swift
 //  TripperDashPP
 //
-//  Phase 7f — owns the *active* navigation session. Subscribes to
-//  LocationService updates, computes on-route status, remaining
+//  Phase 7f — owns the *active* navigation session. Is fed GPS fixes
+//  by AppStatus (`ingest(fix:)`), computes on-route status, remaining
 //  distance, upcoming maneuver, and ETA. Phase 7h adds reroute
 //  hysteresis on top.
 //
