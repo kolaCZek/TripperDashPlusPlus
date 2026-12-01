@@ -313,6 +313,8 @@ final class MapViewSource: NSObject, FrameSource {
     private var lastRenderAt: CFTimeInterval = 0
     private static let frameMaxAge: CFTimeInterval = 1
     private var renderSumMs = 0, renderMaxMs = 0, renderedFrames = 0, reusedFrames = 0
+    /// Longest main-actor share of a rendered tick (snapshot + apply), µs.
+    private var mainMaxUs = 0
 
     private struct CacheKey: Equatable {
         var id: ObjectIdentifier?
@@ -525,7 +527,7 @@ final class MapViewSource: NSObject, FrameSource {
         self.frameIndex = 0
         self.lastBuffer = nil
         self.frameDirty = true
-        self.renderSumMs = 0; self.renderMaxMs = 0; self.renderedFrames = 0; self.reusedFrames = 0
+        self.renderSumMs = 0; self.renderMaxMs = 0; self.renderedFrames = 0; self.reusedFrames = 0; self.mainMaxUs = 0
         self.streamStartMediaTime = CACurrentMediaTime()
         preparePool()
         subscribeLocation()
@@ -1187,7 +1189,9 @@ extension MapViewSource {
             // one frame renders at a time. Cleared before the await: a setter
             // that fires while the frame renders leaves it dirty.
             frameDirty = false
+            let snapAt = CACurrentMediaTime()
             let frame = makeFrame()
+            let snapUs = Int((CACurrentMediaTime() - snapAt) * 1_000_000)
             let generation = streamGeneration, routeCache = routeTileCache
             let notice = activeNotice?.expiresAt, osd = zoomOsd?.until
             await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
@@ -1195,7 +1199,9 @@ extension MapViewSource {
             }
             // stop() / start() while it rendered: not this stream's frame.
             guard generation == streamGeneration else { return }
+            let applyAt = CACurrentMediaTime()
             apply(frame, routeCache: routeCache, notice: notice, osd: osd)
+            mainMaxUs = max(mainMaxUs, snapUs + Int((CACurrentMediaTime() - applyAt) * 1_000_000))
             rendered = frame.buffer
             // A failed render keeps the change pending instead of re-sending
             // the pre-change buffer.
@@ -1229,8 +1235,8 @@ extension MapViewSource {
         frameIndex &+= 1
         if frameIndex % 60 == 0 {
             let state = UIApplication.shared.applicationState.rawValue
-            log.info("frame tick #\(self.frameIndex, privacy: .public) (appState=\(state, privacy: .public)), render avg \(self.renderSumMs / max(1, self.renderedFrames), privacy: .public) max \(self.renderMaxMs, privacy: .public) ms, reused \(self.reusedFrames, privacy: .public)/60 (\(Self.buildConfig, privacy: .public))")
-            renderSumMs = 0; renderMaxMs = 0; renderedFrames = 0; reusedFrames = 0
+            log.info("frame tick #\(self.frameIndex, privacy: .public) (appState=\(state, privacy: .public)), render avg \(self.renderSumMs / max(1, self.renderedFrames), privacy: .public) max \(self.renderMaxMs, privacy: .public) ms, reused \(self.reusedFrames, privacy: .public)/60, main max \(self.mainMaxUs, privacy: .public) µs (\(Self.buildConfig, privacy: .public))")
+            renderSumMs = 0; renderMaxMs = 0; renderedFrames = 0; reusedFrames = 0; mainMaxUs = 0
         }
         onFrame?(buffer, pts)
     }
