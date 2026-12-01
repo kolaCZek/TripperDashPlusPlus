@@ -9,7 +9,7 @@
 //  (bbox query around the route corridor) and again when a reroute / leg
 //  change leaves the covered area, cached on disk, and handed to
 //  `MapViewSource` which draws a small camera pictograph at each
-//  position (see `MapViewSource.drawSpeedCameras`).
+//  position (see `MapFrame.drawSpeedCameras`).
 //
 //  IMPORTANT — this is a BEST-EFFORT map enrichment, not a guaranteed
 //  safety system. OSM speed-camera coverage is crowd-sourced and

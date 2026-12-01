@@ -10,7 +10,7 @@
 //  ice, thunderstorms, strong gusts, fog — we surface a compact pill
 //  burned into the bottom-right of the streamed map frame, reporting how
 //  far along the route the next hazard sits ("Rain 15 km"). See
-//  `MapViewSource.drawWeatherAlert`. Polled only while navigating and
+//  `MapFrame.drawWeatherAlert`. Polled only while navigating and
 //  only with the Weather alerts switch on (`AppStatus.refreshWeather`);
 //  the pill is dropped when navigation stops (`AppStatus.clearWeather`).
 //
