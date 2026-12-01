@@ -17,7 +17,7 @@
 //  Design notes:
 //    - Text is folded to ASCII at draw time (the dash font is ASCII-only,
 //      same constraint as every other burned-in overlay — see
-//      MapViewSource.drawText).
+//      MapFrame.drawText).
 //    - Rendered in the flat outer CGContext (transform-independent) so it
 //      stays put regardless of map rotation/zoom, like the weather pill and
 //      speed-limit sign: centred on the round glass, just above the dash's

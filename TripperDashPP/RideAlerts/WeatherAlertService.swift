@@ -70,7 +70,7 @@ struct WeatherAlert: Equatable, Sendable {
     /// ("Rain 15 km") from `distanceAhead`, so the label itself stays
     /// free of "ahead" wording. Kept short (≤ ~11 chars) so label + distance
     /// fits the pill's room on the 526-px-wide frame; when it still
-    /// doesn't, the renderer swaps in `MapViewSource.weatherShortTitle`
+    /// doesn't, the renderer swaps in `MapFrame.weatherShortTitle`
     /// and finally shrinks the font.
     let title: String
 

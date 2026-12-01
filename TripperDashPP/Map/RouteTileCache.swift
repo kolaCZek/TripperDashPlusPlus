@@ -474,7 +474,7 @@ final class RouteTileCache {
 
     /// Hard upper bound on how far a drawn tile's geographic centre may be
     /// from the live GPS fix. Enforced at draw time in
-    /// `MapViewSource.drawTileCacheFrame`; a violation rejects the tile and
+    /// `MapFrame.drawTileCacheFrame`; a violation rejects the tile and
     /// re-anchors on the fix.
     ///
     /// Derived, not guessed — it has to sit in the gap between two numbers:
@@ -1205,7 +1205,7 @@ final class RouteTileCache {
     /// This is the ONLY producer of position-fallback tiles. The z=15
     /// rescue tile is baked only off the route corridor (bad turn +
     /// failed/slow reroute, a deliberate detour, free ride); the z=16 /
-    /// z=13 ones around the rider (`MapViewSource.positionLayerTile`) also
+    /// z=13 ones around the rider (`MapFrame.positionLayerTile`) also
     /// on route, while the route has no tile of that layer there (after a
     /// reroute, while the layer bakes). A rider on a fully baked corridor
     /// fetches nothing extra.

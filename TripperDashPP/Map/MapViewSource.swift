@@ -260,9 +260,14 @@ final class MapViewSource: NSObject, FrameSource {
     /// so switching layer is purely a matter of which cache we ask for a
     /// covering tile. `activeTileCache(forEffectiveZoom:)` picks the layer from the
     /// current effective zoom with hysteresis to avoid boundary flicker.
-    private var routeTileCache: RouteTileCache?
-    private var coarseTileCache: RouteTileCache?
-    private var fineTileCache: RouteTileCache?
+    private var routeTileCache: RouteTileCache? { didSet { tileInstallEpoch &+= 1 } }
+    private var coarseTileCache: RouteTileCache? { didSet { tileInstallEpoch &+= 1 } }
+    private var fineTileCache: RouteTileCache? { didSet { tileInstallEpoch &+= 1 } }
+    /// Bumped by every tile-cache install, the same cache again included
+    /// (`setTileCache` re-installs it and resets the layer). A frame that
+    /// rendered across an install doesn't write back its layer / tile hint
+    /// or start its bakes (`apply`): they were decided for the old caches.
+    private var tileInstallEpoch = 0
 
     /// Which quality layer the renderer last selected. Sticky: switching
     /// requires crossing the band edge PLUS a hysteresis margin, so a
@@ -1192,7 +1197,7 @@ extension MapViewSource {
             let snapAt = CACurrentMediaTime()
             let frame = makeFrame()
             let snapUs = Int((CACurrentMediaTime() - snapAt) * 1_000_000)
-            let generation = streamGeneration, routeCache = routeTileCache
+            let generation = streamGeneration, epoch = tileInstallEpoch
             let notice = activeNotice?.expiresAt, osd = zoomOsd?.until
             await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
                 queue.async { frame.render(); done.resume() }
@@ -1200,7 +1205,7 @@ extension MapViewSource {
             // stop() / start() while it rendered: not this stream's frame.
             guard generation == streamGeneration else { return }
             let applyAt = CACurrentMediaTime()
-            apply(frame, routeCache: routeCache, notice: notice, osd: osd)
+            apply(frame, epoch: epoch, notice: notice, osd: osd)
             mainMaxUs = max(mainMaxUs, snapUs + Int((CACurrentMediaTime() - applyAt) * 1_000_000))
             rendered = frame.buffer
             // A failed render keeps the change pending instead of re-sending
@@ -1290,21 +1295,23 @@ extension MapViewSource {
     }
 
     /// The main-actor half of a rendered frame: keep the state it advanced,
-    /// start the bakes it asked for. `routeCache`, `notice` and `osd` are
-    /// what the frame was taken from, so a change made while it rendered is
-    /// not overwritten.
-    private func apply(_ f: MapFrame, routeCache: RouteTileCache?, notice: Date?, osd: Date?) {
-        // A cache installed meanwhile reset these for its own tiles.
-        if routeTileCache === routeCache {
-            activeLayer = f.activeLayer
-            lastTileHintIndex = f.lastTileHintIndex
-        }
+    /// start the bakes it asked for. `epoch`, `notice` and `osd` are what
+    /// the frame was taken from, so a change made while it rendered is not
+    /// overwritten.
+    private func apply(_ f: MapFrame, epoch: Int, notice: Date?, osd: Date?) {
         drawnSource = f.drawnSource
         tiltCapped = f.tiltCapped
         if perspectiveEnabled { displayedTilt = f.displayedTilt }   // turned off meanwhile: stays 0
         // Expired during the frame, unless a new one was shown meanwhile.
         if f.activeNotice == nil, activeNotice?.expiresAt == notice { activeNotice = nil }
         if f.zoomOsd == nil, zoomOsd?.until == osd { zoomOsd = nil }
+        // A cache installed meanwhile reset the layer / hint for its own tiles,
+        // and the bakes below were asked for against the old caches (e.g. a
+        // z=16 position tile the new fine layer makes redundant). The next
+        // frame, 250 ms on, asks again against the new ones.
+        guard tileInstallEpoch == epoch else { return }
+        activeLayer = f.activeLayer
+        lastTileHintIndex = f.lastTileHintIndex
         // Only `positionCache` below sets it, so nil here = dropped by the frame.
         if f.coarsePositionCache == nil { coarsePositionCache = nil }
         if f.wantsCoarseLayer { ensureCoarseLayer() }
@@ -2840,9 +2847,8 @@ nonisolated extension MapFrame {
     /// "14.7 km" would fake precision and cost pill width. Rounds to whole
     /// km/mi above the sub-unit threshold, and to the nearest 100 m / 500 ft
     /// only when the hazard is very close (so a hazard 300 m ahead doesn't
-    /// collapse to "0 km"). `nonisolated static` so the unit tests can pin
-    /// the formatting synchronously without hopping onto the main actor
-    /// (the type is `@MainActor`; this pure helper has no reason to be).
+    /// collapse to "0 km"). Pure, so the unit tests can pin the formatting
+    /// synchronously (through the `MapViewSource.formatAheadDistance` forwarder).
     nonisolated static func formatAheadDistance(meters m: Double, imperial: Bool) -> String {
         if imperial {
             let mi = m / 1609.344
@@ -4287,8 +4293,9 @@ nonisolated extension MapFrame {
     /// 3D only: coarse and base tiles under the rider, drawn beneath the
     /// frame's `main` tile (from cache `excluding`) so the far part of the
     /// tilted view has map under it. Empty when `main` alone covers this
-    /// frame's footprint. Bakes the route's coarse layer on first use, and
-    /// a z=13 tile around the rider while that layer is missing.
+    /// frame's footprint. Asks for the route's coarse layer on first use, and
+    /// for a z=13 tile around the rider while that layer is missing (the main
+    /// actor starts both bakes after the frame, `MapViewSource.apply`).
     fileprivate func perspectiveUnderlays(main: RouteTile, rider: CLLocationCoordinate2D,
                                           excluding mainCache: RouteTileSnapshot?) -> [(RouteTile, CGImage)] {
         guard activeGround != nil,

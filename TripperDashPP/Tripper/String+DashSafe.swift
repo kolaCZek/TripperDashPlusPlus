@@ -19,7 +19,7 @@
 //  spaces are collapsed). Applied at the three
 //  points where text actually leaves for the dash — `K1GPacket.tlvRoadName`
 //  (the control-plane road-name TLV), `K1GPacket.makeRouteCard` (the
-//  route-card title) and `MapViewSource.drawText` (the
+//  route-card title) and `MapFrame.drawText` (the
 //  video overlay) — so EVERY on-dash string is sanitised regardless of
 //  where it originated. It's a no-op on strings that are already ASCII,
 //  so distances/times/etc. pass through untouched.

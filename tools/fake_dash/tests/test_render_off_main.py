@@ -53,3 +53,15 @@ def test_tick_renders_on_the_queue_and_clears_dirty_before_the_await():
     assert tick.index("await withCheckedContinuation") < late < tick.index("apply(frame,")
     assert "streamGeneration &+= 1" in decl_body(SRC, "func start(onFrame:")
     assert "streamGeneration &+= 1" in decl_body(SRC, "func stop()")
+
+
+def test_apply_starts_the_frames_bakes_unless_a_cache_was_installed_meanwhile():
+    apply = decl_body(SRC, "private func apply(")
+    guard = apply.index("guard tileInstallEpoch == epoch else { return }")
+    for seam in ("activeLayer = f.activeLayer", "ensureCoarseLayer()",
+                 "ensurePositionFallbackTile(near:", "positionCache(zoom:"):
+        assert guard < apply.index(seam), seam
+    for cache in ("routeTileCache", "coarseTileCache", "fineTileCache"):
+        assert f"private var {cache}: RouteTileCache? {{ didSet {{ tileInstallEpoch &+= 1 }} }}" in SRC, cache
+    frame = _frame_code()
+    assert "MapViewSource?" not in frame and "MapViewSource!" not in frame, "the frame must not reach back"
