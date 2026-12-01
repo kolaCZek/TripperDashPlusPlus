@@ -182,3 +182,17 @@ def test_swift_route_line_constant_and_divides_by_zoom():
     assert "routeLineScreenPx / currentZoom" in src, (
         "vector-only fallback must stroke routeLineScreenPx / currentZoom"
     )
+
+
+def test_zoom_buttons_work_without_a_gps_speed():
+    """CoreLocation reports speed -1 when standing still. `targetZoom` used to
+    return `currentZoom` then, so the zoom buttons flashed +/- on the dash but
+    the map never moved. The bias must apply on top of the last speed term."""
+    import pathlib
+    from tests.swift_source import decl_body, strip_comments
+    src = strip_comments((pathlib.Path(__file__).resolve().parents[3]
+                          / "TripperDashPP/Map/MapViewSource.swift").read_text(encoding="utf-8"))
+    body = decl_body(src, "private func targetZoom(forSpeedMPS speed: Double)")
+    assert "return currentZoom" not in body
+    assert "lastSpeedZoom = min(max(raw, 0.8), 2.0)" in body
+    assert "return lastSpeedZoom * maneuverZoomBoost() * userZoomBias" in body
