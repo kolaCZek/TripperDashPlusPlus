@@ -185,7 +185,7 @@ def test_swift_route_line_constant_and_divides_by_zoom():
 
 
 def test_zoom_buttons_work_without_a_gps_speed():
-    """CoreLocation reports speed -1 when standing still. `targetZoom` used to
+    """CoreLocation can report speed -1 (no speed), e.g. standing still with a poor fix. `targetZoom` used to
     return `currentZoom` then, so the zoom buttons flashed +/- on the dash but
     the map never moved. The bias must apply on top of the last speed term."""
     import pathlib
@@ -195,4 +195,6 @@ def test_zoom_buttons_work_without_a_gps_speed():
     body = decl_body(src, "private func targetZoom(forSpeedMPS speed: Double)")
     assert "return currentZoom" not in body
     assert "lastSpeedZoom = min(max(raw, 0.8), 2.0)" in body
+    # A -1 speed must not update the term (it would clamp to the 2.0 street zoom in a tunnel).
+    assert "if speed >= 0 {" in body
     assert "return lastSpeedZoom * maneuverZoomBoost() * userZoomBias" in body
