@@ -53,12 +53,16 @@ def test_missing_frame_is_logged_once_per_run():
 def test_slow_render_logged_with_mode_and_source():
     """A render over its 250 ms slot names 3D/flat and the drawn layer, so a
     ride log tells which path made the dash stutter (3D frame ~0.75 s)."""
-    tick = decl_body(_src("Map/MapViewSource.swift"), "private func tickOnMain()")
-    i = tick.index("rendered = renderMapViewToPixelBuffer()")
-    assert i < tick.index("let renderMs = Int((CACurrentMediaTime() - now) * 1000)") \
-        < tick.index("guard let buffer = rendered else {")
+    src = _src("Map/MapViewSource.swift")
+    tick = decl_body(src, "private func tickOnMain()")
+    i = tick.index("rendered = frame.buffer")
+    assert i < tick.index("let renderMs = frame.renderMs") < tick.index("guard let buffer = rendered else {")
+    # Timed around the pixel work itself, on the render queue.
+    render = decl_body(src, "func render()")
+    assert re.search(r"let t0 = CACurrentMediaTime\(\)\s*buffer = renderMapViewToPixelBuffer\(\)\s*"
+                     r"renderMs = Int\(\(CACurrentMediaTime\(\) - t0\) \* 1000\)", render)
     assert "if renderMs > 1000 / targetFps {" in tick
-    assert re.search(r'log\.notice\("render \\\(renderMs.*3D=\\\(self\.activeGround != nil.*self\.drawnSource', tick)
+    assert re.search(r'log\.notice\("render \\\(renderMs.*3D=\\\(frame\.activeGround != nil.*self\.drawnSource', tick)
 
 
 def test_rtp_gap_logged_per_frame():
@@ -115,8 +119,11 @@ def test_frame_reuse_is_wired_to_every_setter_and_bounded():
     # A restarted stream must never be handed the previous stream's last frame.
     assert "lastBuffer = nil" in decl_body(src, "func start(onFrame:")
     assert "lastBuffer = nil" in decl_body(src, "func stop()")
-    # A failed render must not consume the pending change.
-    assert re.search(r"if let rendered \{ frameDirty = false;", tick)
+    # A failed render must not consume the pending change: cleared before the
+    # render is awaited (a setter firing meanwhile dirties it again), set again
+    # when no frame came out.
+    assert tick.index("frameDirty = false") < tick.index("await withCheckedContinuation")
+    assert re.search(r"if let rendered \{[^}]*\} else \{ frameDirty = true \}", tick)
     # A cache that swaps tiles without changing their number still counts as changed.
     rc = _src("Map/RouteTileCache.swift")
     assert "var tiles: [RouteTile] = [] { didSet { generation &+= 1 } }" in rc

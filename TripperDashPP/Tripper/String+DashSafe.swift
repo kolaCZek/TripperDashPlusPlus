@@ -34,7 +34,8 @@ extension String {
     /// and replaces any remaining non-ASCII code points with a space
     /// (runs of spaces collapse, the ends are trimmed). No-op for strings
     /// already within printable ASCII.
-    var dashSafe: String {
+    /// `nonisolated`: the dash frame renders off the main actor (`MapFrame`).
+    nonisolated var dashSafe: String {
         // Fast path: already clean.
         if allSatisfy({ $0.isASCII && ($0 == " " || !$0.isNewline) }) {
             // Still need to run the punctuation map below for things like

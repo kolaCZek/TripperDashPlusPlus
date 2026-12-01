@@ -80,6 +80,10 @@ final class MapViewSource: NSObject, FrameSource {
     private var lastCompassValid: Bool = false
 
     private let queue = DispatchQueue(label: "TripperDashPP.MapViewSource", qos: .userInitiated)
+    /// Buffers the frames rendered on `queue` reuse; touched only there.
+    private let renderScratch = RenderScratch()
+    /// Bumped by `start` / `stop`: a frame still rendering then is dropped.
+    private var streamGeneration = 0
     private var renderTask: Task<Void, Never>?
     private var frameIndex: UInt64 = 0
     /// Consecutive ticks that produced no frame (stall diagnostics).
@@ -267,84 +271,17 @@ final class MapViewSource: NSObject, FrameSource {
 
     /// OSM zoom levels for the three quality layers. All gridSides stay
     /// ODD (Pitfall 11). Coarse trades detail for area; fine the reverse.
-    static let coarseLayerZoom = 13
-    static let baseLayerZoom = 15
-    static let fineLayerZoom = 16
+    nonisolated static let coarseLayerZoom = 13
+    nonisolated static let baseLayerZoom = 15
+    nonisolated static let fineLayerZoom = 16
     /// Grid side of the z=13 / z=16 tiles baked around the rider.
     static let positionGridSide = 7
     /// Effective zoom where the fine (z=16) layer takes over, and the
     /// hysteresis half-width around the layer band edges.
-    static let fineEdge: CGFloat = 1.4
-    static let layerMargin: CGFloat = 0.08
+    nonisolated static let fineEdge: CGFloat = 1.4
+    nonisolated static let layerMargin: CGFloat = 0.08
 
-    enum TileLayer { case coarse, base, fine }
-
-    /// Pick the quality layer for an effective zoom (currentZoom ×
-    /// userZoomBias), with hysteresis around the band edges so a zoom
-    /// parked on a threshold doesn't flip-flop every frame. Falls back to
-    /// `.base` when the chosen sibling layer isn't baked yet.
-    private func selectLayer(forEffectiveZoom z: CGFloat) -> TileLayer {
-        // Nominal band edges. Chosen so each layer FULLY covers the dash
-        // frame across its whole band (verified in test_composite_coverage
-        // per layer): coarse z=13 covers the wide zoom-out AND overlaps up
-        // into the base band (base z=15 only fully covers the frame from
-        // ~0.77× out, so the coarse→base handoff sits at 0.85 where BOTH
-        // cover it. Fine z=16 (gridSide 7) fully covers the frame from ~1.07× in
-        // (verified test_composite_coverage per layer); base covers to ~2.0×.
-        // The fine edge sits at `fineEdge` (1.4 ≈ √2, where z=16 drawn
-        // smaller and z=15 drawn larger err equally): below it z=16 would be
-        // minified to 0.54–0.7× (labels at ~half size, aliased thin lines,
-        // #257 audit), above it z=15 would be upscaled. That puts z=16 on
-        // from standstill to ~65 km/h and z=15 above.
-        let coarseEdge: CGFloat = 0.85
-        let fineEdge = Self.fineEdge
-        let margin = Self.layerMargin
-
-        switch activeLayer {
-        case .coarse:
-            // Stay coarse until we climb well past the edge, OR the manual
-            // zoom-out that asked for coarse has fully reverted and base
-            // covers the frame again. Coarse only exists for the joystick
-            // zoom-out: autozoom alone never goes below 0.8, but above
-            // ~116 km/h it settles under the `coarseEdge + margin` exit
-            // (0.93), so without the neutral-bias exit a single LEFT press
-            // on a highway left the rider on 3-4x upscaled z=13 tiles
-            // ("roads like a splash of paint", field report 9/2026) until
-            // they zoomed back in. The hysteresis still holds while a
-            // manual bias is active, so the layer can't flicker then.
-            if z > coarseEdge + margin || (userZoomBias >= 1.0 && z >= coarseEdge - margin) {
-                activeLayer = (z >= fineEdge ? .fine : .base)
-            }
-        case .base:
-            if z < coarseEdge - margin { activeLayer = .coarse }
-            else if z > fineEdge + margin { activeLayer = .fine }
-        case .fine:
-            if z < fineEdge - margin { activeLayer = (z <= coarseEdge ? .coarse : .base) }
-        }
-        return activeLayer
-    }
-
-    /// The cache instance to render from for the current effective zoom.
-    /// Falls back to the base layer whenever the preferred sibling layer
-    /// hasn't been built yet (or its bake is still in flight), so the
-    /// rider never loses the map while a layer warms up.
-    private func activeTileCache(forEffectiveZoom z: CGFloat) -> RouteTileCache? {
-        switch selectLayer(forEffectiveZoom: z) {
-        case .coarse:
-            if let coarse = coarseTileCache { return coarse }
-            ensureCoarseLayer()
-            return routeTileCache
-        case .base:   return routeTileCache
-        case .fine:   return fineTileCache ?? routeTileCache
-        }
-    }
-
-    /// Current effective zoom for layer selection. `currentZoom` already
-    /// folds in the manual bias (it lerps toward `targetZoom = speedZoom ×
-    /// maneuverBoost × userZoomBias`), so we must NOT multiply by
-    /// userZoomBias again here — that would double-count the bias and pick
-    /// the wrong layer.
-    private var effectiveZoom: CGFloat { currentZoom }
+    nonisolated enum TileLayer { case coarse, base, fine }
 
     private var lastTileHintIndex: Int = 0
 
@@ -362,8 +299,6 @@ final class MapViewSource: NSObject, FrameSource {
     /// What the last frame drew ("route z=16", "rider z=16", "vector" …),
     /// logged on change so a ride log names the layer behind a blur.
     private var drawnSource = ""
-    /// Where the last 3D frame's time went, for the slow-render log.
-    private var renderStartedAt: CFTimeInterval = 0
 
     // MARK: Frame reuse
     // A frame that would come out identical to the last one (standing at a
@@ -401,22 +336,16 @@ final class MapViewSource: NSObject, FrameSource {
         var caches: [CacheKey]
     }
 
-    /// The 3D tilt has reached its candidate (it climbs 2° a frame); while
-    /// it is held below by tile coverage this stays false: re-rendering is
-    /// the safe side.
-    private var perspectiveSettled: Bool { !perspectiveEnabled || tiltCandidate == displayedTilt }
+    /// The 3D tilt has reached the zoom curve (it climbs 2° a frame, so this
+    /// is `MapFrame.tiltCandidate == displayedTilt`); while it is held below
+    /// by tile coverage this stays false: re-rendering is the safe side.
+    private var perspectiveSettled: Bool { !perspectiveEnabled || DashPerspective.targetTilt(zoom: currentZoom) == displayedTilt }
 
     private var frameInputs: FrameInputs {
         FrameInputs(heading: Int((lastHeading * 20).rounded()), zoom: Int((currentZoom * 2000).rounded()),
                     fix: lastFix.map { [$0.coordinate.latitude, $0.coordinate.longitude, $0.speed, $0.course] } ?? [],
                     layer: activeLayer, style: currentStyle, perspective: perspectiveEnabled,
                     caches: [routeTileCache, coarseTileCache, fineTileCache, coarsePositionCache, finePositionCache].map(CacheKey.init))
-    }
-    private var renderStages = ""
-    fileprivate func noteSource(_ source: String) {
-        guard source != drawnSource else { return }
-        drawnSource = source
-        log.info("Map source: \(source, privacy: .public)")
     }
 
     /// Minimum interval between rolling-extend evaluations. At 130
@@ -545,27 +474,6 @@ final class MapViewSource: NSObject, FrameSource {
         userZoomBias += (1.0 - userZoomBias) * zoomBiasRevertFactor
     }
 
-    /// Vertical offset of the user puck from the geometric centre of
-    /// the frame, expressed as a fraction of the frame height. Positive
-    /// values push the puck *down* on the dash screen, which exposes
-    /// more map ahead of the rider. 0.0 = dead-center (legacy behaviour);
-    /// 0.28 ≈ puck at 78% from the top, 22% above the bottom edge.
-    ///
-    /// Authority: rider feedback from real-bike runs 2026-06 ("shift the
-    /// current position a bit lower toward the bottom edge", then "still
-    /// too high, push it further down so we see more ahead"). Capped at
-    /// ~0.30 — beyond that the puck feels like it's falling off the
-    /// bottom and the rider loses the sense of where they are.
-    private let forwardBiasFraction: CGFloat = 0.28
-
-    /// Scale factor for the user puck (blue dot + chevron). 1.0 = the
-    /// original 28 px ring. Bumped to make the rider's position pop more
-    /// against a busier, more-zoomed-in city map (2026-06 rider feedback:
-    /// "make the chevron a touch bigger so it's easier to spot"). Bumped
-    /// again 1.35 → 1.7 on a follow-up request to enlarge the position
-    /// chevron further so it's unmistakable at a glance on the bike dash.
-    private let puckScale: CGFloat = 1.7
-
     // MARK: - Tilted (3D) map
 
     /// Settings → Map → Bottom row (`AppStatus.setBottomRow`).
@@ -582,14 +490,9 @@ final class MapViewSource: NSObject, FrameSource {
     /// at once, but climbs at most `tiltStepUp` per frame after a coverage
     /// cap lifts, so the view doesn't snap.
     private var displayedTilt: Double = 0
-    private let tiltStepUp: Double = 2               // 8°/s at 4 fps
     /// The tilt is being held below the zoom curve because the drawn tiles
     /// don't reach the far edge (logged once per episode).
     private var tiltCapped = false
-    /// Reused flat-map buffer for the tilted view (`DashPerspective.groundSize`).
-    private var groundContext: CGContext?
-    /// Reused blur scratch for the sky band (`DashPerspective.applySky`).
-    private var skyScratch: [UInt8] = []
     /// z=13 tile baked around the rider while the route's coarse layer is
     /// missing (free ride, before its first bake, after a reroute or a
     /// palette switch): under the far tilted view, or the main tile when
@@ -601,56 +504,6 @@ final class MapViewSource: NSObject, FrameSource {
     /// so the zoomed-in map isn't a 1.5–2× upscaled z=15 tile.
     private var finePositionCache: RouteTileCache?
     private var lastFinePositionAt: Date?
-    /// This frame's map target when tilted; nil = draw straight into the frame.
-    private var activeGround: CGContext?
-    /// This frame's camera, set once the ground is warped; nil = flat.
-    /// Geo-anchored markers project through it (`screenPoint`).
-    private var framePerspective: DashPerspective?
-
-    /// Puck position on the dash frame (the forward-bias anchor).
-    private var puckCenter: CGPoint {
-        CGPoint(x: frameSize.width / 2, y: frameSize.height / 2 + frameSize.height * forwardBiasFraction)
-    }
-    /// Where the flat map's puck sits in the buffer it is drawn into.
-    private var mapAnchor: CGPoint { activeGround == nil ? puckCenter : DashPerspective.groundAnchor }
-    /// Size of the buffer the flat map is drawn into.
-    private var mapCanvasSize: CGSize { activeGround == nil ? frameSize : DashPerspective.groundSize }
-
-    /// On-screen thickness (px) of the drawn route polyline, held CONSTANT
-    /// across zoom levels. The line is stroked inside the `currentZoom`
-    /// scale, so each draw path divides this by `currentZoom` to cancel
-    /// the scale out. Bumped 5 → 7 px on rider feedback ("make the route a
-    /// bit thicker so it's easier to follow on the map") — still well under
-    /// the old fixed width 8 that rendered "as thick as the road" at city
-    /// zoom, but with a clearer, more legible track.
-    private let routeLineScreenPx: CGFloat = 7.0
-
-    /// On-screen width (px) of the dark/white casing stroked UNDER the
-    /// route line, both sides combined. Total casing width = routeLineScreenPx +
-    /// routeCasingScreenPx. Also divided by `currentZoom` at the draw site
-    /// so it stays constant on screen. 4.0 → ~2 px of casing peeking out
-    /// on each side of the blue line (rider feedback 2026-08: "obtáhnout
-    /// tenkou černou linkou aby víc vynikla").
-    private let routeCasingScreenPx: CGFloat = 4.0
-
-    /// Turn arrow drawn ON the route line at the upcoming maneuver
-    /// (Google-Maps style, rider request 11/2026). Screen px, divided by
-    /// the zoom at the draw site like the route line. It follows the
-    /// route's own shape from `before` px ahead of the node to `after` px
-    /// past it, so a roundabout arrow bends round the ring.
-    private let routeArrowBeforePx: CGFloat = 45
-    private let routeArrowAfterPx: CGFloat = 40
-    /// ponytail: one fixed length for every roundabout; MapKit's node may be
-    /// the entry, so this has to reach round to a typical exit. Tune on a ride.
-    private let routeArrowAfterRoundaboutPx: CGFloat = 80
-    private let routeArrowShaftPx: CGFloat = 6.5
-    private let routeArrowOutlinePx: CGFloat = 1.75   // each side
-    private let routeArrowHeadLengthPx: CGFloat = 13
-    private let routeArrowHeadWidthPx: CGFloat = 21
-    /// White with a dark outline: reads on the blue line in both palettes.
-    private let routeArrowFill = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
-    private let routeArrowOutline = CGColor(red: 0.08, green: 0.12, blue: 0.18, alpha: 1)
-
     init(locationService: LocationService, activeNavigator: ActiveNavigator) {
         self.locationService = locationService
         self.activeNavigator = activeNavigator
@@ -668,6 +521,7 @@ final class MapViewSource: NSObject, FrameSource {
 
     func start(onFrame: @escaping (CVPixelBuffer, CMTime) -> Void) {
         self.onFrame = onFrame
+        self.streamGeneration &+= 1
         self.frameIndex = 0
         self.lastBuffer = nil
         self.frameDirty = true
@@ -682,6 +536,7 @@ final class MapViewSource: NSObject, FrameSource {
     func stop() {
         renderTask?.cancel()
         renderTask = nil
+        streamGeneration &+= 1
         if let service = locationService, let token = locationToken {
             service.stop(token: token)
         }
@@ -965,7 +820,8 @@ final class MapViewSource: NSObject, FrameSource {
     /// rider. Throttled twin of `extendTileCache`, but for the rescue
     /// tile used when the rider is OFF the route corridor entirely.
     ///
-    /// Called only from `drawOffCorridorFallbackFrame`, i.e. only while
+    /// Called only after a frame whose `drawOffCorridorFallbackFrame` asked
+    /// for it (`MapFrame` seam), i.e. only while
     /// off-corridor — on-route it never fires, so it adds zero fetches to
     /// normal navigation. The cache's `ensurePositionFallback` is itself
     /// idempotent (no-op when a covering tile already exists) and coalesces
@@ -1326,14 +1182,28 @@ extension MapViewSource {
             rendered = lastBuffer
             reusedFrames += 1
         } else {
-            rendered = renderMapViewToPixelBuffer()
-            // Cleared only by a frame that came out: a failed render keeps the
-            // change pending instead of re-sending the pre-change buffer.
-            if let rendered { frameDirty = false; lastBuffer = rendered; lastInputs = inputs; lastRenderAt = now }
-            let renderMs = Int((CACurrentMediaTime() - now) * 1000)
+            // The pixel work runs on `queue`, off the main actor, from a copy
+            // of the render state (`makeFrame`). This tick waits for it, so
+            // one frame renders at a time. Cleared before the await: a setter
+            // that fires while the frame renders leaves it dirty.
+            frameDirty = false
+            let frame = makeFrame()
+            let generation = streamGeneration, routeCache = routeTileCache
+            let notice = activeNotice?.expiresAt, osd = zoomOsd?.until
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                queue.async { frame.render(); done.resume() }
+            }
+            // stop() / start() while it rendered: not this stream's frame.
+            guard generation == streamGeneration else { return }
+            apply(frame, routeCache: routeCache, notice: notice, osd: osd)
+            rendered = frame.buffer
+            // A failed render keeps the change pending instead of re-sending
+            // the pre-change buffer.
+            if let rendered { lastBuffer = rendered; lastInputs = inputs; lastRenderAt = now } else { frameDirty = true }
+            let renderMs = frame.renderMs
             if rendered != nil { renderSumMs += renderMs; renderMaxMs = max(renderMaxMs, renderMs); renderedFrames += 1 }
             if renderMs > 1000 / targetFps {   // over its slot: the dash drops below targetFps
-                log.notice("render \(renderMs, privacy: .public) ms (3D=\(self.activeGround != nil, privacy: .public), \(self.drawnSource, privacy: .public)\(self.renderStages, privacy: .public), \(Self.buildConfig, privacy: .public))")
+                log.notice("render \(renderMs, privacy: .public) ms (3D=\(frame.activeGround != nil, privacy: .public), \(self.drawnSource, privacy: .public)\(frame.renderStages, privacy: .public), \(Self.buildConfig, privacy: .public))")
             }
         }
         guard let buffer = rendered else {
@@ -1365,6 +1235,357 @@ extension MapViewSource {
         onFrame?(buffer, pts)
     }
 
+    /// Everything this frame's draw code reads, copied on the main actor:
+    /// values, copy-on-write arrays, a `RouteTileSnapshot` per tile cache.
+    private func makeFrame() -> MapFrame {
+        let f = MapFrame(scratch: renderScratch, log: log)
+        f.frameSize = frameSize
+        f.pixelBufferPool = pixelBufferPool
+        f.lastFix = lastFix
+        f.lastHeading = lastHeading
+        f.routePolylineCoords = routePolylineCoords
+        f.fullRouteCoords = fullRouteCoords
+        f.waypointDots = waypointDots
+        f.traveledCoords = traveledCoords
+        f.routeAheadCoords = routeAheadCoords
+        f.alternativeRoutes = alternativeRoutes
+        f.navOverlayState = navOverlayState
+        f.rideProgress = rideProgress
+        f.weatherAlert = weatherAlert
+        f.weatherImperial = weatherImperial
+        f.activeNotice = activeNotice
+        f.speedCameras = speedCameras
+        f.currentLimitKmh = currentLimitKmh
+        f.isOverSpeedLimit = isOverSpeedLimit
+        f.speedLimitMode = speedLimitMode
+        f.speedLimitToleranceKmh = speedLimitToleranceKmh
+        f.speedLimitImperial = speedLimitImperial
+        f.speedSection = speedSection
+        f.routeTileCache = routeTileCache.map { RouteTileSnapshot($0) }
+        f.coarseTileCache = coarseTileCache.map { RouteTileSnapshot($0) }
+        f.fineTileCache = fineTileCache.map { RouteTileSnapshot($0) }
+        f.coarsePositionCache = coarsePositionCache.map { RouteTileSnapshot($0) }
+        f.finePositionCache = finePositionCache.map { RouteTileSnapshot($0) }
+        f.activeLayer = activeLayer
+        f.lastTileHintIndex = lastTileHintIndex
+        f.drawnSource = drawnSource
+        f.coarseBakeInFlight = coarseBakeInFlight
+        f.coarseBakeStarts = coarseTileCache == nil && !coarseBakeInFlight && routeTileCache != nil
+            && !pendingRebakeInFlight && currentRoute != nil      // = `ensureCoarseLayer`'s guard
+        f.currentStyle = currentStyle
+        f.currentZoom = currentZoom
+        f.userZoomBias = userZoomBias
+        f.zoomOsd = zoomOsd
+        f.bottomRow = bottomRow
+        f.perspectiveEnabled = perspectiveEnabled
+        f.displayedTilt = displayedTilt
+        f.tiltCapped = tiltCapped
+        return f
+    }
+
+    /// The main-actor half of a rendered frame: keep the state it advanced,
+    /// start the bakes it asked for. `routeCache`, `notice` and `osd` are
+    /// what the frame was taken from, so a change made while it rendered is
+    /// not overwritten.
+    private func apply(_ f: MapFrame, routeCache: RouteTileCache?, notice: Date?, osd: Date?) {
+        // A cache installed meanwhile reset these for its own tiles.
+        if routeTileCache === routeCache {
+            activeLayer = f.activeLayer
+            lastTileHintIndex = f.lastTileHintIndex
+        }
+        drawnSource = f.drawnSource
+        tiltCapped = f.tiltCapped
+        if perspectiveEnabled { displayedTilt = f.displayedTilt }   // turned off meanwhile: stays 0
+        // Expired during the frame, unless a new one was shown meanwhile.
+        if f.activeNotice == nil, activeNotice?.expiresAt == notice { activeNotice = nil }
+        if f.zoomOsd == nil, zoomOsd?.until == osd { zoomOsd = nil }
+        // Only `positionCache` below sets it, so nil here = dropped by the frame.
+        if f.coarsePositionCache == nil { coarsePositionCache = nil }
+        if f.wantsCoarseLayer { ensureCoarseLayer() }
+        if let coord = f.positionFallbackNear { ensurePositionFallbackTile(near: coord) }
+        for r in f.positionCacheRequests { _ = positionCache(zoom: r.zoom, rider: r.rider) }
+    }
+}
+
+// MARK: - Frame snapshot (rendered off the main actor)
+
+/// Buffers reused from frame to frame. Owned by `MapViewSource` and touched
+/// only on its serial `queue` (inside `MapFrame.render`), so two frames never
+/// use them at once.
+nonisolated final class RenderScratch: @unchecked Sendable {
+    /// Reused flat-map buffer for the tilted view (`DashPerspective.groundSize`).
+    var groundContext: CGContext?
+    /// Reused blur scratch for the sky band (`DashPerspective.applySky`).
+    var skyScratch: [UInt8] = []
+}
+
+/// One dash frame: a copy of everything the draw code reads, taken on the
+/// main actor (`MapViewSource.makeFrame`), rendered on `MapViewSource.queue`
+/// (`render()`) and read back on the main actor (`MapViewSource.apply`).
+/// The draw code lives in the `MapFrame` extensions below and finds this
+/// state under the names it has on `MapViewSource`. What a frame changes
+/// (layer, tilt, tile hint, drawn source, an expired notice / zoom OSD)
+/// changes here; the bakes it asks for are only recorded (the seams at the
+/// end). Nothing off the main actor touches `MapViewSource` or starts a bake.
+/// `@unchecked Sendable`: a fresh instance per frame, used by one thread at
+/// a time (handed over by the dispatch and the continuation); its reference
+/// members are immutable (CGImage / UIImage / CGColor, `RouteTileSnapshot`)
+/// or thread-safe (CVPixelBufferPool, Logger, NSCache).
+nonisolated final class MapFrame: @unchecked Sendable {
+    typealias TileLayer = MapViewSource.TileLayer
+    static let coarseLayerZoom = MapViewSource.coarseLayerZoom
+    static let fineLayerZoom = MapViewSource.fineLayerZoom
+    static let fineEdge = MapViewSource.fineEdge
+    static let layerMargin = MapViewSource.layerMargin
+
+    let scratch: RenderScratch
+    let log: Logger
+
+    init(scratch: RenderScratch, log: Logger) {
+        self.scratch = scratch
+        self.log = log
+    }
+
+    // Copies of the `MapViewSource` state of the same name (`makeFrame`).
+    var frameSize = CGSize.zero
+    var pixelBufferPool: CVPixelBufferPool?
+    var lastFix: Fix?
+    var lastHeading: CLLocationDirection = 0
+    var routePolylineCoords: [CLLocationCoordinate2D] = []
+    var fullRouteCoords: [CLLocationCoordinate2D] = []
+    var waypointDots: [CLLocationCoordinate2D] = []
+    var traveledCoords: [CLLocationCoordinate2D] = []
+    var routeAheadCoords: [CLLocationCoordinate2D] = []
+    var alternativeRoutes: [AlternativeRouteRender] = []
+    var navOverlayState: MapViewSource.NavOverlayState?
+    var rideProgress: MapViewSource.RideProgress?
+    var weatherAlert: WeatherAlert?
+    var weatherImperial = false
+    var activeNotice: (notice: DashNotice, expiresAt: Date)?
+    var speedCameras: [SpeedCamera] = []
+    var currentLimitKmh: Int?
+    var isOverSpeedLimit = false
+    var speedLimitMode = ""
+    var speedLimitToleranceKmh: Double = 0
+    var speedLimitImperial = false
+    var speedSection: SpeedSectionTracker.Reading?
+    var routeTileCache: RouteTileSnapshot?
+    var coarseTileCache: RouteTileSnapshot?
+    var fineTileCache: RouteTileSnapshot?
+    var coarsePositionCache: RouteTileSnapshot?
+    var finePositionCache: RouteTileSnapshot?
+    var activeLayer: TileLayer = .base
+    var lastTileHintIndex = 0
+    var drawnSource = ""
+    var coarseBakeInFlight = false
+    /// `MapViewSource.ensureCoarseLayer()` would start a bake (its guard).
+    var coarseBakeStarts = false
+    var currentStyle: MapStyle = .light
+    var currentZoom: CGFloat = 1
+    var userZoomBias: CGFloat = 1
+    var zoomOsd: (symbol: String, until: Date, atLimit: Bool)?
+    var bottomRow: DashNavSettings.BottomRow = .progress
+    var perspectiveEnabled = false
+    var displayedTilt: Double = 0
+    var tiltCapped = false
+
+    // Results for the main actor.
+    var buffer: CVPixelBuffer?
+    /// The render alone, for the `render avg/max` and slow-frame logs.
+    var renderMs = 0
+    var wantsCoarseLayer = false
+    var positionFallbackNear: CLLocationCoordinate2D?
+    var positionCacheRequests: [(zoom: Int, rider: CLLocationCoordinate2D)] = []
+
+    /// Where the last 3D frame's time went, for the slow-render log.
+    private var renderStartedAt: CFTimeInterval = 0
+    var renderStages = ""
+    fileprivate func noteSource(_ source: String) {
+        guard source != drawnSource else { return }
+        drawnSource = source
+        log.info("Map source: \(source, privacy: .public)")
+    }
+
+    /// This frame's map target when tilted; nil = draw straight into the frame.
+    var activeGround: CGContext?
+    /// This frame's camera, set once the ground is warped; nil = flat.
+    /// Geo-anchored markers project through it (`screenPoint`).
+    private var framePerspective: DashPerspective?
+
+    /// Puck position on the dash frame (the forward-bias anchor).
+    private var puckCenter: CGPoint {
+        CGPoint(x: frameSize.width / 2, y: frameSize.height / 2 + frameSize.height * forwardBiasFraction)
+    }
+    /// Where the flat map's puck sits in the buffer it is drawn into.
+    private var mapAnchor: CGPoint { activeGround == nil ? puckCenter : DashPerspective.groundAnchor }
+    /// Size of the buffer the flat map is drawn into.
+    private var mapCanvasSize: CGSize { activeGround == nil ? frameSize : DashPerspective.groundSize }
+
+    /// Vertical offset of the user puck from the geometric centre of
+    /// the frame, expressed as a fraction of the frame height. Positive
+    /// values push the puck *down* on the dash screen, which exposes
+    /// more map ahead of the rider. 0.0 = dead-center (legacy behaviour);
+    /// 0.28 ≈ puck at 78% from the top, 22% above the bottom edge.
+    ///
+    /// Authority: rider feedback from real-bike runs 2026-06 ("shift the
+    /// current position a bit lower toward the bottom edge", then "still
+    /// too high, push it further down so we see more ahead"). Capped at
+    /// ~0.30 — beyond that the puck feels like it's falling off the
+    /// bottom and the rider loses the sense of where they are.
+    private let forwardBiasFraction: CGFloat = 0.28
+
+    /// Scale factor for the user puck (blue dot + chevron). 1.0 = the
+    /// original 28 px ring. Bumped to make the rider's position pop more
+    /// against a busier, more-zoomed-in city map (2026-06 rider feedback:
+    /// "make the chevron a touch bigger so it's easier to spot"). Bumped
+    /// again 1.35 → 1.7 on a follow-up request to enlarge the position
+    /// chevron further so it's unmistakable at a glance on the bike dash.
+    private let puckScale: CGFloat = 1.7
+
+    /// Most the 3D tilt climbs in one frame (`tiltCandidate`).
+    private let tiltStepUp: Double = 2               // 8°/s at 4 fps
+
+    /// On-screen thickness (px) of the drawn route polyline, held CONSTANT
+    /// across zoom levels. The line is stroked inside the `currentZoom`
+    /// scale, so each draw path divides this by `currentZoom` to cancel
+    /// the scale out. Bumped 5 → 7 px on rider feedback ("make the route a
+    /// bit thicker so it's easier to follow on the map") — still well under
+    /// the old fixed width 8 that rendered "as thick as the road" at city
+    /// zoom, but with a clearer, more legible track.
+    private let routeLineScreenPx: CGFloat = 7.0
+
+    /// On-screen width (px) of the dark/white casing stroked UNDER the
+    /// route line, both sides combined. Total casing width = routeLineScreenPx +
+    /// routeCasingScreenPx. Also divided by `currentZoom` at the draw site
+    /// so it stays constant on screen. 4.0 → ~2 px of casing peeking out
+    /// on each side of the blue line (rider feedback 2026-08: "obtáhnout
+    /// tenkou černou linkou aby víc vynikla").
+    private let routeCasingScreenPx: CGFloat = 4.0
+
+    /// Turn arrow drawn ON the route line at the upcoming maneuver
+    /// (Google-Maps style, rider request 11/2026). Screen px, divided by
+    /// the zoom at the draw site like the route line. It follows the
+    /// route's own shape from `before` px ahead of the node to `after` px
+    /// past it, so a roundabout arrow bends round the ring.
+    private let routeArrowBeforePx: CGFloat = 45
+    private let routeArrowAfterPx: CGFloat = 40
+    /// ponytail: one fixed length for every roundabout; MapKit's node may be
+    /// the entry, so this has to reach round to a typical exit. Tune on a ride.
+    private let routeArrowAfterRoundaboutPx: CGFloat = 80
+    private let routeArrowShaftPx: CGFloat = 6.5
+    private let routeArrowOutlinePx: CGFloat = 1.75   // each side
+    private let routeArrowHeadLengthPx: CGFloat = 13
+    private let routeArrowHeadWidthPx: CGFloat = 21
+    /// White with a dark outline: reads on the blue line in both palettes.
+    private let routeArrowFill = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+    private let routeArrowOutline = CGColor(red: 0.08, green: 0.12, blue: 0.18, alpha: 1)
+
+    /// Pick the quality layer for an effective zoom (currentZoom ×
+    /// userZoomBias), with hysteresis around the band edges so a zoom
+    /// parked on a threshold doesn't flip-flop every frame. Falls back to
+    /// `.base` when the chosen sibling layer isn't baked yet.
+    private func selectLayer(forEffectiveZoom z: CGFloat) -> TileLayer {
+        // Nominal band edges. Chosen so each layer FULLY covers the dash
+        // frame across its whole band (verified in test_composite_coverage
+        // per layer): coarse z=13 covers the wide zoom-out AND overlaps up
+        // into the base band (base z=15 only fully covers the frame from
+        // ~0.77× out, so the coarse→base handoff sits at 0.85 where BOTH
+        // cover it. Fine z=16 (gridSide 7) fully covers the frame from ~1.07× in
+        // (verified test_composite_coverage per layer); base covers to ~2.0×.
+        // The fine edge sits at `fineEdge` (1.4 ≈ √2, where z=16 drawn
+        // smaller and z=15 drawn larger err equally): below it z=16 would be
+        // minified to 0.54–0.7× (labels at ~half size, aliased thin lines,
+        // #257 audit), above it z=15 would be upscaled. That puts z=16 on
+        // from standstill to ~65 km/h and z=15 above.
+        let coarseEdge: CGFloat = 0.85
+        let fineEdge = Self.fineEdge
+        let margin = Self.layerMargin
+
+        switch activeLayer {
+        case .coarse:
+            // Stay coarse until we climb well past the edge, OR the manual
+            // zoom-out that asked for coarse has fully reverted and base
+            // covers the frame again. Coarse only exists for the joystick
+            // zoom-out: autozoom alone never goes below 0.8, but above
+            // ~116 km/h it settles under the `coarseEdge + margin` exit
+            // (0.93), so without the neutral-bias exit a single LEFT press
+            // on a highway left the rider on 3-4x upscaled z=13 tiles
+            // ("roads like a splash of paint", field report 9/2026) until
+            // they zoomed back in. The hysteresis still holds while a
+            // manual bias is active, so the layer can't flicker then.
+            if z > coarseEdge + margin || (userZoomBias >= 1.0 && z >= coarseEdge - margin) {
+                activeLayer = (z >= fineEdge ? .fine : .base)
+            }
+        case .base:
+            if z < coarseEdge - margin { activeLayer = .coarse }
+            else if z > fineEdge + margin { activeLayer = .fine }
+        case .fine:
+            if z < fineEdge - margin { activeLayer = (z <= coarseEdge ? .coarse : .base) }
+        }
+        return activeLayer
+    }
+
+    /// The cache instance to render from for the current effective zoom.
+    /// Falls back to the base layer whenever the preferred sibling layer
+    /// hasn't been built yet (or its bake is still in flight), so the
+    /// rider never loses the map while a layer warms up.
+    private func activeTileCache(forEffectiveZoom z: CGFloat) -> RouteTileSnapshot? {
+        switch selectLayer(forEffectiveZoom: z) {
+        case .coarse:
+            if let coarse = coarseTileCache { return coarse }
+            ensureCoarseLayer()
+            return routeTileCache
+        case .base:   return routeTileCache
+        case .fine:   return fineTileCache ?? routeTileCache
+        }
+    }
+
+    /// Current effective zoom for layer selection. `currentZoom` already
+    /// folds in the manual bias (it lerps toward `targetZoom = speedZoom ×
+    /// maneuverBoost × userZoomBias`), so we must NOT multiply by
+    /// userZoomBias again here — that would double-count the bias and pick
+    /// the wrong layer.
+    private var effectiveZoom: CGFloat { currentZoom }
+
+    /// The coordinates the route-line draw should stroke: the full trip if
+    /// available, else the active-leg polyline (legacy / single-dest).
+    fileprivate var routeDrawCoords: [CLLocationCoordinate2D] {
+        fullRouteCoords.isEmpty ? routePolylineCoords : fullRouteCoords
+    }
+
+    /// Runs on `MapViewSource.queue`.
+    func render() {
+        let t0 = CACurrentMediaTime()
+        buffer = renderMapViewToPixelBuffer()
+        renderMs = Int((CACurrentMediaTime() - t0) * 1000)
+    }
+
+    // Seams: the bakes the draw code asks for, under the names it calls on
+    // `MapViewSource`, which starts them after the frame (`apply`). A bake
+    // starts a frame late; they are async anyway.
+
+    /// Marks the coarse bake in flight for the rest of the frame when
+    /// `MapViewSource.ensureCoarseLayer()` will start one, as that call did.
+    func ensureCoarseLayer() {
+        wantsCoarseLayer = true
+        if coarseBakeStarts { coarseBakeInFlight = true }
+    }
+
+    func ensurePositionFallbackTile(near coord: CLLocationCoordinate2D) {
+        positionFallbackNear = coord
+    }
+
+    /// `MapViewSource.positionCache(zoom:rider:)`'s cache if it is in the
+    /// palette that keeps it; otherwise main swaps in an empty one, which
+    /// has no tile either.
+    func positionCache(zoom: Int, rider: CLLocationCoordinate2D) -> RouteTileSnapshot? {
+        positionCacheRequests.append((zoom, rider))
+        let cache = zoom == Self.fineLayerZoom ? finePositionCache : coarsePositionCache
+        return cache?.style == (routeTileCache?.style ?? currentStyle) ? cache : nil
+    }
+}
+
+nonisolated extension MapFrame {
     private func renderMapViewToPixelBuffer() -> CVPixelBuffer? {
         renderStartedAt = CACurrentMediaTime()
         renderStages = ""
@@ -1472,7 +1693,7 @@ extension MapViewSource {
 
 // MARK: - BG render: tile cache composite
 
-extension MapViewSource {
+nonisolated extension MapFrame {
     /// Draw one BG frame from the pre-rendered tile cache.
     /// Steps: pick nearest tile → rotate context to heading-up →
     /// draw cropped tile → polyline → user dot in the center.
@@ -2112,7 +2333,9 @@ extension MapViewSource {
                                    width: holeR * 2, height: holeR * 2))
         ctx.restoreGState()
     }
+}
 
+extension MapViewSource {
     /// Speed → zoom mapping. Linear ramp from "close" at standstill to
     /// "wide" at highway speeds, so the rider sees more road ahead the
     /// faster they go.
@@ -2194,7 +2417,9 @@ extension MapViewSource {
         while next >= 360 { next -= 360 }
         lastHeading = next
     }
+}
 
+nonisolated extension MapFrame {
     /// Strokes the turn arrow on the route ahead at the upcoming maneuver,
     /// inside the caller's rotated + scaled map ctx: `zoom` is that ctx's
     /// scale, `project` its coordinate → path-space projection.
@@ -2418,7 +2643,9 @@ extension MapViewSource {
         if activeGround == nil { drawHeadingArrow(into: ctx) }
         drawZoomOsd(into: ctx)
     }
+}
 
+extension MapViewSource {
     private func preparePool() {
         let attrs: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -2430,7 +2657,9 @@ extension MapViewSource {
         CVPixelBufferPoolCreate(nil, nil, attrs as CFDictionary, &pool)
         pixelBufferPool = pool
     }
+}
 
+nonisolated extension MapFrame {
     /// Draw a CGImage right-side-up in a Y-DOWN context.
     ///
     /// `ctx.draw(image, in: rect)` is documented to render images
@@ -2505,12 +2734,6 @@ extension MapViewSource {
         routeAheadCoords = coords
     }
 
-    /// The coordinates the route-line draw should stroke: the full trip if
-    /// available, else the active-leg polyline (legacy / single-dest).
-    fileprivate var routeDrawCoords: [CLLocationCoordinate2D] {
-        fullRouteCoords.isEmpty ? routePolylineCoords : fullRouteCoords
-    }
-
     /// Push the alternative routes for the current leg (thin grey lines +
     /// ETA-delta bubbles). Pass an empty array to clear (no alternatives,
     /// or the feature is off). Called from MapPickerView / AppStatus as the
@@ -2525,7 +2748,7 @@ extension MapViewSource {
 /// short ETA-delta label ("+5 min", "−2 min", "similar") and the anchor
 /// coordinate the bubble is pinned to (the fork point where it diverges
 /// from the active route reads best; the midpoint is a safe default).
-struct AlternativeRouteRender: Identifiable {
+nonisolated struct AlternativeRouteRender: Identifiable {
     let id: UUID
     /// Full coordinate list of this alternative.
     let coords: [CLLocationCoordinate2D]
@@ -2553,7 +2776,7 @@ struct AlternativeRouteRender: Identifiable {
 // to the navigator.
 
 extension MapViewSource {
-    struct NavOverlayState {
+    nonisolated struct NavOverlayState {
         var kind: ManeuverKind
         /// Where the upcoming maneuver is: the on-route turn arrow is drawn
         /// there. nil = no arrow (straight on, arrival, recalculating …).
@@ -2577,7 +2800,7 @@ extension MapViewSource {
     /// direct route). The bar renders the DONE portion (left) grey and the
     /// REMAINING portion (right) blue, with a marker at the current
     /// position and a tick at each waypoint.
-    struct RideProgress {
+    nonisolated struct RideProgress {
         var fraction: Double            // 0…1 completed
         var waypointFractions: [Double] // 0…1 via-point positions
         /// 0…1 position of a known weather hazard along the trip (e.g. rain
@@ -2602,7 +2825,9 @@ extension MapViewSource {
         frameDirty = true
         self.rideProgress = progress
     }
+}
 
+nonisolated extension MapFrame {
     /// Compact along-route distance for the weather pill's suffix, e.g.
     /// "15 km" / "9 mi". Deliberately coarse: a
     /// weather sample is only accurate to its 1–10 km spacing, so showing
@@ -2876,7 +3101,9 @@ extension MapViewSource {
         guard road < matchDistance - shadowAbsMeters else { return false }
         return matchDistance >= road * shadowRatio
     }
+}
 
+nonisolated extension MapFrame {
     /// Whether the limit sign should draw this frame, given the mode and
     /// the current match/over-limit state.
     private var shouldDrawSpeedLimit: Bool {
@@ -3976,21 +4203,21 @@ extension MapViewSource {
 
 // MARK: - Tilted (3D) map: ground buffer, coverage cap, warp
 
-extension MapViewSource {
+nonisolated extension MapFrame {
     /// Clear the reusable ground buffer for this frame and set it up like
     /// the frame (Y-down, void colour). nil if it can't be allocated, which
     /// draws the flat map instead.
     fileprivate func beginGroundFrame() -> CGContext? {
         let size = DashPerspective.groundSize
-        if groundContext == nil {
-            groundContext = CGContext(
+        if scratch.groundContext == nil {
+            scratch.groundContext = CGContext(
                 data: nil, width: Int(size.width), height: Int(size.height),
                 bitsPerComponent: 8, bytesPerRow: 0,
                 space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue |
                             CGBitmapInfo.byteOrder32Little.rawValue)
         }
-        guard let g = groundContext else { return nil }
+        guard let g = scratch.groundContext else { return nil }
         g.concatenate(g.ctm.inverted())              // back to identity: the buffer is reused
         g.setFillColor(currentStyle.voidColor)
         g.fill(CGRect(origin: .zero, size: size))
@@ -4040,7 +4267,7 @@ extension MapViewSource {
         let t1 = CACurrentMediaTime()
         let sky = currentStyle.skyColors
         p.applySky(frame: dst.assumingMemoryBound(to: UInt8.self), bytesPerRow: ctx.bytesPerRow,
-                   top: sky.top, horizon: sky.horizon, scratch: &skyScratch)
+                   top: sky.top, horizon: sky.horizon, scratch: &scratch.skyScratch)
         let ms = { (a: CFTimeInterval, b: CFTimeInterval) in Int((b - a) * 1000) }
         renderStages = ", ground \(ms(renderStartedAt, t0)) warp \(ms(t0, t1)) sky \(ms(t1, CACurrentMediaTime())) ms"
     }
@@ -4057,7 +4284,7 @@ extension MapViewSource {
     /// frame's footprint. Bakes the route's coarse layer on first use, and
     /// a z=13 tile around the rider while that layer is missing.
     fileprivate func perspectiveUnderlays(main: RouteTile, rider: CLLocationCoordinate2D,
-                                          excluding mainCache: RouteTileCache?) -> [(RouteTile, CGImage)] {
+                                          excluding mainCache: RouteTileSnapshot?) -> [(RouteTile, CGImage)] {
         guard activeGround != nil,
               !tileCovers(main, rider: rider, points: footprint(tilt: tiltCandidate)) else { return [] }
         var out: [(RouteTile, CGImage)] = []
@@ -4081,7 +4308,9 @@ extension MapViewSource {
         }
         return out
     }
+}
 
+extension MapViewSource {
     /// The z=13 (coarse) or z=16 (fine) position cache in the current
     /// palette, asked (throttled) to keep a 7×7 tile baked around the rider
     /// (re-baked on its own refresh ring, `positionRadiusScale`).
@@ -4107,7 +4336,9 @@ extension MapViewSource {
         else { coarsePositionCache = cache; lastCoarsePositionAt = bakedAt }
         return cache
     }
+}
 
+nonisolated extension MapFrame {
     /// The tile baked around the rider for the layer the zoom asks for when
     /// no route tile of that layer is there: z=16 (`.fine`), or z=13
     /// (`.coarse`, flat only: in 3D it is already drawn under the main tile
@@ -4190,5 +4421,37 @@ extension MapViewSource {
         }
         guard let s = p.screen(fromFlat: CGPoint(x: x, y: y)), Double(s.y) >= p.skyRow else { return nil }
         return s
+    }
+}
+
+// The dash geometry and pure helpers moved to `MapFrame` with the draw code;
+// still reachable here for the UI, the nav loop and the tests.
+extension MapViewSource {
+    nonisolated static var visibleCenter: CGPoint { MapFrame.visibleCenter }
+    nonisolated static var visibleRadius: CGFloat { MapFrame.visibleRadius }
+    nonisolated static var navCardCenter: CGPoint { MapFrame.navCardCenter }
+    nonisolated static var navCardRadius: CGFloat { MapFrame.navCardRadius }
+
+    nonisolated static func formatAheadDistance(meters m: Double, imperial: Bool) -> String {
+        MapFrame.formatAheadDistance(meters: m, imperial: imperial)
+    }
+
+    nonisolated static func displayLimit(kmh: Int, imperial: Bool) -> Int {
+        MapFrame.displayLimit(kmh: kmh, imperial: imperial)
+    }
+
+    nonisolated static func compassTapeMarks(heading: Double, halfWidth: CGFloat) -> [(dx: CGFloat, label: String?)] {
+        MapFrame.compassTapeMarks(heading: heading, halfWidth: halfWidth)
+    }
+
+    nonisolated static func routeIndex(nearest c: CLLocationCoordinate2D, in coords: [CLLocationCoordinate2D],
+                                       withinMeters r: Double) -> Int? {
+        MapFrame.routeIndex(nearest: c, in: coords, withinMeters: r)
+    }
+
+    nonisolated static func routeArrow(along pts: [CGPoint], node: Int, before: CGFloat, after: CGFloat,
+                                       headLength: CGFloat, headWidth: CGFloat) -> (shaft: [CGPoint], head: [CGPoint])? {
+        MapFrame.routeArrow(along: pts, node: node, before: before, after: after,
+                            headLength: headLength, headWidth: headWidth)
     }
 }

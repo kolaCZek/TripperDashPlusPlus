@@ -38,7 +38,8 @@ enum DashNoticeLevel: String, Sendable, CaseIterable {
 
     /// Accent colour: blue / amber / red. Used for the glyph and the card's
     /// border so the level reads at a glance over both map palettes.
-    var accent: CGColor {
+    /// `nonisolated`: the dash frame renders off the main actor (`MapFrame`).
+    nonisolated var accent: CGColor {
         switch self {
         case .info:     return CGColor(red: 0.16, green: 0.53, blue: 0.96, alpha: 1.0) // blue
         case .warning:  return CGColor(red: 1.00, green: 0.66, blue: 0.05, alpha: 1.0) // amber
