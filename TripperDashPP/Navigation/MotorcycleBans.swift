@@ -123,20 +123,21 @@ nonisolated struct MotorcycleBans: Sendable {
 
 // MARK: - Loading and refresh
 
+// Extension members don't inherit the struct's `nonisolated`: say it per member.
 extension MotorcycleBans {
 
-    static let remoteURL = URL(string: "https://tripperdash.kolaczek.cz/data/motorcycle-bans/in.json")!
-    static let refreshInterval: TimeInterval = 24 * 3600
-    private static let lastFetchKey = "motorcycleBans.lastFetch"
-    private static let cacheFile = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+    nonisolated static let remoteURL = URL(string: "https://tripperdash.kolaczek.cz/data/motorcycle-bans/in.json")!
+    nonisolated static let refreshInterval: TimeInterval = 24 * 3600
+    nonisolated private static let lastFetchKey = "motorcycleBans.lastFetch"
+    nonisolated private static let cacheFile = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("motorcycle-bans-in.json")
-    private static let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "MotorcycleBans")
+    nonisolated private static let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "MotorcycleBans")
 
     @MainActor private static var loaded: MotorcycleBans?
 
     /// The list with the highest `version` among `files`; a file that
     /// doesn't decode is logged and ignored. nil when none decodes.
-    static func newest(of files: [Data]) -> MotorcycleBans? {
+    nonisolated static func newest(of files: [Data]) -> MotorcycleBans? {
         var best: MotorcycleBans?
         for data in files {
             do {

@@ -37,6 +37,16 @@ def test_rdp_drops_points_within_tolerance_keeps_corners():
     assert build.simplify(corner) == corner
 
 
+def test_chain_joins_consecutive_ways_once():
+    a, b, c, d = (1, 1), (1, 2), (1, 3), (2, 2)
+    # b→c listed first: the chain still starts at the head a.
+    assert build.chain([[b, c], [a, b]]) == [[a, b, c]]
+    # A fork at b: one branch continues the chain, the other stays its own line.
+    assert sorted(build.chain([[a, b], [b, c], [b, d]])) == [[a, b, c], [b, d]]
+    # A loop terminates.
+    assert build.chain([[a, b], [b, a]]) == [[a, b, a]]
+
+
 def test_tag_banned_needs_a_car_road_and_respects_motorcycle_yes():
     assert build.tag_banned({"highway": "motorway", "motorcycle": "no"})
     assert build.tag_banned({"highway": "trunk", "motor_vehicle": "no"})
@@ -126,6 +136,10 @@ def test_ban_filter_drops_every_hit_and_runs_off_main():
     src = strip_comments((REPO / "TripperDashPP" / "Navigation" / "MotorcycleBans.swift").read_text(encoding="utf-8"))
     assert "@concurrent nonisolated func bannedRuns(" in src
     assert "nonisolated struct MotorcycleBans: Sendable" in src
+    # Called from @concurrent loaders: extension members need their own
+    # `nonisolated` (default MainActor isolation; a CI warning, Swift 6 error).
+    assert "nonisolated static func newest(of files: [Data])" in src
+    assert "nonisolated private static let cacheFile" in src
 
 
 def test_recompute_surfaces_the_ban_error():

@@ -9,8 +9,8 @@ banned ways = OSM motorcycle=no, or motor_vehicle=no without motorcycle=yes,
             ∪ the curated `banned` roads in tools/motorcycle_bans/<cc>.json
             − the curated `allowed` roads (by way ID; they override OSM tags)
 
-Ways under construction / proposed are skipped. Each way is simplified
-(Ramer–Douglas–Peucker, 5 m) and rounded to 5 decimals, then written to
+Ways under construction / proposed are skipped. Connected ways are joined
+and simplified (Ramer–Douglas–Peucker, 5 m) and rounded to 5 decimals, then written to
 website/site/data/motorcycle-bans/<cc>.json (served to the app) and copied
 into the app bundle (TripperDashPP/Navigation/motorcycle-bans-<cc>.json).
 
@@ -122,6 +122,27 @@ def simplify(points, tolerance_m=SIMPLIFY_M):
     return [p for p, k in zip(points, keep) if k]
 
 
+def chain(lines):
+    """Join lines where one ends at the node another starts at (OSM splits a
+    road into many short ways), so RDP can drop the joints and the file
+    doesn't repeat them. Chains start at nodes nothing ends at, where possible."""
+    starts = {}
+    for i, line in enumerate(lines):
+        starts.setdefault(line[0], []).append(i)
+    ends = {line[-1] for line in lines}
+    used, out = set(), []
+    for i in sorted(range(len(lines)), key=lambda i: lines[i][0] in ends):
+        if i in used:
+            continue
+        used.add(i)
+        cur = list(lines[i])
+        while (j := next((j for j in starts.get(cur[-1], ()) if j not in used), None)) is not None:
+            used.add(j)
+            cur += lines[j][1:]
+        out.append(cur)
+    return out
+
+
 def length_m(points):
     return sum(math.hypot((b[0] - a[0]) * 111_320.0,
                           (b[1] - a[1]) * 111_320.0 * math.cos(math.radians(a[0])))
@@ -142,6 +163,11 @@ def overpass(query, cache_dir=None):
         try:
             with urllib.request.urlopen(req, timeout=180) as r:
                 body = r.read()
+            # A server-side timeout is HTTP 200 with a `remark` and no
+            # elements: never take that for "no ways".
+            remark = json.loads(body).get("remark", "")
+            if "error" in remark:
+                raise TimeoutError(remark)
             break
         except (urllib.error.URLError, TimeoutError) as e:
             code = getattr(e, "code", None)
@@ -150,7 +176,7 @@ def overpass(query, cache_dir=None):
             wait = 15 * 2 ** attempt
             print(f"  overpass {code or e}: retry in {wait} s", file=sys.stderr)
             time.sleep(wait)
-    if path:
+    if cache_dir:
         os.makedirs(cache_dir, exist_ok=True)
         with open(path, "wb") as f:
             f.write(body)
@@ -229,12 +255,12 @@ def main():
 
     by_road = {}
     for wid in sorted(banned):
-        pts = [(p["lat"], p["lon"]) for p in ways[wid]["geometry"]]
-        by_road.setdefault(banned[wid], []).append(simplify(pts))
+        by_road.setdefault(banned[wid], []).append([(p["lat"], p["lon"]) for p in ways[wid]["geometry"]])
+    by_road = {name: [simplify(l) for l in chain(lines)] for name, lines in by_road.items()}
 
     failed = []
     curated_names = set()
-    print("\n%-70s %6s %9s" % ("curated road", "ways", "km"))
+    print("\n%-70s %6s %9s" % ("curated road", "lines", "km"))
     for road in roads:
         if road["status"] != "banned":
             continue

@@ -864,7 +864,7 @@
   {
    "name": "Mohali–Sirhind Greenfield Highway (NH-205AG)",
    "status": "banned",
-   "note": "NHAI s.35 gazette 20 Nov 2026, Km 0–27.37",
+   "note": "NHAI s.35 gazette 20 Nov 2026, Km 0–27.37. osm_missing: the only OSM ways with ref NH205AG look like the old Landran road (named \"landran chandigarh\", single carriageway), not the greenfield alignment; add way_ids once it is mapped",
    "evidence": [
     {
      "url": "https://egazette.gov.in/WriteReadData/2026/278075.pdf",
@@ -879,20 +879,8 @@
      "quote": "PIB, Greenfield high-speed access-controlled corridors under Bharatmala, Annex-I: \"25 | Mohali - Sirhind - Khanna Bypass - Malerkotla - Barnala | Access Controlled corridor | 108 | Yet to be awarded | Punjab\""
     }
    ],
-   "select": {
-    "ref": [
-     "NH205AG"
-    ],
-    "highway": [
-     "trunk"
-    ],
-    "bbox": [
-     30.623,
-     76.421,
-     30.711,
-     76.684
-    ]
-   }
+   "select": {},
+   "osm_missing": true
   },
   {
    "name": "Amritsar–Jamnagar Expressway, Sangaria–Santalpur (NH-754K)",
