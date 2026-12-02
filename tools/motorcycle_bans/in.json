@@ -1326,7 +1326,7 @@
   {
    "name": "Bandra–Worli Sea Link",
    "status": "banned",
-   "note": "Two-wheelers prohibited (Mumbai Traffic Police)",
+   "note": "Two-wheelers prohibited (Mumbai Traffic Police). Way 51147593 (OSM name \"Western Express Highway\", motorcycle=no) is the Sea Link approach: it starts on the Sea Link flyover and only carries Sea Link traffic onto the Western Express Highway",
    "evidence": [
     {
      "url": "https://www.daijiworld.com/news/newsDisplay?newsID=1323817",
@@ -1378,7 +1378,8 @@
      492435240,
      492435241,
      1235442603,
-     1238867121
+     1238867121,
+     51147593
     ],
     "bbox": [
      18.993,
@@ -1760,6 +1761,50 @@
     "way_ids": [
      375064209,
      375064213
+    ]
+   }
+  },
+  {
+   "name": "Mumbai–Agra Highway Elevated Corridor, Nashik (Indiranagar–Adgaon)",
+   "status": "banned",
+   "note": "Nashik police: two-wheelers banned from the Indiranagar underpass towards Adgaon (two lanes a side); allowed on Indiranagar–Garware T-Point (three lanes). Selector = only the OSM motorway ways tagged motorcycle=no there, as of the Dec 2026 snapshot",
+   "evidence": [
+    {
+     "url": "https://timesofindia.indiatimes.com/city/nashik/bikers-ignoring-mum-agra-highway-elevated-corridor-ban-risk-accidents/articleshow/135176166.cms",
+     "type": "news",
+     "date": "2026-10-24",
+     "quote": "Two-wheeler riders continue to use the Mumbai-Agra highway’s elevated corridor despite a ban on several stretches … Reddy said the two-wheeler ban applies mainly to the stretch from the Indiranagar vehicular underpass towards Adgaon, where the corridor has only two lanes on one side. Bikers are allowed on the Indiranagar-Garware T-Point section, which has three lanes."
+    },
+    {
+     "url": "https://timesofindia.indiatimes.com/city/nashik/action-against-two-wheelers-autorickshaws-on-highway-flyover/articleshow/131864545.cms",
+     "type": "news",
+     "date": "2026-06-19",
+     "quote": "The Nashik police have launched a crackdown on bikers and three-wheeler drivers illegally using the flyover on the Mumbai-Agra Highway between the Indiranagar underpass and K K Wagh College from June 19. … Police officials said two-wheelers, three-wheelers, bicycles and handcarts are prohibited on the elevated corridor from the Indiranagar jogging track to the Adgaon flyover, and the restriction remains in force."
+    }
+   ],
+   "select": {
+    "way_ids": [
+     116833047,
+     116833063,
+     116833082,
+     357166877,
+     357260185,
+     357260191,
+     357260192,
+     357260194,
+     357260205,
+     357260208,
+     357260209,
+     359188877,
+     359188878,
+     359190283,
+     1118815198,
+     1317550716,
+     1317550717,
+     1362948842,
+     1362948843,
+     1466283407,
+     1466283408
     ]
    }
   },

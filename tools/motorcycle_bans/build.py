@@ -3,6 +3,7 @@
 
     python3 tools/motorcycle_bans/build.py                 # India, from Overpass
     python3 tools/motorcycle_bans/build.py --snapshot q.json --cache /tmp/ovp
+    python3 tools/motorcycle_bans/build.py --snapshot q.json --cache /tmp/ovp --legal-from /tmp/ovp
 
 banned ways = OSM motorcycle=no, or motor_vehicle=no without motorcycle=yes,
               on highway=motorway / motorway_link only
@@ -36,6 +37,7 @@ classes, missing way IDs) are fetched from Overpass then.
 """
 import argparse
 import datetime
+import glob
 import hashlib
 import json
 import math
@@ -403,6 +405,9 @@ def main():
     ap.add_argument("--country", default="in")
     ap.add_argument("--snapshot", help="Overpass JSON dump to use instead of the country-wide queries")
     ap.add_argument("--cache", help="directory to cache Overpass responses in (re-runs)")
+    ap.add_argument("--legal-from", help="take the legal ways from every Overpass answer in this directory "
+                    "(e.g. an older --cache) instead of querying; valid when it was fetched around a "
+                    "superset of today's banned ways")
     args = ap.parse_args()
     cc = args.country.lower()
 
@@ -439,6 +444,16 @@ def main():
     legal = {}
     # Per road, so editing one road re-fetches only its queries (--cache).
     queries = [q for name in sorted(by_road) for q in around_queries(by_road[name])]
+    if args.legal_from:
+        # ponytail: mixes the answers' fetch dates (a later file wins per way).
+        known = {}
+        for path in sorted(glob.glob(os.path.join(args.legal_from, "*.json"))):
+            with open(path) as f:
+                known.update((w["id"], w) for w in json.load(f).get("elements", ())
+                             if w.get("type") == "way" and "geometry" in w)
+        print(f"--legal-from: {len(known)} ways instead of {len(queries)} Overpass queries")
+        legal = legal_ways(list(known.values()), banned, ways, roads)
+        queries = []
     for i, q in enumerate(queries):
         got = overpass(q, args.cache)
         print(f"legal ways near banned lines {i + 1}/{len(queries)}: {len(got)} ways")
@@ -510,7 +525,10 @@ def main():
         "version": int(now.strftime("%Y%m%d%H")),
         "country": cc.upper(),
         "generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "roads": [{"name": name, "lines": [[round(c, 5) for p in l for c in p] for l in lines]}
+        # keep_alongside: the app must not skip a leading run on these (a
+        # ride from their service road would get onto the expressway).
+        "roads": [{"name": name, "lines": [[round(c, 5) for p in l for c in p] for l in lines],
+                   **({"keep_alongside": True} if name in keep_alongside else {})}
                   for name, lines in sorted(by_road.items())],
     }
     out = os.path.join(ROOT, "website", "site", "data", "motorcycle-bans", cc + ".json")
