@@ -102,21 +102,27 @@ nonisolated struct MotorcycleBans: Sendable {
     /// route's FIRST sample is on a closed road that isn't `keepAlongside`
     /// (where the rider may be on the legal service road), the rider is
     /// already on it and can't leave before the next exit, so that road
-    /// doesn't count. The skip continues over OFF gaps of any length back
-    /// onto the SAME road (the build's 2-D cuts leave gaps in it), and
-    /// over gaps < `leadingGapMeters` onto any closed road. It ends at a
-    /// `keepAlongside` line or at a different road after a gap ≥
-    /// `leadingGapMeters`; that run counts. A route starting off every
-    /// closed road gets no skip.
+    /// doesn't count. The skip follows connected closed roads: a hop
+    /// < `leadingGapMeters` onto any closed road adds that road to the
+    /// rider's roads (ramp → expressway), and OFF gaps of any length back
+    /// onto one of the rider's roads continue it (the build's 2-D cuts
+    /// leave gaps). It ends at a `keepAlongside` line, or at a road reached
+    /// after a gap ≥ `leadingGapMeters` that isn't one of the rider's roads
+    /// or is `unnamedRoad` (one name for every nameless ramp in the
+    /// country, so it can't link ramps far apart); that run counts. A route
+    /// starting off every closed road gets no skip.
     /// ponytail: no length limit on the same road (no next-exit data), so a
     /// U-turn back along it is accepted too. Upgrade: exits from OSM.
     /// ponytail: lat/lon interpolation, no antimeridian handling (India).
+    /// build.py's name for closed ways without a name or ref.
+    static let unnamedRoad = "Road closed to motorcycles"
+
     func bannedRun(on polyline: [CLLocationCoordinate2D], ignoringLeadingRun: Bool = false) -> String? {
         var run = 0.0
         var lastOn: CLLocationCoordinate2D?
         var leading = ignoringLeadingRun
         var started = false
-        var leadingRoad = ""                    // the road the route starts on
+        var leadingRoads: Set<String> = []      // closed roads connected to the route's start
         var offRun = 0.0                        // metres OFF since the last ON sample, while leading
         var lastSample: CLLocationCoordinate2D?
         for (a, b) in zip(polyline, polyline.dropFirst()) {
@@ -131,7 +137,7 @@ nonisolated struct MotorcycleBans: Sendable {
                 let closed = closedLine(at: p, heading: heading)
                 if !started {
                     started = true
-                    if let closed, !keepAlongside[closed] { leadingRoad = roadNames[closed] } else { leading = false }
+                    if let closed, !keepAlongside[closed] { leadingRoads = [roadNames[closed]] } else { leading = false }
                 }
                 let step = lastSample.map { PolylineMath.haversine($0, p) } ?? 0
                 lastSample = p
@@ -144,7 +150,12 @@ nonisolated struct MotorcycleBans: Sendable {
                 if leading {
                     let gap = offRun + step
                     offRun = 0
-                    if !keepAlongside[line], roadNames[line] == leadingRoad || gap < Self.leadingGapMeters { continue }
+                    let name = roadNames[line]
+                    if !keepAlongside[line],
+                       gap < Self.leadingGapMeters || (name != Self.unnamedRoad && leadingRoads.contains(name)) {
+                        leadingRoads.insert(name)
+                        continue
+                    }
                     leading = false
                 }
                 if let q = lastOn { run += PolylineMath.haversine(q, p) }

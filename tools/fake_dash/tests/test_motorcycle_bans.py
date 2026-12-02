@@ -275,3 +275,14 @@ def test_keep_alongside_roads_stay_banned_in_full():
     assert all(r["status"] == "banned" for r in roads if r.get("keep_alongside"))
     src = (root / "tools/motorcycle_bans/build.py").read_text(encoding="utf-8")
     assert "if name in keep_alongside:" in src
+
+
+def test_unnamed_road_fallback_matches_swift():
+    """bannedRun must not link far-apart ramps by build.py's shared fallback
+    name, so the Swift constant has to be that exact string."""
+    root = pathlib.Path(__file__).resolve().parents[3]
+    py = (root / "tools/motorcycle_bans/build.py").read_text(encoding="utf-8")
+    swift = (root / "TripperDashPP/Navigation/MotorcycleBans.swift").read_text(encoding="utf-8")
+    assert 'or "Road closed to motorcycles"' in py
+    assert 'static let unnamedRoad = "Road closed to motorcycles"' in swift
+    assert "name != Self.unnamedRoad && leadingRoads.contains(name)" in swift

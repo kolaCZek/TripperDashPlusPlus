@@ -109,6 +109,21 @@ struct MotorcycleBansTests {
         #expect(hop.bannedRun(on: straight, ignoringLeadingRun: true) == nil)
     }
 
+    @Test func leadingRunFollowsConnectedRoadsButNotTheSharedUnnamedName() throws {
+        let straight = Self.route([(28.5005, 77.2), (28.515, 77.2)])
+        let u = MotorcycleBans.unnamedRoad
+        // Starts on a nameless ramp, ~500 m on local roads, then another
+        // nameless ramp onto ORR: not the rider's road, ORR counts.
+        let far = try Self.roads([u: [[28.500, 77.2, 28.5015, 77.2], [28.5065, 77.2, 28.5075, 77.2]],
+                                  "ORR": [[28.5076, 77.2, 28.520, 77.2]]])
+        #expect(far.bannedRun(on: straight, ignoringLeadingRun: true) == "ORR")
+        // On the entry ramp, a short hop onto ORR, a ~500 m cut in ORR: still
+        // the rider's road, so the reroute to the next exit passes.
+        let ramp = try Self.roads([u: [[28.500, 77.2, 28.502, 77.2]],
+                                   "ORR": [[28.5025, 77.2, 28.505, 77.2], [28.5095, 77.2, 28.520, 77.2]]])
+        #expect(ramp.bannedRun(on: straight, ignoringLeadingRun: true) == nil)
+    }
+
     @Test func keepAlongsideLineIsNeverALeadingRun() throws {
         // The rider may be on its legal service road: the expressway counts.
         let kept = try MotorcycleBans(json: Self.list(version: 1, keepAlongside: true))
