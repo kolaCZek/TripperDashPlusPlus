@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import pathlib
 from pathlib import Path
 
 from tests.swift_source import decl_body, strip_comments
