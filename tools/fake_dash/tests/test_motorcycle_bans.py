@@ -123,7 +123,7 @@ def test_legal_ways_skip_banned_ways_and_their_ramps():
 def test_matcher_constants_match_the_app():
     swift = (REPO / "TripperDashPP" / "Navigation" / "MotorcycleBans.swift").read_text(encoding="utf-8")
     for name, value in (("maxOffsetMeters", build.MAX_OFFSET_M), ("maxBearingDegrees", build.MAX_BEARING_DEG),
-                        ("minRunMeters", build.MIN_RUN_M)):
+                        ("minRunMeters", build.MIN_RUN_M), ("leadingGapMeters", build.AMBIGUOUS_MIN_M)):
         assert f"static let {name}: Double = {value:g}\n" in swift, name
     # The kept junction stretches must stay unmatchable, even two in a row.
     assert 2 * (build.AMBIGUOUS_MIN_M + 2 * build.MAX_OFFSET_M) < build.MIN_RUN_M
@@ -188,6 +188,10 @@ def test_generated_file_matches_the_bundled_copy_and_format():
     doc = json.loads(site.read_text(encoding="utf-8"))
     assert doc["country"] == "IN" and len(str(doc["version"])) == 10
     assert doc["roads"]
+    # The app never skips a leading run on these (service road alongside).
+    curated = json.loads((REPO / "tools" / "motorcycle_bans" / "in.json").read_text(encoding="utf-8"))
+    keep = {r["name"] for r in curated["roads"] if r.get("keep_alongside")}
+    assert keep and {r["name"] for r in doc["roads"] if r.get("keep_alongside")} == keep
     for road in doc["roads"]:
         for line in road["lines"]:
             assert len(line) >= 4 and len(line) % 2 == 0
@@ -220,7 +224,11 @@ def test_calculate_leg_filters_banned_routes_without_fallback():
     # A best-only caller gets the best LEGAL route: Apple always sends alternates.
     assert "Array(chosen.prefix(alternates ? 3 : 1))" in leg
     assert "req.requestsAlternateRoutes = true" in decl_body(_routing(), "private func directionsRoutes(")
-    assert "let fromRider = from?.isCurrentLocation ?? true" in leg
+    assert "let fromRider = fromRider || (from?.isCurrentLocation ?? true)" in leg
+    # The reroute / ETA hooks go through calculate(from:) with the rider's
+    # GPS fix as a plain waypoint: it must say so.
+    calc = decl_body(_routing(), "func calculate(from origin:")
+    assert "alternates: alternates, timeout: timeout, fromRider: true)" in calc
 
 
 def test_ban_filter_drops_every_hit_and_runs_off_main():

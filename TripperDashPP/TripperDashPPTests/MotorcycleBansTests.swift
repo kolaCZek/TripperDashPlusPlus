@@ -14,9 +14,12 @@ import Testing
 
 struct MotorcycleBansTests {
 
-    private static func list(version: Int, lines: [[Double]] = [[28.500, 77.2, 28.520, 77.2]]) -> Data {
+    private static func list(version: Int, lines: [[Double]] = [[28.500, 77.2, 28.520, 77.2]],
+                             keepAlongside: Bool = false) -> Data {
+        var road: [String: Any] = ["name": "Test Expressway", "lines": lines]
+        if keepAlongside { road["keep_alongside"] = true }
         let json: [String: Any] = ["version": version, "country": "IN", "generated": "2026-12-02T00:00:00Z",
-                                   "roads": [["name": "Test Expressway", "lines": lines]]]
+                                   "roads": [road]]
         return try! JSONSerialization.data(withJSONObject: json)
     }
 
@@ -68,6 +71,27 @@ struct MotorcycleBansTests {
         // A route that starts off the road is unaffected.
         let long = Self.route([(28.505, 77.19), (28.505, 77.2), (28.5095, 77.2), (28.5095, 77.21)])
         #expect(bans.bannedRun(on: long, ignoringLeadingRun: true) == "Test Expressway")
+    }
+
+    @Test func leadingRunSurvivesATollPlazaGapAndAStartBesideTheLine() {
+        let lon30 = 77.2 + 30 / (111_320 * cos(28.503 * .pi / 180))
+        let lon40 = 77.2 + 40 / (111_320 * cos(28.501 * .pi / 180))
+        // On the road, lanes fan out 30 m for ~60 m (toll plaza), back on it
+        // for ~470 m, then off at the exit.
+        let plaza = Self.route([(28.502, 77.2), (28.503, 77.2), (28.5031, lon30), (28.5032, lon30),
+                                (28.5033, 77.2), (28.5075, 77.2), (28.5075, 77.21)])
+        #expect(bans.bannedRun(on: plaza) == "Test Expressway")
+        #expect(bans.bannedRun(on: plaza, ignoringLeadingRun: true) == nil)
+        // Starting 40 m beside the line and joining it ~60 m later.
+        let beside = Self.route([(28.5016, lon40), (28.502, 77.2), (28.5075, 77.2), (28.5075, 77.21)])
+        #expect(bans.bannedRun(on: beside, ignoringLeadingRun: true) == nil)
+    }
+
+    @Test func keepAlongsideLineIsNeverALeadingRun() throws {
+        // The rider may be on its legal service road: the expressway counts.
+        let kept = try MotorcycleBans(json: Self.list(version: 1, keepAlongside: true))
+        let leave = Self.route([(28.502, 77.2), (28.506, 77.2), (28.506, 77.21)])
+        #expect(kept.bannedRun(on: leave, ignoringLeadingRun: true) == "Test Expressway")
     }
 
     // MARK: - Loader

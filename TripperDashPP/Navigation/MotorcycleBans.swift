@@ -33,6 +33,9 @@ nonisolated struct MotorcycleBans: Sendable {
     let version: Int
     /// Road name per line (parallel to `lines`).
     private let roadNames: [String]
+    /// Per line: a legal service road runs alongside (build.py
+    /// `keep_alongside`), so a leading run is never skipped there.
+    private let keepAlongside: [Bool]
     private let lines: [[CLLocationCoordinate2D]]
     private let grid: SegmentGrid
 
@@ -46,20 +49,29 @@ nonisolated struct MotorcycleBans: Sendable {
     static let minRunMeters: Double = 300
     /// The route is checked every ≤ 25 m.
     static let stepMeters: Double = 25
+    /// A route from the rider's position stays in its leading run until it
+    /// has been this far OFF closed roads in a row: a toll plaza fanning
+    /// out, or a start a few metres beside the line, doesn't end it.
+    /// = build.py AMBIGUOUS_MIN_M (pinned by a pytest).
+    static let leadingGapMeters: Double = 100
 
     private nonisolated struct File: Decodable {
         nonisolated struct Road: Decodable {
             let name: String
             /// Flat [lat, lon, lat, lon, …] per OSM way.
             let lines: [[Double]]
+            let keepAlongside: Bool?
         }
         let version: Int
         let roads: [Road]
     }
 
     init(json: Data) throws {
-        let file = try JSONDecoder().decode(File.self, from: json)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let file = try decoder.decode(File.self, from: json)
         var names: [String] = []
+        var keep: [Bool] = []
         var lines: [[CLLocationCoordinate2D]] = []
         for road in file.roads {
             for flat in road.lines {
@@ -67,6 +79,7 @@ nonisolated struct MotorcycleBans: Sendable {
                     throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Bad line in \(road.name)"))
                 }
                 names.append(road.name)
+                keep.append(road.keepAlongside ?? false)
                 lines.append(stride(from: 0, to: flat.count, by: 2).map {
                     CLLocationCoordinate2D(latitude: flat[$0], longitude: flat[$0 + 1])
                 })
@@ -78,6 +91,7 @@ nonisolated struct MotorcycleBans: Sendable {
         }
         version = file.version
         roadNames = names
+        keepAlongside = keep
         self.lines = lines
         grid = SegmentGrid(lines: lines)
     }
@@ -87,11 +101,15 @@ nonisolated struct MotorcycleBans: Sendable {
     /// `ignoringLeadingRun`: a route from the rider's position may start ON
     /// a closed road (they're already on it and can't leave before the next
     /// exit), so a run from the very start doesn't count; later runs do.
+    /// The leading run ends after `leadingGapMeters` OFF in a row, or on a
+    /// `keepAlongside` line (the rider may be on its legal service road).
     /// ponytail: lat/lon interpolation, no antimeridian handling (India).
     func bannedRun(on polyline: [CLLocationCoordinate2D], ignoringLeadingRun: Bool = false) -> String? {
         var run = 0.0
         var lastOn: CLLocationCoordinate2D?
         var leading = ignoringLeadingRun
+        var offRun = 0.0                       // metres OFF in a row while leading
+        var lastOff: CLLocationCoordinate2D?
         for (a, b) in zip(polyline, polyline.dropFirst()) {
             let length = PolylineMath.haversine(a, b)
             guard length > 0 else { continue }
@@ -101,15 +119,24 @@ nonisolated struct MotorcycleBans: Sendable {
                 let t = Double(k) / Double(steps)
                 let p = CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t,
                                                longitude: a.longitude + (b.longitude - a.longitude) * t)
-                guard let road = closedRoad(at: p, heading: heading) else {
+                guard let line = closedLine(at: p, heading: heading) else {
                     run = 0
                     lastOn = nil
-                    leading = false
+                    if leading {
+                        if let q = lastOff { offRun += PolylineMath.haversine(q, p) }
+                        lastOff = p
+                        if offRun >= Self.leadingGapMeters { leading = false }
+                    }
                     continue
                 }
-                if leading { continue }
+                if leading, !keepAlongside[line] {
+                    offRun = 0
+                    lastOff = nil
+                    continue
+                }
+                leading = false
                 if let q = lastOn { run += PolylineMath.haversine(q, p) }
-                if run >= Self.minRunMeters { return road }
+                if run >= Self.minRunMeters { return roadNames[line] }
                 lastOn = p
             }
         }
@@ -126,12 +153,12 @@ nonisolated struct MotorcycleBans: Sendable {
     /// 5 m away hides the aligned carriageway 15 m away and short closed
     /// flyovers with ramps can be missed (never a wrong rejection). Upgrade:
     /// a grid query returning every segment within maxOffsetMeters.
-    private func closedRoad(at p: CLLocationCoordinate2D, heading: Double) -> String? {
+    private func closedLine(at p: CLLocationCoordinate2D, heading: Double) -> Int? {
         guard let hit = grid.nearestWithinWindow(to: p), hit.distanceMeters <= Self.maxOffsetMeters else { return nil }
         let line = lines[hit.line]
         // remainder(_, 180): a road is the same road in both directions.
         let off = abs(remainder(Self.bearing(line[hit.segment], line[hit.segment + 1]) - heading, 180))
-        return off <= Self.maxBearingDegrees ? roadNames[hit.line] : nil
+        return off <= Self.maxBearingDegrees ? hit.line : nil
     }
 
     /// Flat-earth bearing (degrees) — plenty for comparing two headings.

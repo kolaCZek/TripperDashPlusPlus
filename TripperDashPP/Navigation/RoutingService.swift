@@ -35,8 +35,10 @@ final class RoutingService {
                    timeout: TimeInterval? = nil) async throws -> [RouteOption] {
         let fromWp = origin.map { Waypoint(name: "Origin", coordinate: $0) }
         let toWp = Waypoint.from(destination: destination)
+        // `origin` is the rider's GPS fix (reroute / ETA hooks): they may
+        // already be on a closed road.
         return try await calculateLeg(from: fromWp, to: toWp, preferences: preferences,
-                                      alternates: alternates, timeout: timeout)
+                                      alternates: alternates, timeout: timeout, fromRider: true)
     }
 
     /// Compute ≤3 alternatives for a single leg `from → to`. A nil
@@ -53,7 +55,8 @@ final class RoutingService {
                       to: Waypoint,
                       preferences: RoutePreferences,
                       alternates: Bool = true,
-                      timeout: TimeInterval? = nil) async throws -> [RouteOption] {
+                      timeout: TimeInterval? = nil,
+                      fromRider: Bool = false) async throws -> [RouteOption] {
         log.info("Calculating leg to \(to.name, privacy: .public) (avoid highways=\(preferences.avoidHighways), tolls=\(preferences.avoidTolls))")
         // Apple's routes are car routes. Roads closed to motorcycles are a
         // HARD filter with no fallback (issue #239): never navigate where a
@@ -63,7 +66,7 @@ final class RoutingService {
         // waits twice as long.
         // From the rider's position they may already be ON a closed road:
         // that first stretch can't be avoided, only later ones.
-        let fromRider = from?.isCurrentLocation ?? true
+        let fromRider = fromRider || (from?.isCurrentLocation ?? true)
         var fetched = try await directionsRoutes(from: from, to: to, preferences: preferences,
                                                  avoidHighways: preferences.avoidHighways, timeout: timeout)
         var legal = await routesOpenToMotorcycles(fetched, to: to, fromRider: fromRider)
