@@ -52,25 +52,26 @@ final class RoutingService {
                       preferences: RoutePreferences,
                       alternates: Bool = true,
                       timeout: TimeInterval? = nil) async throws -> [RouteOption] {
-        let req = MKDirections.Request()
-        if let from, !from.isCurrentLocation {
-            req.source = MKMapItem(placemark: MKPlacemark(coordinate: from.coordinate))
-        } else {
-            req.source = .forCurrentLocation()
-        }
-        req.destination = MKMapItem(placemark: MKPlacemark(coordinate: to.coordinate))
-        req.transportType = .automobile
-        req.requestsAlternateRoutes = alternates
-        req.highwayPreference = preferences.avoidHighways ? .avoid : .any
-        req.tollPreference = preferences.avoidTolls ? .avoid : .any
-
         log.info("Calculating leg to \(to.name, privacy: .public) (avoid highways=\(preferences.avoidHighways), tolls=\(preferences.avoidTolls))")
-        let directions = MKDirections(request: req)
-        let response: MKDirections.Response
-        if let timeout {
-            response = try await Self.calculate(directions, timeout: timeout)
-        } else {
-            response = try await directions.calculate()
+        // Apple's routes are car routes. Roads closed to motorcycles are a
+        // HARD filter with no fallback (issue #239): never navigate where a
+        // motorcycle may not go. If every option uses one, ask once more
+        // avoiding highways; still none → error, not a banned route.
+        // ponytail: the retry gets its own `timeout`, so the worst case
+        // waits twice as long.
+        var fetched = try await directionsRoutes(from: from, to: to, preferences: preferences,
+                                                 avoidHighways: preferences.avoidHighways,
+                                                 alternates: alternates, timeout: timeout)
+        var legal = await routesOpenToMotorcycles(fetched, to: to)
+        if legal.routes.isEmpty, !fetched.isEmpty, !preferences.avoidHighways {
+            log.warning("Every route to \(to.name, privacy: .public) uses a road closed to motorcycles — retrying avoiding highways")
+            fetched = try await directionsRoutes(from: from, to: to, preferences: preferences, avoidHighways: true,
+                                                 alternates: alternates, timeout: timeout)
+            let retry = await routesOpenToMotorcycles(fetched, to: to)
+            legal = (retry.routes, retry.closedRoad ?? legal.closedRoad)
+        }
+        if legal.routes.isEmpty, let road = legal.closedRoad {
+            throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: road)
         }
 
         // MKDirections treats `.avoid` as a SOFT preference — it will
@@ -79,7 +80,7 @@ final class RoutingService {
         // that violates an active constraint, using MKRoute's own
         // `hasHighways` / `hasTolls` flags (authoritative, not the
         // localized instruction text).
-        let allRoutes = response.routes
+        let allRoutes = legal.routes
         let filtered = allRoutes.filter { route in
             if preferences.avoidHighways && route.hasHighways { return false }
             if preferences.avoidTolls && route.hasTolls { return false }
@@ -91,6 +92,7 @@ final class RoutingService {
         // don't strand them with zero routes — keep the single best
         // original so navigation still works. The UI surfaces that the
         // filter couldn't be honoured (see RouteOption.violatesFilter).
+        // Only routes open to motorcycles get here, so the fallback is too.
         let chosen: [MKRoute]
         if filtered.isEmpty && !allRoutes.isEmpty {
             log.warning("All \(allRoutes.count) route(s) to \(to.name, privacy: .public) violate the active filter — keeping best original as fallback")
@@ -107,6 +109,51 @@ final class RoutingService {
                         violatesHighwayFilter: preferences.avoidHighways && route.hasHighways,
                         violatesTollFilter: preferences.avoidTolls && route.hasTolls)
         }
+    }
+
+    /// One MKDirections request for the leg (≤3 routes with `alternates`).
+    private func directionsRoutes(from: Waypoint?,
+                                  to: Waypoint,
+                                  preferences: RoutePreferences,
+                                  avoidHighways: Bool,
+                                  alternates: Bool,
+                                  timeout: TimeInterval?) async throws -> [MKRoute] {
+        let req = MKDirections.Request()
+        if let from, !from.isCurrentLocation {
+            req.source = MKMapItem(placemark: MKPlacemark(coordinate: from.coordinate))
+        } else {
+            req.source = .forCurrentLocation()
+        }
+        req.destination = MKMapItem(placemark: MKPlacemark(coordinate: to.coordinate))
+        req.transportType = .automobile
+        req.requestsAlternateRoutes = alternates
+        req.highwayPreference = avoidHighways ? .avoid : .any
+        req.tollPreference = preferences.avoidTolls ? .avoid : .any
+        let directions = MKDirections(request: req)
+        if let timeout {
+            return try await Self.calculate(directions, timeout: timeout).routes
+        }
+        return try await directions.calculate().routes
+    }
+
+    /// `routes` minus those that run on a road closed to motorcycles
+    /// (`MotorcycleBans`, matched off the main actor), plus the first such
+    /// road for the error.
+    private func routesOpenToMotorcycles(_ routes: [MKRoute],
+                                         to: Waypoint) async -> (routes: [MKRoute], closedRoad: String?) {
+        guard !routes.isEmpty, let bans = await MotorcycleBans.current() else { return (routes, nil) }
+        let hits = await bans.bannedRuns(on: routes.map { $0.polyline.coordinateList() })
+        var kept: [MKRoute] = []
+        var closedRoad: String?
+        for (i, (route, road)) in zip(routes, hits).enumerated() {
+            if let road {
+                log.warning("Route \(i, privacy: .public) to \(to.name, privacy: .public) uses \(road, privacy: .public), closed to motorcycles — dropped")
+                closedRoad = closedRoad ?? road
+            } else {
+                kept.append(route)
+            }
+        }
+        return (kept, closedRoad)
     }
 
     /// `directions.calculate()` raced against `timeout`: whichever lands
@@ -184,6 +231,7 @@ final class RoutingService {
         func stillLive() -> Bool { isStillLive?() ?? true }
 
         var failed: [Int] = []
+        var closedRoad: String?
         for i in dirty {
             guard stillLive() else { return }
             let leg = plan.legs[i]
@@ -211,6 +259,11 @@ final class RoutingService {
                 log.error("Leg \(i) recompute timed out — failing the remaining legs")
                 failed += dirty.drop(while: { $0 != i })
                 break
+            } catch RoutingError.onlyRoadsClosedToMotorcycles(let road) {
+                // Not a connectivity problem: tell the rider why.
+                log.error("Leg \(i) has no route open to motorcycles (\(road, privacy: .public))")
+                closedRoad = closedRoad ?? road
+                failed.append(i)
             } catch {
                 log.error("Leg \(i) recompute failed: \(error.localizedDescription, privacy: .public)")
                 failed.append(i)
@@ -218,6 +271,9 @@ final class RoutingService {
         }
 
         guard stillLive() else { return }
+        if let closedRoad {
+            throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: closedRoad)
+        }
         if !failed.isEmpty {
             throw RoutingError.legComputationFailed(legIndices: failed.sorted())
         }
@@ -251,6 +307,9 @@ private final class DirectionsRace {
 enum RoutingError: LocalizedError {
     case legComputationFailed(legIndices: [Int])
     case timedOut(seconds: TimeInterval)
+    /// Every route Apple offered (also avoiding highways) uses a road
+    /// closed to motorcycles (`MotorcycleBans`).
+    case onlyRoadsClosedToMotorcycles(roadName: String)
 
     var errorDescription: String? {
         switch self {
@@ -259,6 +318,8 @@ enum RoutingError: LocalizedError {
             return "Couldn't calculate route segment(s) \(list). Check your connection and try again."
         case .timedOut(let seconds):
             return "No route from Apple within \(Int(seconds)) s. Check your connection and try again."
+        case .onlyRoadsClosedToMotorcycles(let road):
+            return "No route without roads closed to motorcycles (\(road))."
         }
     }
 }

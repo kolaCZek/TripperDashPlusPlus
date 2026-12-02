@@ -21,7 +21,8 @@ Map/         OSM raster tile pipeline + BG-safe CGContext frame source
 Navigation/  routing + search + active-nav loop + on-route geometry (ActiveNavigator, ActiveNavLoop,
              RoutingService, LocalSearchService, NavigationStore, PolylineMath, GPXParser, SavedRoutesStore,
              RecentDestinationsStore, RouteStartPlanner, SharedDeepLink + SharedDestinationResolver (share-extension handoff),
-             VoicePhrase + VoicePromptScheduler — spoken-prompt phrasing/tiers for VoiceNavigator)
+             VoicePhrase + VoicePromptScheduler — spoken-prompt phrasing/tiers for VoiceNavigator,
+             MotorcycleBans — roads closed to motorcycles, filtered out of every route)
   Models/    Destination, Favorite, NavSettings, DashNavSettings, ManeuverIcon, RoundaboutInstructionParser, SavedRoute, MapStyleSettings,
              PlannedRoute, Waypoint, DrivingSide, ManeuverGeometry, ManeuverKeywords
 RideAlerts/  keyless ride enrichment — WeatherAlertService (Open-Meteo, whole-route look-ahead),

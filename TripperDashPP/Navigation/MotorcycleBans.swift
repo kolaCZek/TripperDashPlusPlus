@@ -1,0 +1,194 @@
+//
+//  MotorcycleBans.swift
+//  TripperDashPP
+//
+//  Roads closed to motorcycles (India first: access-controlled expressways
+//  where two-wheelers are banned). Apple's routes are car routes, so
+//  `RoutingService.calculateLeg` drops every route that runs on one of
+//  these roads (issue #239).
+//
+//  The list is built by tools/motorcycle_bans/build.py (curated research +
+//  OSM motorcycle=no tags), bundled as `motorcycle-bans-in.json` and hosted
+//  on tripperdash.kolaczek.cz, so it can be updated without an app release:
+//  at launch, at most once per 24 h, the app downloads it and keeps the
+//  higher `version` of the bundled and the downloaded copy. Only the
+//  whole-country file is fetched; no location is sent.
+//
+
+import CoreLocation
+import Foundation
+import os
+
+nonisolated struct MotorcycleBans: Sendable {
+
+    /// YYYYMMDDHH of the build; the higher one wins.
+    let version: Int
+    /// Road name per line (parallel to `lines`).
+    private let roadNames: [String]
+    private let lines: [[CLLocationCoordinate2D]]
+    private let grid: SegmentGrid
+
+    /// A route point is ON a closed road within this distance of it (the
+    /// list is simplified to 5 m; frontage roads run 20–40 m beside)…
+    static let maxOffsetMeters: Double = 20
+    /// …and when it heads along it (either direction): crossings don't count.
+    static let maxBearingDegrees: Double = 30
+    /// Consecutive ON stretch that means the route uses the road. Longer
+    /// than a ramp brushing past it or a bridge over / under it.
+    static let minRunMeters: Double = 300
+    /// The route is checked every ≤ 25 m.
+    static let stepMeters: Double = 25
+
+    private nonisolated struct File: Decodable {
+        nonisolated struct Road: Decodable {
+            let name: String
+            /// Flat [lat, lon, lat, lon, …] per OSM way.
+            let lines: [[Double]]
+        }
+        let version: Int
+        let roads: [Road]
+    }
+
+    init(json: Data) throws {
+        let file = try JSONDecoder().decode(File.self, from: json)
+        var names: [String] = []
+        var lines: [[CLLocationCoordinate2D]] = []
+        for road in file.roads {
+            for flat in road.lines {
+                guard flat.count >= 4, flat.count.isMultiple(of: 2) else {
+                    throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Bad line in \(road.name)"))
+                }
+                names.append(road.name)
+                lines.append(stride(from: 0, to: flat.count, by: 2).map {
+                    CLLocationCoordinate2D(latitude: flat[$0], longitude: flat[$0 + 1])
+                })
+            }
+        }
+        // An empty list would silently switch the filter off.
+        guard !lines.isEmpty else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "No roads"))
+        }
+        version = file.version
+        roadNames = names
+        self.lines = lines
+        grid = SegmentGrid(lines: lines)
+    }
+
+    /// Name of the first closed road `polyline` runs on for at least
+    /// `minRunMeters`, or nil when the route is open to motorcycles.
+    /// ponytail: lat/lon interpolation, no antimeridian handling (India).
+    func bannedRun(on polyline: [CLLocationCoordinate2D]) -> String? {
+        var run = 0.0
+        var lastOn: CLLocationCoordinate2D?
+        for (a, b) in zip(polyline, polyline.dropFirst()) {
+            let length = PolylineMath.haversine(a, b)
+            guard length > 0 else { continue }
+            let heading = Self.bearing(a, b)
+            let steps = max(1, Int((length / Self.stepMeters).rounded(.up)))
+            for k in 0..<steps {
+                let t = Double(k) / Double(steps)
+                let p = CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t,
+                                               longitude: a.longitude + (b.longitude - a.longitude) * t)
+                guard let road = closedRoad(at: p, heading: heading) else {
+                    run = 0
+                    lastOn = nil
+                    continue
+                }
+                if let q = lastOn { run += PolylineMath.haversine(q, p) }
+                if run >= Self.minRunMeters { return road }
+                lastOn = p
+            }
+        }
+        return nil
+    }
+
+    /// `bannedRun` for each polyline, off the main actor.
+    @concurrent nonisolated func bannedRuns(on polylines: [[CLLocationCoordinate2D]]) async -> [String?] {
+        polylines.map { bannedRun(on: $0) }
+    }
+
+    private func closedRoad(at p: CLLocationCoordinate2D, heading: Double) -> String? {
+        guard let hit = grid.nearestWithinWindow(to: p), hit.distanceMeters <= Self.maxOffsetMeters else { return nil }
+        let line = lines[hit.line]
+        // remainder(_, 180): a road is the same road in both directions.
+        let off = abs(remainder(Self.bearing(line[hit.segment], line[hit.segment + 1]) - heading, 180))
+        return off <= Self.maxBearingDegrees ? roadNames[hit.line] : nil
+    }
+
+    /// Flat-earth bearing (degrees) — plenty for comparing two headings.
+    private static func bearing(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
+        atan2((b.longitude - a.longitude) * cos(a.latitude * .pi / 180), b.latitude - a.latitude) * 180 / .pi
+    }
+}
+
+// MARK: - Loading and refresh
+
+extension MotorcycleBans {
+
+    static let remoteURL = URL(string: "https://tripperdash.kolaczek.cz/data/motorcycle-bans/in.json")!
+    static let refreshInterval: TimeInterval = 24 * 3600
+    private static let lastFetchKey = "motorcycleBans.lastFetch"
+    private static let cacheFile = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("motorcycle-bans-in.json")
+    private static let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "MotorcycleBans")
+
+    @MainActor private static var loaded: MotorcycleBans?
+
+    /// The list with the highest `version` among `files`; a file that
+    /// doesn't decode is logged and ignored. nil when none decodes.
+    static func newest(of files: [Data]) -> MotorcycleBans? {
+        var best: MotorcycleBans?
+        for data in files {
+            do {
+                let bans = try MotorcycleBans(json: data)
+                if bans.version > best?.version ?? .min { best = bans }
+            } catch {
+                log.error("Ignoring an invalid motorcycle-ban list: \(String(describing: error), privacy: .public)")
+            }
+        }
+        return best
+    }
+
+    /// The list in use: the bundled copy or the newer downloaded one.
+    /// nil only if neither decodes (then routes aren't filtered).
+    @MainActor static func current() async -> MotorcycleBans? {
+        if let loaded { return loaded }
+        let bans = await loadFromDisk()
+        if loaded == nil { loaded = bans }
+        if loaded == nil { log.fault("No motorcycle-ban list could be loaded") }
+        return loaded
+    }
+
+    /// Launch hook: load the list, then at most once per 24 h GET the
+    /// hosted copy (URLCache revalidates it with the ETag). Any failure
+    /// keeps what we have, with no user-visible error.
+    @MainActor static func refreshIfStale() async {
+        let have = await current()
+        let defaults = UserDefaults.standard
+        if let last = defaults.object(forKey: lastFetchKey) as? Date,
+           Date().timeIntervalSince(last) < refreshInterval { return }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: remoteURL)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                log.error("Motorcycle-ban list download: HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0, privacy: .public)")
+                return
+            }
+            defaults.set(Date(), forKey: lastFetchKey)
+            guard let fresh = await decode(data), fresh.version > have?.version ?? .min else { return }
+            try data.write(to: cacheFile, options: .atomic)
+            loaded = fresh
+            log.info("Motorcycle-ban list updated to version \(fresh.version, privacy: .public)")
+        } catch {
+            log.error("Motorcycle-ban list download failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    @concurrent nonisolated private static func loadFromDisk() async -> MotorcycleBans? {
+        let bundled = Bundle.main.url(forResource: "motorcycle-bans-in", withExtension: "json")
+        return newest(of: [bundled, cacheFile].compactMap { $0 }.compactMap { try? Data(contentsOf: $0) })
+    }
+
+    @concurrent nonisolated private static func decode(_ data: Data) async -> MotorcycleBans? {
+        newest(of: [data])
+    }
+}
