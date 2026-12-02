@@ -5,7 +5,7 @@
 //  Phase 7b — wrapper around MKLocalSearchCompleter for live
 //  autocomplete + MKLocalSearch for resolving a completion to a real
 //  coordinate. Owns its region bias (200 km box around the current
-//  GPS, Czech Republic fallback).
+//  GPS, whole world without a fix).
 //
 
 import CoreLocation
@@ -44,9 +44,6 @@ final class LocalSearchService: NSObject {
     private let completer = MKLocalSearchCompleter()
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "LocalSearch")
 
-    /// Czech Republic centre — fallback when we don't yet have a fix.
-    private static let czechRepublicCenter = CLLocationCoordinate2D(latitude: 49.8, longitude: 15.5)
-
     override init() {
         super.init()
         completer.delegate = self
@@ -71,15 +68,18 @@ final class LocalSearchService: NSObject {
     }
 
     private func applyRegion() {
-        let center = biasCenter ?? Self.czechRepublicCenter
-        // Tighter box when we have GPS (200 km square, 100 km radius
-        // equivalent), wider when we're guessing the Czech Republic centroid.
-        let span: CLLocationDistance = (biasCenter == nil) ? 600_000 : 200_000
-        completer.region = MKCoordinateRegion(
-            center: center,
-            latitudinalMeters: span,
-            longitudinalMeters: span
-        )
+        // A 200 km square around the rider when we have GPS. Without a fix,
+        // the whole world: no guessed country, so a rider anywhere (India,
+        // Brazil…) isn't biased towards places far from them.
+        if let center = biasCenter {
+            completer.region = MKCoordinateRegion(
+                center: center,
+                latitudinalMeters: 200_000,
+                longitudinalMeters: 200_000
+            )
+        } else {
+            completer.region = MKCoordinateRegion(.world)
+        }
         // Re-fire the in-flight query so suggestions reflect the new
         // bias.
         if !query.isEmpty { applyQuery() }
