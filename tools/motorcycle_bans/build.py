@@ -184,16 +184,17 @@ def overpass(query, cache_dir=None):
 
 
 def road_query(sel):
-    """Small per-road query: its way IDs plus name/ref matches inside its bbox."""
+    """Small per-road query: its way IDs plus name/ref matches inside its bbox.
+    The highway class is filtered locally (`selects`): a regex on it made the
+    public server time out on big boxes."""
     parts = []
     if sel.get("way_ids"):
         parts.append("way(id:%s);" % ",".join(map(str, sel["way_ids"])))
     if sel.get("name") or sel.get("ref"):
         bbox = "(%s)" % ",".join(map(str, sel["bbox"]))
-        hw = '["highway"~"^(%s)$"]' % "|".join(sel["highway"])
         for key, values in (("name", sel.get("name", ())), ("name:en", sel.get("name", ())), ("ref", sel.get("ref", ()))):
             for v in values:
-                parts.append('way["%s"=%s]%s%s;' % (key, json.dumps(v, ensure_ascii=False), hw, bbox))
+                parts.append('way["%s"=%s]%s;' % (key, json.dumps(v, ensure_ascii=False), bbox))
     return "[out:json][timeout:120];(%s);out tags geom;" % "".join(parts)
 
 
