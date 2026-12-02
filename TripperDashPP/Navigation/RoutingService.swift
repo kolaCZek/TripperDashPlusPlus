@@ -43,8 +43,10 @@ final class RoutingService {
     /// `from`, or a `from` flagged `isCurrentLocation`, resolves to
     /// `.forCurrentLocation()` (used for the origin leg).
     ///
-    /// `alternates: false` asks Apple for the best route only (for callers
-    /// that only read `.first`). `timeout` caps the wait for MKDirections,
+    /// `alternates: false` returns the best legal route only (for callers
+    /// that only read `.first`); Apple is still asked for alternates, so a
+    /// banned best route falls back to a legal alternate, not to a second
+    /// request. `timeout` caps the wait for MKDirections,
     /// which has none of its own: past it the request is cancelled and
     /// `RoutingError.timedOut` is thrown.
     func calculateLeg(from: Waypoint?,
@@ -59,18 +61,22 @@ final class RoutingService {
         // avoiding highways; still none → error, not a banned route.
         // ponytail: the retry gets its own `timeout`, so the worst case
         // waits twice as long.
+        // From the rider's position they may already be ON a closed road:
+        // that first stretch can't be avoided, only later ones.
+        let fromRider = from?.isCurrentLocation ?? true
         var fetched = try await directionsRoutes(from: from, to: to, preferences: preferences,
-                                                 avoidHighways: preferences.avoidHighways,
-                                                 alternates: alternates, timeout: timeout)
-        var legal = await routesOpenToMotorcycles(fetched, to: to)
+                                                 avoidHighways: preferences.avoidHighways, timeout: timeout)
+        var legal = await routesOpenToMotorcycles(fetched, to: to, fromRider: fromRider)
         if legal.routes.isEmpty, !fetched.isEmpty, !preferences.avoidHighways {
             log.warning("Every route to \(to.name, privacy: .public) uses a road closed to motorcycles — retrying avoiding highways")
             fetched = try await directionsRoutes(from: from, to: to, preferences: preferences, avoidHighways: true,
-                                                 alternates: alternates, timeout: timeout)
-            let retry = await routesOpenToMotorcycles(fetched, to: to)
+                                                 timeout: timeout)
+            let retry = await routesOpenToMotorcycles(fetched, to: to, fromRider: fromRider)
             legal = (retry.routes, retry.closedRoad ?? legal.closedRoad)
         }
         if legal.routes.isEmpty, let road = legal.closedRoad {
+            // Logged here for every caller: the reroute hooks swallow it.
+            log.error("No route to \(to.name, privacy: .public) open to motorcycles (\(road, privacy: .public))")
             throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: road)
         }
 
@@ -101,7 +107,7 @@ final class RoutingService {
             chosen = filtered
         }
 
-        let routes = Array(chosen.prefix(3))
+        let routes = Array(chosen.prefix(alternates ? 3 : 1))
         log.info("Got \(allRoutes.count) leg route(s), \(routes.count) after filter (avoid highways=\(preferences.avoidHighways), tolls=\(preferences.avoidTolls))")
         return routes.enumerated().map { (idx, route) in
             RouteOption(index: idx,
@@ -111,12 +117,11 @@ final class RoutingService {
         }
     }
 
-    /// One MKDirections request for the leg (≤3 routes with `alternates`).
+    /// One MKDirections request for the leg, alternates included (≤3 routes).
     private func directionsRoutes(from: Waypoint?,
                                   to: Waypoint,
                                   preferences: RoutePreferences,
                                   avoidHighways: Bool,
-                                  alternates: Bool,
                                   timeout: TimeInterval?) async throws -> [MKRoute] {
         let req = MKDirections.Request()
         if let from, !from.isCurrentLocation {
@@ -126,7 +131,7 @@ final class RoutingService {
         }
         req.destination = MKMapItem(placemark: MKPlacemark(coordinate: to.coordinate))
         req.transportType = .automobile
-        req.requestsAlternateRoutes = alternates
+        req.requestsAlternateRoutes = true
         req.highwayPreference = avoidHighways ? .avoid : .any
         req.tollPreference = preferences.avoidTolls ? .avoid : .any
         let directions = MKDirections(request: req)
@@ -139,10 +144,11 @@ final class RoutingService {
     /// `routes` minus those that run on a road closed to motorcycles
     /// (`MotorcycleBans`, matched off the main actor), plus the first such
     /// road for the error.
-    private func routesOpenToMotorcycles(_ routes: [MKRoute],
-                                         to: Waypoint) async -> (routes: [MKRoute], closedRoad: String?) {
+    private func routesOpenToMotorcycles(_ routes: [MKRoute], to: Waypoint,
+                                         fromRider: Bool) async -> (routes: [MKRoute], closedRoad: String?) {
         guard !routes.isEmpty, let bans = await MotorcycleBans.current() else { return (routes, nil) }
-        let hits = await bans.bannedRuns(on: routes.map { $0.polyline.coordinateList() })
+        let hits = await bans.bannedRuns(on: routes.map { $0.polyline.coordinateList() },
+                                         ignoringLeadingRun: fromRider)
         var kept: [MKRoute] = []
         var closedRoad: String?
         for (i, (route, road)) in zip(routes, hits).enumerated() {

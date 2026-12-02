@@ -5,7 +5,7 @@
     python3 tools/motorcycle_bans/build.py --snapshot q.json --cache /tmp/ovp
 
 banned ways = OSM motorcycle=no, or motor_vehicle=no without motorcycle=yes,
-              on roads a car can drive
+              on highway=motorway / motorway_link only
             ∪ the curated `banned` roads in tools/motorcycle_bans/<cc>.json
             − the curated `allowed` roads (by way ID; they override OSM tags)
 
@@ -50,9 +50,6 @@ import urllib.request
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OVERPASS = "https://overpass-api.de/api/interpreter"
 USER_AGENT = "TripperDashPP-build/1.0 (https://github.com/kolaCZek/TripperDashPlusPlus)"
-# Not drivable by car: an OSM motorcycle=no there says nothing about routing.
-NOT_ROADS = {"footway", "path", "cycleway", "bridleway", "steps", "pedestrian", "track",
-             "busway", "bus_guideway", "corridor", "platform", "raceway", "escape"}
 NOT_BUILT = {"construction", "proposed"}
 # The snapshot holds every way of these classes (and every tag-banned way).
 SNAPSHOT_CLASSES = {"motorway", "motorway_link"}
@@ -83,9 +80,10 @@ CAR_ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassif
 # --- pure logic (tested directly by tools/fake_dash/tests/test_motorcycle_bans.py) ---
 
 def tag_banned(tags):
-    """OSM says no motorcycles here, on a road a car could be routed along."""
-    hw = tags.get("highway")
-    if not hw or hw in NOT_ROADS or hw in NOT_BUILT:
+    """OSM says no motorcycles on a motorway(_link). On other classes the tag
+    is too often wrong to block routes with (NH44 toll booths, MDRs): only
+    curated roads count there. `toll:motorcycle=no` marks a toll lane."""
+    if tags.get("highway") not in ("motorway", "motorway_link") or tags.get("toll:motorcycle") == "no":
         return False
     if tags.get("motorcycle") == "no":
         return True
@@ -190,14 +188,14 @@ def car_legal(tags):
 def legal_ways(fetched, banned, ways, roads):
     """The fetched ways a legal route could drive along: car_legal, not
     banned (neither in `banned` nor by the same rules on this fresher copy:
-    OSM splits ways), and not a ramp of a banned motorway: a *_link with an
-    end on a banned motorway(_link) way is that interchange, and any route
-    over it drives the banned road anyway.
-    ponytail: assumes banned motorways are grade-separated; a slip lane
-    running alongside from an at-grade expressway end would be missed."""
+    OSM splits ways), and not a ramp of a banned motorway / trunk road: a
+    *_link with an end on a banned motorway(_link) or trunk(_link) way is
+    that interchange, and any route over it drives the banned road anyway.
+    ponytail: assumes banned motorway / trunk roads are grade-separated; a
+    slip lane running alongside from an at-grade junction would be missed."""
     fresh_banned = banned_ways({w["id"]: w for w in fetched}, roads)
     ramp_nodes = {(p["lat"], p["lon"]) for wid in banned
-                  if ways[wid]["tags"].get("highway") in ("motorway", "motorway_link")
+                  if ways[wid]["tags"].get("highway") in ("motorway", "motorway_link", "trunk", "trunk_link")
                   for p in ways[wid]["geometry"]}
     out = {}
     for w in fetched:
@@ -439,7 +437,8 @@ def main():
     by_road = {name: [simplify(l) for l in chain(lines)] for name, lines in by_road.items()}
 
     legal = {}
-    queries = list(around_queries([l for name in sorted(by_road) for l in by_road[name]]))
+    # Per road, so editing one road re-fetches only its queries (--cache).
+    queries = [q for name in sorted(by_road) for q in around_queries(by_road[name])]
     for i, q in enumerate(queries):
         got = overpass(q, args.cache)
         print(f"legal ways near banned lines {i + 1}/{len(queries)}: {len(got)} ways")

@@ -56,6 +56,20 @@ struct MotorcycleBansTests {
         #expect(bans.bannedRun(on: long) == "Test Expressway")
     }
 
+    @Test func rerouteFromTheClosedRoadIgnoresOnlyTheLeadingRun() {
+        // The rider is ON the closed road: ~450 m north on it, then off east.
+        let leave = Self.route([(28.502, 77.2), (28.506, 77.2), (28.506, 77.21)])
+        #expect(bans.bannedRun(on: leave) == "Test Expressway")
+        #expect(bans.bannedRun(on: leave, ignoringLeadingRun: true) == nil)
+        // …but coming back onto it later for ~550 m still counts.
+        let rejoin = Self.route([(28.502, 77.2), (28.506, 77.2), (28.506, 77.21), (28.510, 77.21),
+                                 (28.510, 77.2), (28.515, 77.2)])
+        #expect(bans.bannedRun(on: rejoin, ignoringLeadingRun: true) == "Test Expressway")
+        // A route that starts off the road is unaffected.
+        let long = Self.route([(28.505, 77.19), (28.505, 77.2), (28.5095, 77.2), (28.5095, 77.21)])
+        #expect(bans.bannedRun(on: long, ignoringLeadingRun: true) == "Test Expressway")
+    }
+
     // MARK: - Loader
 
     @Test func newerVersionWins() {

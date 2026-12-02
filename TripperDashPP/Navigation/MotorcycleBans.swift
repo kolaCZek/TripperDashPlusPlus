@@ -8,7 +8,7 @@
 //  these roads (issue #239).
 //
 //  The list is built by tools/motorcycle_bans/build.py (curated research +
-//  OSM motorcycle=no tags), bundled as `motorcycle-bans-in.json` and hosted
+//  OSM motorcycle=no tags on motorways), bundled as `motorcycle-bans-in.json` and hosted
 //  on tripperdash.kolaczek.cz, so it can be updated without an app release:
 //  at launch, at most once per 24 h, the app downloads it and keeps the
 //  higher `version` of the bundled and the downloaded copy. Only the
@@ -84,10 +84,14 @@ nonisolated struct MotorcycleBans: Sendable {
 
     /// Name of the first closed road `polyline` runs on for at least
     /// `minRunMeters`, or nil when the route is open to motorcycles.
+    /// `ignoringLeadingRun`: a route from the rider's position may start ON
+    /// a closed road (they're already on it and can't leave before the next
+    /// exit), so a run from the very start doesn't count; later runs do.
     /// ponytail: lat/lon interpolation, no antimeridian handling (India).
-    func bannedRun(on polyline: [CLLocationCoordinate2D]) -> String? {
+    func bannedRun(on polyline: [CLLocationCoordinate2D], ignoringLeadingRun: Bool = false) -> String? {
         var run = 0.0
         var lastOn: CLLocationCoordinate2D?
+        var leading = ignoringLeadingRun
         for (a, b) in zip(polyline, polyline.dropFirst()) {
             let length = PolylineMath.haversine(a, b)
             guard length > 0 else { continue }
@@ -100,8 +104,10 @@ nonisolated struct MotorcycleBans: Sendable {
                 guard let road = closedRoad(at: p, heading: heading) else {
                     run = 0
                     lastOn = nil
+                    leading = false
                     continue
                 }
+                if leading { continue }
                 if let q = lastOn { run += PolylineMath.haversine(q, p) }
                 if run >= Self.minRunMeters { return road }
                 lastOn = p
@@ -111,10 +117,15 @@ nonisolated struct MotorcycleBans: Sendable {
     }
 
     /// `bannedRun` for each polyline, off the main actor.
-    @concurrent nonisolated func bannedRuns(on polylines: [[CLLocationCoordinate2D]]) async -> [String?] {
-        polylines.map { bannedRun(on: $0) }
+    @concurrent nonisolated func bannedRuns(on polylines: [[CLLocationCoordinate2D]],
+                                            ignoringLeadingRun: Bool) async -> [String?] {
+        polylines.map { bannedRun(on: $0, ignoringLeadingRun: ignoringLeadingRun) }
     }
 
+    /// ponytail: asks only the NEAREST segment, so a closed ramp crossing
+    /// 5 m away hides the aligned carriageway 15 m away and short closed
+    /// flyovers with ramps can be missed (never a wrong rejection). Upgrade:
+    /// a grid query returning every segment within maxOffsetMeters.
     private func closedRoad(at p: CLLocationCoordinate2D, heading: Double) -> String? {
         guard let hit = grid.nearestWithinWindow(to: p), hit.distanceMeters <= Self.maxOffsetMeters else { return nil }
         let line = lines[hit.line]

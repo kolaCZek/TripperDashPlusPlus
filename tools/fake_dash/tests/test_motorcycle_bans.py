@@ -110,10 +110,13 @@ def test_legal_ways_skip_banned_ways_and_their_ramps():
     banned_mw["geometry"].insert(1, {"lat": 28.505, "lon": 77.2})
     other_link = way(4, highway="trunk_link", lat=28.6)
     service = way(5, highway="service")
+    banned_trunk = way(6, highway="trunk", lat=28.7)
+    trunk_ramp = way(7, highway="trunk_link", lat=28.71)     # starts at way 6's end
     roads = [{"name": "Some Expressway (NE-9)", "status": "banned",
               "select": {"name": ["Some Expressway"], "highway": ["motorway"], "bbox": [28, 77, 29, 78]}}]
-    legal = build.legal_ways([banned_mw, split_off, ramp, other_link, service], {1: "Some Expressway (NE-9)"},
-                             {1: banned_mw}, roads)
+    legal = build.legal_ways([banned_mw, split_off, ramp, other_link, service, banned_trunk, trunk_ramp],
+                             {1: "Some Expressway (NE-9)", 6: "Some Trunk Expressway"},
+                             {1: banned_mw, 6: banned_trunk}, roads)
     assert sorted(legal) == [4, 5]
 
 
@@ -127,12 +130,15 @@ def test_matcher_constants_match_the_app():
     assert build.AROUND_M >= build.AMBIGUOUS_M
 
 
-def test_tag_banned_needs_a_car_road_and_respects_motorcycle_yes():
+def test_tag_banned_only_on_motorways_and_not_toll_lanes():
     assert build.tag_banned({"highway": "motorway", "motorcycle": "no"})
-    assert build.tag_banned({"highway": "trunk", "motor_vehicle": "no"})
-    assert not build.tag_banned({"highway": "trunk", "motor_vehicle": "no", "motorcycle": "yes"})
-    for hw in ("footway", "path", "cycleway", "busway", "track", "steps", "pedestrian", "construction"):
+    assert build.tag_banned({"highway": "motorway_link", "motor_vehicle": "no"})
+    assert not build.tag_banned({"highway": "motorway", "motor_vehicle": "no", "motorcycle": "yes"})
+    # Other classes: only curated roads (NH44 toll booths, MDRs were tagged wrong).
+    for hw in ("trunk", "secondary", "footway", "busway", "construction"):
         assert not build.tag_banned({"highway": hw, "motorcycle": "no"})
+    # NH44 Omalur: a toll-lane tag, not a ban.
+    assert not build.tag_banned({"highway": "motorway", "motorcycle": "no", "toll:motorcycle": "no"})
     assert not build.tag_banned({"highway": "motorway"})
 
 
@@ -196,22 +202,32 @@ def _routing() -> str:
 
 def test_calculate_leg_filters_banned_routes_without_fallback():
     leg = decl_body(_routing(), "func calculateLeg(")
-    first = leg.index("var legal = await routesOpenToMotorcycles(fetched, to: to)")
+    first = leg.index("var legal = await routesOpenToMotorcycles(fetched, to: to, fromRider: fromRider)")
     retry = leg.index("avoidHighways: true,")
-    rechecked = leg.index("let retry = await routesOpenToMotorcycles(fetched, to: to)")
+    rechecked = leg.index("let retry = await routesOpenToMotorcycles(fetched, to: to, fromRider: fromRider)")
     thrown = leg.index("throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: road)")
     assert first < retry < rechecked < thrown
     # Everything after the ban filter (incl. the avoid-highways/tolls
     # keep-best fallback) only sees routes open to motorcycles.
     assert "let allRoutes = legal.routes" in leg
-    assert "response.routes" not in leg and "fetched[" not in leg
+    assert "response.routes" not in leg
+    # The unfiltered routes are only ever handed to the ban filter.
+    rest = leg
+    for use in ("var fetched = try await", "fetched = try await", "routesOpenToMotorcycles(fetched,", "!fetched.isEmpty"):
+        rest = rest.replace(use, "")
+    assert "fetched" not in rest
     assert leg.count("directionsRoutes(") == 2
+    # A best-only caller gets the best LEGAL route: Apple always sends alternates.
+    assert "Array(chosen.prefix(alternates ? 3 : 1))" in leg
+    assert "req.requestsAlternateRoutes = true" in decl_body(_routing(), "private func directionsRoutes(")
+    assert "let fromRider = from?.isCurrentLocation ?? true" in leg
 
 
 def test_ban_filter_drops_every_hit_and_runs_off_main():
     body = decl_body(_routing(), "private func routesOpenToMotorcycles(")
     assert "await MotorcycleBans.current()" in body
-    assert "await bans.bannedRuns(on: routes.map { $0.polyline.coordinateList() })" in body
+    assert "await bans.bannedRuns(on: routes.map { $0.polyline.coordinateList() }," in body
+    assert "ignoringLeadingRun: fromRider)" in body
     assert "kept.append(route)" in body
     src = strip_comments((REPO / "TripperDashPP" / "Navigation" / "MotorcycleBans.swift").read_text(encoding="utf-8"))
     assert "@concurrent nonisolated func bannedRuns(" in src
@@ -229,6 +245,9 @@ def test_recompute_surfaces_the_ban_error():
         < rec.index("throw RoutingError.legComputationFailed(")
     err = decl_body(_routing(), "enum RoutingError")
     assert '"No route without roads closed to motorcycles (\\(road))."' in err
+    # Siri / Shortcuts say why, not "Couldn't find a route".
+    app = (REPO / "TripperDashPP" / "App" / "AppStatus.swift").read_text(encoding="utf-8")
+    assert app.count("if case RoutingError.onlyRoadsClosedToMotorcycles = error {") == 2
 
 
 def test_list_refreshes_at_launch():
