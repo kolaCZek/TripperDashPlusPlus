@@ -233,3 +233,17 @@ def test_recompute_surfaces_the_ban_error():
 def test_list_refreshes_at_launch():
     app = (REPO / "TripperDashPP" / "App" / "TripperDashPPApp.swift").read_text(encoding="utf-8")
     assert ".task { await MotorcycleBans.refreshIfStale() }" in app
+
+
+def test_keep_alongside_roads_stay_banned_in_full():
+    """Expressways with service roads along the whole corridor would lose
+    almost everything to the ambiguity cut (Bengaluru–Mysuru kept 3.6 of
+    233 km), so they opt out of it and stay banned in full."""
+    import json
+    root = pathlib.Path(__file__).resolve().parents[3]
+    roads = json.loads((root / "tools/motorcycle_bans/in.json").read_text(encoding="utf-8"))["roads"]
+    keep = {r["name"] for r in roads if r.get("keep_alongside")}
+    assert "Bengaluru–Mysuru Expressway (NH-275)" in keep
+    assert all(r["status"] == "banned" for r in roads if r.get("keep_alongside"))
+    src = (root / "tools/motorcycle_bans/build.py").read_text(encoding="utf-8")
+    assert "if name in keep_alongside:" in src

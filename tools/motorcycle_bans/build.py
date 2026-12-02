@@ -20,6 +20,10 @@ every banned line are fetched (minus the banned motorways' own ramps),
 and wherever one runs alongside (within
 AMBIGUOUS_M, heading within MAX_BEARING_DEG) for AMBIGUOUS_MIN_M or more,
 that part of the banned line is cut out. A legal route must never fail.
+Exception: a curated road with `"keep_alongside": true` stays banned in
+full. Those are expressways with service roads along the whole corridor
+(Bengaluru–Mysuru, NH-48…), where the cut would remove almost all of the
+road; a local ride on such a service road may then find no route.
 
 The rest is rounded to 5 decimals and written to
 website/site/data/motorcycle-bans/<cc>.json (served to the app) and copied
@@ -444,7 +448,11 @@ def main():
     print(f"{len(legal)} legal car-routable ways near banned lines")
 
     stats = {}                                    # name: (km before, ambiguous km, sliver km)
+    keep_alongside = {r["name"] for r in roads if r.get("keep_alongside")}
     for name, lines in by_road.items():
+        if name in keep_alongside:
+            stats[name] = (sum(length_m(l) for l in lines) / 1000, 0.0, 0.0)
+            continue
         kept, amb, sliver = [], 0.0, 0.0
         for line in lines:
             k, a, s = drop_ambiguous(line, grid)
