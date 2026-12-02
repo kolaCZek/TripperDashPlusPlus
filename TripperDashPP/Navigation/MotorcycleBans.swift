@@ -49,9 +49,9 @@ nonisolated struct MotorcycleBans: Sendable {
     static let minRunMeters: Double = 300
     /// The route is checked every ≤ 25 m.
     static let stepMeters: Double = 25
-    /// A route from the rider's position stays in its leading run until it
-    /// has been this far OFF closed roads in a row: a toll plaza fanning
-    /// out, or a start a few metres beside the line, doesn't end it.
+    /// While skipping a leading run, an OFF gap shorter than this (route
+    /// distance between ON samples) doesn't end the skip even if a
+    /// DIFFERENT closed road follows (a toll plaza, an interchange hop).
     /// = build.py AMBIGUOUS_MIN_M (pinned by a pytest).
     static let leadingGapMeters: Double = 100
 
@@ -98,18 +98,27 @@ nonisolated struct MotorcycleBans: Sendable {
 
     /// Name of the first closed road `polyline` runs on for at least
     /// `minRunMeters`, or nil when the route is open to motorcycles.
-    /// `ignoringLeadingRun`: a route from the rider's position may start ON
-    /// a closed road (they're already on it and can't leave before the next
-    /// exit), so a run from the very start doesn't count; later runs do.
-    /// The leading run ends after `leadingGapMeters` OFF in a row, or on a
-    /// `keepAlongside` line (the rider may be on its legal service road).
+    /// `ignoringLeadingRun` (a route from the rider's position): if the
+    /// route's FIRST sample is on a closed road that isn't `keepAlongside`
+    /// (where the rider may be on the legal service road), the rider is
+    /// already on it and can't leave before the next exit, so that road
+    /// doesn't count. The skip continues over OFF gaps of any length back
+    /// onto the SAME road (the build's 2-D cuts leave gaps in it), and
+    /// over gaps < `leadingGapMeters` onto any closed road. It ends at a
+    /// `keepAlongside` line or at a different road after a gap ≥
+    /// `leadingGapMeters`; that run counts. A route starting off every
+    /// closed road gets no skip.
+    /// ponytail: no length limit on the same road (no next-exit data), so a
+    /// U-turn back along it is accepted too. Upgrade: exits from OSM.
     /// ponytail: lat/lon interpolation, no antimeridian handling (India).
     func bannedRun(on polyline: [CLLocationCoordinate2D], ignoringLeadingRun: Bool = false) -> String? {
         var run = 0.0
         var lastOn: CLLocationCoordinate2D?
         var leading = ignoringLeadingRun
-        var offRun = 0.0                       // metres OFF in a row while leading
-        var lastOff: CLLocationCoordinate2D?
+        var started = false
+        var leadingRoad = ""                    // the road the route starts on
+        var offRun = 0.0                        // metres OFF since the last ON sample, while leading
+        var lastSample: CLLocationCoordinate2D?
         for (a, b) in zip(polyline, polyline.dropFirst()) {
             let length = PolylineMath.haversine(a, b)
             guard length > 0 else { continue }
@@ -119,22 +128,25 @@ nonisolated struct MotorcycleBans: Sendable {
                 let t = Double(k) / Double(steps)
                 let p = CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t,
                                                longitude: a.longitude + (b.longitude - a.longitude) * t)
-                guard let line = closedLine(at: p, heading: heading) else {
+                let closed = closedLine(at: p, heading: heading)
+                if !started {
+                    started = true
+                    if let closed, !keepAlongside[closed] { leadingRoad = roadNames[closed] } else { leading = false }
+                }
+                let step = lastSample.map { PolylineMath.haversine($0, p) } ?? 0
+                lastSample = p
+                guard let line = closed else {
                     run = 0
                     lastOn = nil
-                    if leading {
-                        if let q = lastOff { offRun += PolylineMath.haversine(q, p) }
-                        lastOff = p
-                        if offRun >= Self.leadingGapMeters { leading = false }
-                    }
+                    if leading { offRun += step }
                     continue
                 }
-                if leading, !keepAlongside[line] {
+                if leading {
+                    let gap = offRun + step
                     offRun = 0
-                    lastOff = nil
-                    continue
+                    if !keepAlongside[line], roadNames[line] == leadingRoad || gap < Self.leadingGapMeters { continue }
+                    leading = false
                 }
-                leading = false
                 if let q = lastOn { run += PolylineMath.haversine(q, p) }
                 if run >= Self.minRunMeters { return roadNames[line] }
                 lastOn = p

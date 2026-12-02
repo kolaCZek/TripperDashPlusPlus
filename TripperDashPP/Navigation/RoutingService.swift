@@ -65,7 +65,7 @@ final class RoutingService {
         // ponytail: the retry gets its own `timeout`, so the worst case
         // waits twice as long.
         // From the rider's position they may already be ON a closed road:
-        // that first stretch can't be avoided, only later ones.
+        // that road doesn't count (MotorcycleBans.bannedRun ignoringLeadingRun).
         let fromRider = fromRider || (from?.isCurrentLocation ?? true)
         var fetched = try await directionsRoutes(from: from, to: to, preferences: preferences,
                                                  avoidHighways: preferences.avoidHighways, timeout: timeout)

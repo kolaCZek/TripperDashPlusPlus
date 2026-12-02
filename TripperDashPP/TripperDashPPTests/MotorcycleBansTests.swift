@@ -64,10 +64,11 @@ struct MotorcycleBansTests {
         let leave = Self.route([(28.502, 77.2), (28.506, 77.2), (28.506, 77.21)])
         #expect(bans.bannedRun(on: leave) == "Test Expressway")
         #expect(bans.bannedRun(on: leave, ignoringLeadingRun: true) == nil)
-        // …but coming back onto it later for ~550 m still counts.
+        // Coming back onto the SAME road after a detour is still the road the
+        // rider started on (accepted: no next-exit data).
         let rejoin = Self.route([(28.502, 77.2), (28.506, 77.2), (28.506, 77.21), (28.510, 77.21),
                                  (28.510, 77.2), (28.515, 77.2)])
-        #expect(bans.bannedRun(on: rejoin, ignoringLeadingRun: true) == "Test Expressway")
+        #expect(bans.bannedRun(on: rejoin, ignoringLeadingRun: true) == nil)
         // A route that starts off the road is unaffected.
         let long = Self.route([(28.505, 77.19), (28.505, 77.2), (28.5095, 77.2), (28.5095, 77.21)])
         #expect(bans.bannedRun(on: long, ignoringLeadingRun: true) == "Test Expressway")
@@ -82,9 +83,30 @@ struct MotorcycleBansTests {
                                 (28.5033, 77.2), (28.5075, 77.2), (28.5075, 77.21)])
         #expect(bans.bannedRun(on: plaza) == "Test Expressway")
         #expect(bans.bannedRun(on: plaza, ignoringLeadingRun: true) == nil)
-        // Starting 40 m beside the line and joining it ~60 m later.
+        // Starting 40 m beside the line (an on-ramp foot) and joining it: no
+        // skip, the route must START on the closed road.
         let beside = Self.route([(28.5016, lon40), (28.502, 77.2), (28.5075, 77.2), (28.5075, 77.21)])
-        #expect(bans.bannedRun(on: beside, ignoringLeadingRun: true) == nil)
+        #expect(bans.bannedRun(on: beside, ignoringLeadingRun: true) == "Test Expressway")
+    }
+
+    private static func roads(_ roads: [String: [[Double]]]) throws -> MotorcycleBans {
+        let json: [String: Any] = ["version": 1, "roads": roads.map { ["name": $0.key, "lines": $0.value] as [String: Any] }]
+        return try MotorcycleBans(json: JSONSerialization.data(withJSONObject: json))
+    }
+
+    @Test func leadingRunSpansCutGapsOnTheSameRoadButNotOntoAnother() throws {
+        let straight = Self.route([(28.501, 77.2), (28.515, 77.2)])
+        // Road A with a ~500 m gap (a 2-D ambiguity cut): still the road the
+        // rider started on.
+        let a = try Self.roads(["A": [[28.500, 77.2, 28.505, 77.2], [28.5095, 77.2, 28.520, 77.2]]])
+        #expect(a.bannedRun(on: straight) == "A")
+        #expect(a.bannedRun(on: straight, ignoringLeadingRun: true) == nil)
+        // Road A, a ~150 m gap, then road B for ~960 m: B counts.
+        let ab = try Self.roads(["A": [[28.500, 77.2, 28.505, 77.2]], "B": [[28.50635, 77.2, 28.520, 77.2]]])
+        #expect(ab.bannedRun(on: straight, ignoringLeadingRun: true) == "B")
+        // A ~55 m hop onto B (an interchange) is still the leading run.
+        let hop = try Self.roads(["A": [[28.500, 77.2, 28.505, 77.2]], "B": [[28.5055, 77.2, 28.520, 77.2]]])
+        #expect(hop.bannedRun(on: straight, ignoringLeadingRun: true) == nil)
     }
 
     @Test func keepAlongsideLineIsNeverALeadingRun() throws {

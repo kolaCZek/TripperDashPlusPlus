@@ -445,9 +445,11 @@ def main():
     # Per road, so editing one road re-fetches only its queries (--cache).
     queries = [q for name in sorted(by_road) for q in around_queries(by_road[name])]
     if args.legal_from:
-        # ponytail: mixes the answers' fetch dates (a later file wins per way).
+        # Oldest first by file mtime (= fetch time, the cache is written once
+        # per answer), so the newest copy of a way wins.
+        # ponytail: still mixes the answers' fetch dates.
         known = {}
-        for path in sorted(glob.glob(os.path.join(args.legal_from, "*.json"))):
+        for path in sorted(glob.glob(os.path.join(args.legal_from, "*.json")), key=os.path.getmtime):
             with open(path) as f:
                 known.update((w["id"], w) for w in json.load(f).get("elements", ())
                              if w.get("type") == "way" and "geometry" in w)
