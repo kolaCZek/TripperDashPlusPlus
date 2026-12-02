@@ -151,6 +151,12 @@ struct DestinationSearchSheet: View {
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
+            // The first fix can land after the sheet opened (cold launch):
+            // bias to it then. Keyed on nil-ness, not the fix itself, so
+            // later fixes don't reset the region and re-run the query.
+            .onChange(of: status.locationService.lastFix == nil) {
+                if search.biasCenter == nil { search.biasCenter = status.locationService.lastFix?.coordinate }
+            }
             .task {
                 // Seed the search bias from current GPS, if available.
                 search.biasCenter = status.locationService.lastFix?.coordinate
