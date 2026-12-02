@@ -10,7 +10,18 @@ banned ways = OSM motorcycle=no, or motor_vehicle=no without motorcycle=yes,
             − the curated `allowed` roads (by way ID; they override OSM tags)
 
 Ways under construction / proposed are skipped. Connected ways are joined
-and simplified (Ramer–Douglas–Peucker, 5 m) and rounded to 5 decimals, then written to
+and simplified (Ramer–Douglas–Peucker, 5 m).
+
+The app matches in 2-D (MotorcycleBans.swift), so it can't tell a banned
+road from a LEGAL one right beside or under it (a ground road below an
+elevated expressway, a service lane next to the carriageway). Such stretches
+are left out ("ambiguous"): the car-routable, not banned OSM ways around
+every banned line are fetched (minus the banned motorways' own ramps),
+and wherever one runs alongside (within
+AMBIGUOUS_M, heading within MAX_BEARING_DEG) for AMBIGUOUS_MIN_M or more,
+that part of the banned line is cut out. A legal route must never fail.
+
+The rest is rounded to 5 decimals and written to
 website/site/data/motorcycle-bans/<cc>.json (served to the app) and copied
 into the app bundle (TripperDashPP/Navigation/motorcycle-bans-<cc>.json).
 
@@ -42,9 +53,30 @@ NOT_BUILT = {"construction", "proposed"}
 # The snapshot holds every way of these classes (and every tag-banned way).
 SNAPSHOT_CLASSES = {"motorway", "motorway_link"}
 SIMPLIFY_M = 5.0
+# The app's matcher (MotorcycleBans.swift; tests/test_motorcycle_bans.py
+# fails if they drift): a route point is ON a banned road within
+# MAX_OFFSET_M of it, heading within MAX_BEARING_DEG; MIN_RUN_M ON in a row
+# makes the route banned.
+MAX_OFFSET_M = 20.0
+MAX_BEARING_DEG = 30.0
+MIN_RUN_M = 300.0
+# A legal road this close to a banned line could match; the margin covers
+# the 5 m simplification (and Apple's line not being OSM's).
+AMBIGUOUS_M = MAX_OFFSET_M + SIMPLIFY_M
+# Shorter alongside stretches are junctions (a ramp merging, a road meeting
+# the expressway's end) and stay banned: a legal route by one is ON for at
+# most AMBIGUOUS_MIN_M + 2 × MAX_OFFSET_M = 140 m, and even two of them back
+# to back (at a fork) stay under MIN_RUN_M.
+AMBIGUOUS_MIN_M = 100.0
+SAMPLE_M = 10.0
+# Where the legal ways are fetched from: within this of the banned lines.
+AROUND_M = 30
+# Car-routable highway classes (plus their _link).
+CAR_ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified",
+             "residential", "service", "living_street", "road"}
 
 
-# --- pure logic (mirrored by tools/fake_dash/tests/test_motorcycle_bans_build.py) ---
+# --- pure logic (tested directly by tools/fake_dash/tests/test_motorcycle_bans.py) ---
 
 def tag_banned(tags):
     """OSM says no motorcycles here, on a road a car could be routed along."""
@@ -143,6 +175,133 @@ def chain(lines):
     return out
 
 
+def car_legal(tags):
+    """A car could be routed here and OSM doesn't ban motorcycles."""
+    hw = tags.get("highway", "")
+    if hw.removesuffix("_link") not in CAR_ROADS or tags.get("area") == "yes" or tag_banned(tags):
+        return False
+    return all(tags.get(k) not in ("no", "private") for k in ("access", "motor_vehicle", "motorcar"))
+
+
+def legal_ways(fetched, banned, ways, roads):
+    """The fetched ways a legal route could drive along: car_legal, not
+    banned (neither in `banned` nor by the same rules on this fresher copy:
+    OSM splits ways), and not a ramp of a banned motorway: a *_link with an
+    end on a banned motorway(_link) way is that interchange, and any route
+    over it drives the banned road anyway.
+    ponytail: assumes banned motorways are grade-separated; a slip lane
+    running alongside from an at-grade expressway end would be missed."""
+    fresh_banned = banned_ways({w["id"]: w for w in fetched}, roads)
+    ramp_nodes = {(p["lat"], p["lon"]) for wid in banned
+                  if ways[wid]["tags"].get("highway") in ("motorway", "motorway_link")
+                  for p in ways[wid]["geometry"]}
+    out = {}
+    for w in fetched:
+        t, g = w.get("tags", {}), w.get("geometry")
+        if not g or w["id"] in banned or w["id"] in fresh_banned or not car_legal(t):
+            continue
+        if t["highway"].endswith("_link") and {(g[0]["lat"], g[0]["lon"]), (g[-1]["lat"], g[-1]["lon"])} & ramp_nodes:
+            continue
+        out[w["id"]] = w
+    return out
+
+
+def _xy(p, lat0):
+    return p[1] * 111_320.0 * math.cos(math.radians(lat0)), p[0] * 111_320.0
+
+
+def _bearing(a, b):
+    return math.degrees(math.atan2((b[1] - a[1]) * math.cos(math.radians(a[0])), b[0] - a[0]))
+
+
+def legal_index(lines):
+    """Grid of the legal lines, cut into ≤ 50 m pieces filed under their
+    midpoint's 0.001° cell, so a point's 3 × 3 cells hold every piece within
+    AMBIGUOUS_M of it."""
+    grid = {}
+    for line in lines:
+        for a, b in zip(line, line[1:]):
+            n = max(1, math.ceil(length_m([a, b]) / 50.0))
+            pts = [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(n + 1)]
+            heading = _bearing(a, b)
+            for c, d in zip(pts, pts[1:]):
+                key = (math.floor((c[0] + d[0]) / 2 * 1000), math.floor((c[1] + d[1]) / 2 * 1000))
+                grid.setdefault(key, []).append((c, d, heading))
+    return grid
+
+
+def _alongside(p, heading, grid):
+    """A legal piece within AMBIGUOUS_M of p, heading within MAX_BEARING_DEG
+    of `heading` (either direction)."""
+    ci, cj = math.floor(p[0] * 1000), math.floor(p[1] * 1000)
+    px, py = _xy(p, p[0])
+    for i in (ci - 1, ci, ci + 1):
+        for j in (cj - 1, cj, cj + 1):
+            for a, b, h in grid.get((i, j), ()):
+                if abs(math.remainder(h - heading, 180)) > MAX_BEARING_DEG:
+                    continue
+                (ax, ay), (bx, by) = _xy(a, p[0]), _xy(b, p[0])
+                dx, dy = bx - ax, by - ay
+                seg2 = dx * dx + dy * dy
+                t = 0.0 if seg2 == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / seg2))
+                if math.hypot(ax + t * dx - px, ay + t * dy - py) <= AMBIGUOUS_M:
+                    return True
+    return False
+
+
+def _sub(line, cum, a, b):
+    """The part of `line` from a to b metres along it (cum = metres at each vertex)."""
+    def at(d):
+        i = max(0, min(len(line) - 2, next((k for k in range(1, len(cum)) if cum[k] >= d), len(cum) - 1) - 1))
+        t = 0.0 if cum[i + 1] == cum[i] else (d - cum[i]) / (cum[i + 1] - cum[i])
+        return (line[i][0] + (line[i + 1][0] - line[i][0]) * t, line[i][1] + (line[i + 1][1] - line[i][1]) * t)
+    return [at(a)] + [p for p, c in zip(line, cum) if a < c < b] + [at(b)]
+
+
+def drop_ambiguous(line, grid):
+    """Split a banned line around the stretches a legal road runs alongside.
+    Returns (kept pieces, ambiguous m, sliver m). A piece left between two
+    cuts that is too short to ever give MIN_RUN_M (< MIN_RUN_M − 2 ×
+    MAX_OFFSET_M) is dropped as a sliver; pieces at the line's own ends stay,
+    they may continue into another banned line."""
+    cum = [0.0]
+    for a, b in zip(line, line[1:]):
+        cum.append(cum[-1] + length_m([a, b]))
+    flags = []                                    # (metres along, ambiguous)
+    for i, (a, b) in enumerate(zip(line, line[1:])):
+        heading = _bearing(a, b)
+        n = max(1, math.ceil((cum[i + 1] - cum[i]) / SAMPLE_M))
+        last = i == len(line) - 2
+        for k in range(n + (1 if last else 0)):
+            t = k / n
+            p = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            flags.append((cum[i] + (cum[i + 1] - cum[i]) * t, _alongside(p, heading, grid)))
+    cuts, start = [], None
+    for d, amb in flags + [(cum[-1], False)]:
+        if amb and start is None:
+            start = d
+        if amb:
+            end = d
+        elif start is not None:
+            if end - start >= AMBIGUOUS_MIN_M:
+                cuts.append((start, end))
+            start = None
+    if not cuts:
+        return [line], 0.0, 0.0
+    ambiguous = sum(b - a for a, b in cuts)
+    bounds = [0.0] + [d for c in cuts for d in c] + [cum[-1]]
+    kept, sliver = [], 0.0
+    for k in range(0, len(bounds), 2):
+        a, b = bounds[k], bounds[k + 1]
+        if b - a <= 0:
+            continue
+        if 0 < k < len(bounds) - 2 and b - a < MIN_RUN_M - 2 * MAX_OFFSET_M:
+            sliver += b - a
+            continue
+        kept.append(_sub(line, cum, a, b))
+    return kept, ambiguous, sliver
+
+
 def length_m(points):
     return sum(math.hypot((b[0] - a[0]) * 111_320.0,
                           (b[1] - a[1]) * 111_320.0 * math.cos(math.radians(a[0])))
@@ -196,6 +355,22 @@ def road_query(sel):
             for v in values:
                 parts.append('way["%s"=%s]%s;' % (key, json.dumps(v, ensure_ascii=False), bbox))
     return "[out:json][timeout:120];(%s);out tags geom;" % "".join(parts)
+
+
+def around_queries(lines, max_points=400):
+    """Every highway way within AROUND_M of the lines, ≤ max_points vertices
+    per query (Overpass `around` on a linestring)."""
+    parts, n = [], 0
+    for line in lines:
+        for i in range(0, len(line) - 1, 150):
+            chunk = line[i:i + 151]
+            parts.append('way["highway"](around:%d,%s);' % (AROUND_M, ",".join("%.5f,%.5f" % p for p in chunk)))
+            n += len(chunk)
+            if n >= max_points:
+                yield "[out:json][timeout:180];(%s);out tags geom;" % "".join(parts)
+                parts, n = [], 0
+    if parts:
+        yield "[out:json][timeout:180];(%s);out tags geom;" % "".join(parts)
 
 
 def tag_queries(country):
@@ -259,19 +434,47 @@ def main():
         by_road.setdefault(banned[wid], []).append([(p["lat"], p["lon"]) for p in ways[wid]["geometry"]])
     by_road = {name: [simplify(l) for l in chain(lines)] for name, lines in by_road.items()}
 
+    legal = {}
+    queries = list(around_queries([l for name in sorted(by_road) for l in by_road[name]]))
+    for i, q in enumerate(queries):
+        got = overpass(q, args.cache)
+        print(f"legal ways near banned lines {i + 1}/{len(queries)}: {len(got)} ways")
+        legal.update(legal_ways(got, banned, ways, roads))
+    grid = legal_index([[(p["lat"], p["lon"]) for p in w["geometry"]] for w in legal.values()])
+    print(f"{len(legal)} legal car-routable ways near banned lines")
+
+    stats = {}                                    # name: (km before, ambiguous km, sliver km)
+    for name, lines in by_road.items():
+        kept, amb, sliver = [], 0.0, 0.0
+        for line in lines:
+            k, a, s = drop_ambiguous(line, grid)
+            kept += k
+            amb += a
+            sliver += s
+        stats[name] = (sum(length_m(l) for l in lines) / 1000, amb / 1000, sliver / 1000)
+        by_road[name] = kept
+    by_road = {name: lines for name, lines in by_road.items() if lines}
+
     failed = []
     curated_names = set()
-    print("\n%-70s %6s %9s" % ("curated road", "lines", "km"))
+    row = "%-62s %6s %8s %9s %7s %8s %5s"
+    print("\n" + row % ("road", "lines", "km", "ambiguous", "sliver", "kept", "drop%"))
+
+    def report(name, flag=""):
+        before, amb, sliver = stats.get(name, (0.0, 0.0, 0.0))
+        kept = before - amb - sliver
+        pct = "%5.0f" % (100 * (amb + sliver) / before) if before else "    -"
+        print("%-62s %6d %8.1f %9.1f %7.1f %8.1f %s%s" % (name[:62], len(by_road.get(name, ())), before,
+                                                          amb, sliver, kept, pct, flag))
     for road in roads:
         if road["status"] != "banned":
             continue
         curated_names.add(road["name"])
-        lines = by_road.get(road["name"], [])
-        km = sum(length_m(l) for l in lines) / 1000
-        flag = "  (osm_missing)" if road.get("osm_missing") else ""
-        print("%-70s %6d %9.1f%s" % (road["name"][:70], len(lines), km, flag))
-        if not lines and not road.get("osm_missing"):
+        report(road["name"], "  (osm_missing)" if road.get("osm_missing") else "")
+        if road["name"] not in stats and not road.get("osm_missing"):
             failed.append(road["name"])
+    for name in sorted(n for n in stats if n not in curated_names):
+        report(name, "  (OSM tag)")
     for road in roads:
         if road["status"] == "allowed":
             n = sum(1 for w in ways.values() if selects(road["select"], w))
@@ -280,10 +483,16 @@ def main():
     osm_only = {k: v for k, v in by_road.items() if k not in curated_names}
     total_km = sum(length_m(l) for ls in by_road.values() for l in ls) / 1000
     osm_km = sum(length_m(l) for ls in osm_only.values() for l in ls) / 1000
+    before, amb, sliver = (sum(v[i] for v in stats.values()) for i in range(3))
+    print(f"\nambiguous (a legal road alongside): {amb:.1f} km, slivers: {sliver:.1f} km, "
+          f"of {before:.1f} km ({100 * (amb + sliver) / before:.1f} % dropped)")
+    print("more than 50 % dropped: " + ("; ".join(
+        f"{n} ({100 * (v[1] + v[2]) / v[0]:.0f} %)" for n, v in sorted(stats.items())
+        if v[0] and (v[1] + v[2]) / v[0] > 0.5) or "none"))
     print(f"\ncurated banned roads: {len(curated_names)} ({sum(1 for r in roads if r.get('osm_missing'))} osm_missing), "
           f"allowed roads: {sum(1 for r in roads if r['status'] == 'allowed')}, "
           f"OSM-tag-only roads: {len(osm_only)} ({osm_km:.1f} km)")
-    print(f"total: {len(by_road)} roads, {len(banned)} ways, "
+    print(f"total: {len(by_road)} roads, {len(banned)} OSM ways, "
           f"{sum(len(l) for ls in by_road.values() for l in ls)} points, {total_km:.1f} km")
     if failed:
         sys.exit("curated banned roads matching no OSM way (fix the selector or mark osm_missing): "

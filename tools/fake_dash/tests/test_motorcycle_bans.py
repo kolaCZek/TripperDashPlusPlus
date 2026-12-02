@@ -47,6 +47,85 @@ def test_chain_joins_consecutive_ways_once():
     assert build.chain([[a, b], [b, a]]) == [[a, b, a]]
 
 
+# A 2 km banned line due north at lon 77.2 (0.001° lat ≈ 111 m).
+BANNED = [(28.50, 77.2), (28.518, 77.2)]
+M_LON = 1 / (111_320 * 0.8788)                    # degrees of lon per metre at 28.5°N
+
+
+def _drop(*legal):
+    return build.drop_ambiguous(BANNED, build.legal_index(list(legal)))
+
+
+def test_elevated_over_a_ground_road_is_dropped():
+    # The legal road below, same alignment, under the middle 1 km.
+    # Cut: the 1 km plus up to AMBIGUOUS_M past each of its ends.
+    kept, amb, _ = _drop([(28.5045, 77.2), (28.5135, 77.2)])
+    assert 1000 < amb <= 1000 + 2 * build.AMBIGUOUS_M
+    assert len(kept) == 2
+    assert abs(sum(build.length_m(k) for k in kept) + amb - build.length_m(BANNED)) < 1
+
+
+def test_service_lane_10m_away_is_dropped_whole():
+    lane = [(28.49, 77.2 + 10 * M_LON), (28.52, 77.2 + 10 * M_LON)]
+    kept, amb, _ = _drop(lane)
+    assert kept == [] and amb > 1990
+
+
+def test_legal_road_40m_away_is_kept():
+    road = [(28.49, 77.2 + 40 * M_LON), (28.52, 77.2 + 40 * M_LON)]
+    assert _drop(road) == ([BANNED], 0.0, 0.0)
+
+
+def test_crossing_roads_and_touching_ramp_are_kept():
+    # Cross streets every ~40 m under the banned line: always within
+    # AMBIGUOUS_M of it, never heading along it.
+    crossings = [[(28.5 + k * 0.00036, 77.199), (28.5 + k * 0.00036, 77.201)] for k in range(50)]
+    # A ramp leaving the banned line's end at 20°: alongside < AMBIGUOUS_MIN_M.
+    ramp = [BANNED[1], (28.518 + 0.003 * 0.94, 77.2 + 0.003 * 0.34 * 111_320 * M_LON)]
+    assert _drop(*crossings, ramp) == ([BANNED], 0.0, 0.0)
+
+
+def test_short_piece_between_two_cuts_is_a_sliver():
+    # Legal roads alongside 28.502–28.508 and 28.5098–28.516: 200 m between
+    # them, ~150 m once each cut reaches AMBIGUOUS_M past its road's end.
+    kept, amb, sliver = _drop([(28.502, 77.2), (28.508, 77.2)], [(28.5098, 77.2), (28.516, 77.2)])
+    assert 140 < sliver < 170
+    assert len(kept) == 2                         # the line's two ends, however short
+
+
+def test_car_legal():
+    assert build.car_legal({"highway": "trunk"}) and build.car_legal({"highway": "motorway_link"})
+    assert build.car_legal({"highway": "service"})
+    assert not build.car_legal({"highway": "service", "access": "private"})
+    assert not build.car_legal({"highway": "footway"})
+    assert not build.car_legal({"highway": "motorway", "motorcycle": "no"})
+
+
+def test_legal_ways_skip_banned_ways_and_their_ramps():
+    banned_mw = way(1, name="Some Expressway")
+    split_off = way(2, name="Some Expressway")           # split from way 1 since the snapshot
+    ramp = {"id": 3, "type": "way", "tags": {"highway": "motorway_link"},
+            "geometry": [{"lat": 28.505, "lon": 77.2}, {"lat": 28.505, "lon": 77.21}]}
+    banned_mw["geometry"].insert(1, {"lat": 28.505, "lon": 77.2})
+    other_link = way(4, highway="trunk_link", lat=28.6)
+    service = way(5, highway="service")
+    roads = [{"name": "Some Expressway (NE-9)", "status": "banned",
+              "select": {"name": ["Some Expressway"], "highway": ["motorway"], "bbox": [28, 77, 29, 78]}}]
+    legal = build.legal_ways([banned_mw, split_off, ramp, other_link, service], {1: "Some Expressway (NE-9)"},
+                             {1: banned_mw}, roads)
+    assert sorted(legal) == [4, 5]
+
+
+def test_matcher_constants_match_the_app():
+    swift = (REPO / "TripperDashPP" / "Navigation" / "MotorcycleBans.swift").read_text(encoding="utf-8")
+    for name, value in (("maxOffsetMeters", build.MAX_OFFSET_M), ("maxBearingDegrees", build.MAX_BEARING_DEG),
+                        ("minRunMeters", build.MIN_RUN_M)):
+        assert f"static let {name}: Double = {value:g}\n" in swift, name
+    # The kept junction stretches must stay unmatchable, even two in a row.
+    assert 2 * (build.AMBIGUOUS_MIN_M + 2 * build.MAX_OFFSET_M) < build.MIN_RUN_M
+    assert build.AROUND_M >= build.AMBIGUOUS_M
+
+
 def test_tag_banned_needs_a_car_road_and_respects_motorcycle_yes():
     assert build.tag_banned({"highway": "motorway", "motorcycle": "no"})
     assert build.tag_banned({"highway": "trunk", "motor_vehicle": "no"})

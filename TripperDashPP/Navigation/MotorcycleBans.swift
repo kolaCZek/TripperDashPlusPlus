@@ -14,6 +14,14 @@
 //  higher `version` of the bundled and the downloaded copy. Only the
 //  whole-country file is fetched; no location is sent.
 //
+//  The match is 2-D, so it can't tell a closed road from a legal one right
+//  beside or under it. The build leaves such stretches out of the list
+//  (a legal route must never fail): wherever a legal car road runs within
+//  maxOffsetMeters + 5 m, heading along it, for 100 m or more. So a banned
+//  elevated road over a legal one, or one with a legal service lane closer
+//  than that, is not caught there. The three constants below are mirrored
+//  in build.py (a pytest fails if they drift).
+//
 
 import CoreLocation
 import Foundation
