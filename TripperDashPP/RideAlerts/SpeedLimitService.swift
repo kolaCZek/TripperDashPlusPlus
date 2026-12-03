@@ -98,6 +98,8 @@ nonisolated struct SegmentGrid: Sendable {
     nonisolated struct Hit: Equatable, Sendable {
         /// Index into the `lines` array the grid was built from.
         let line: Int
+        /// Segment `segment → segment + 1` of that line.
+        let segment: Int
         let distanceMeters: Double
     }
 
@@ -191,7 +193,6 @@ nonisolated struct SegmentGrid: Sendable {
         let r0 = Self.index(p.latitude, originLat, cellLatDeg)
         let c0 = Self.index(lon, originLon, cellLonDeg)
         var best: Hit?
-        var bestSeg = 0
         for r in (r0 - 1)...(r0 + 1) {
             for c in (c0 - 1)...(c0 + 1) {
                 guard let refs = cells[Self.key(r, c)] else { continue }
@@ -201,11 +202,10 @@ nonisolated struct SegmentGrid: Sendable {
                     let d = SpeedLimitService.distancePointToSegment(p, line[i], line[i + 1])
                     if let b = best {
                         guard d < b.distanceMeters
-                                || (d == b.distanceMeters && (li, i) < (b.line, bestSeg))
+                                || (d == b.distanceMeters && (li, i) < (b.line, b.segment))
                         else { continue }
                     }
-                    best = Hit(line: li, distanceMeters: d)
-                    bestSeg = i
+                    best = Hit(line: li, segment: i, distanceMeters: d)
                 }
             }
         }

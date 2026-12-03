@@ -1847,6 +1847,9 @@ final class AppStatus {
                                                    timeout: ActiveNavigator.routeRequestTimeout,
                                                    isStillLive: isLive)
             } catch {
+                if case RoutingError.onlyRoadsClosedToMotorcycles = error {
+                    return "\(error.localizedDescription) Your current route is unchanged."
+                }
                 return "Couldn't find a route to \(dest). Your current route is unchanged."
             }
             guard isLive(), await nav.replacePlan(plan) else {
@@ -1864,6 +1867,9 @@ final class AppStatus {
                                                        timeout: ActiveNavigator.routeRequestTimeout,
                                                        isStillLive: { [weak self] in self?.isFreeRiding == true })
                 } catch {
+                    if case RoutingError.onlyRoadsClosedToMotorcycles = error {
+                        return "\(error.localizedDescription) Free ride continues."
+                    }
                     return "Couldn't find a route to \(dest). Free ride continues."
                 }
                 guard isFreeRiding, plan.isComputed else { return "Your ride changed. Nothing was started." }
@@ -2079,7 +2085,7 @@ final class AppStatus {
     /// and NavigationStore preferences. Done once, from `init`.
     private func wireNavigation() {
         // ETA-only refresh + an off-route reroute with no GPS course yet:
-        // both read `.first` only, so no alternates, and a hard timeout —
+        // both read `.first` only (the best legal route), and a hard timeout —
         // MKDirections has none, and the dash shows "recalculating" for as
         // long as a reroute waits. (With a course, the reroute asks the
         // alternatives hook below to pick a road ahead.)

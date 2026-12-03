@@ -17,6 +17,7 @@ for f in $(find . -type f | sed 's#^\./##' | sort); do
     *.css)  up "$f" "$f" "text/css;charset=utf-8" "$HTML" ;;
     *.xml)  up "$f" "$f" "application/xml;charset=utf-8" "public,max-age=3600" ;;
     *.txt)  up "$f" "$f" "text/plain;charset=utf-8" "public,max-age=3600" ;;
+    *.json) up "$f" "$f" "application/json" "public,max-age=3600" ;;
     *.woff2) up "$f" "$f" font/woff2 "public,max-age=31536000,immutable" ;;
     *.webp) up "$f" "$f" image/webp "$ASSET" ;;
     *.png)  up "$f" "$f" image/png "$ASSET" ;;

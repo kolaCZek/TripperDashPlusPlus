@@ -1,0 +1,2523 @@
+{
+ "country": "IN",
+ "roads": [
+  {
+   "name": "Ahmedabad–Vadodara Expressway (NE-1)",
+   "status": "banned",
+   "note": "News + MoRTH policy; no gazette located",
+   "evidence": [
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Ahmedabad – Vadodara, 93 km, Completed, Gujarat\""
+    },
+    {
+     "url": "https://sandesh.com/gujarat/news/maru-saher-maru-gaam/ahmedabad/violation-of-rules-on-baroda-expressway-video-of-bike-running-despite-ban-goes-viral",
+     "type": "news",
+     "date": null,
+     "quote": "(Gujarati, translated) On the Ahmedabad-Vadodara expressway \"speeds are very high, so entry of two-wheelers such as bikes or scooters is strictly prohibited\"; viral video shows bikes despite the ban."
+    },
+    {
+     "url": "https://pib.gov.in/pressreleasepage.aspx?prid=1777237",
+     "type": "govt",
+     "date": "2021-12-02",
+     "quote": "MoRTH (Lok Sabha reply): \"For access controlled expressways, two wheelers are not allowed on Expressways as good industry practice and codal provisions... As per Gazette notification dated 15.01.2021, entry of two wheelers is prohibited on Delhi-Meerut expressway.\""
+    }
+   ],
+   "select": {
+    "name": [
+     "Ahmadabad Vadodara Expressway"
+    ],
+    "ref": [
+     "NE1"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     22.345,
+     72.609,
+     23.008,
+     73.211
+    ]
+   }
+  },
+  {
+   "name": "Delhi Eastern Peripheral Expressway (NE-2)",
+   "status": "banned",
+   "note": "Gazette G.S.R. 571(E) 14 Jun 2018 and 15 Jan 2021; upheld by Delhi HC",
+   "evidence": [
+    {
+     "url": "https://delhihighcourt.nic.in/app/showFileJudgment/59406112024CW153922024_122803.pdf",
+     "type": "court",
+     "date": "2024-11-06",
+     "quote": "Delhi HC, W.P.(C) 15392/2024 & 15120/2024 (petitions against the ban dismissed), quoting NHAI RTI reply: \"two wheelers, three wheelers and other slow moving vehicles like tractors etc. are not allowed as per the Gazette Notifications dated 15.01.2021 and dated 14.06.2018. Under Section 35 of The Control of National Highways (Land and Traffic) Act, 2002 the slow moving vehicles are prohibited from using the DME & EPE.\" (DME = Delhi-Meerut Expressway)"
+    },
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Eastern Peripheral Expressway, 136 km, Completed, Haryana, Uttar Pradesh\""
+    }
+   ],
+   "select": {
+    "name": [
+     "Delhi Eastern Peripheral Expressway",
+     "Delhi Peripheral Expressway"
+    ],
+    "ref": [
+     "NE-2",
+     "NE2"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     28.078,
+     77.084,
+     28.937,
+     77.631
+    ]
+   }
+  },
+  {
+   "name": "Delhi–Meerut Expressway (NE-3)",
+   "status": "banned",
+   "note": "Gazette 15 Jan 2021; expressway (inner) carriageway only, the outer NH-9 lanes in Delhi stay open",
+   "evidence": [
+    {
+     "url": "https://pib.gov.in/pressreleasepage.aspx?prid=1777237",
+     "type": "govt",
+     "date": "2021-12-02",
+     "quote": "MoRTH (Lok Sabha reply): \"For access controlled expressways, two wheelers are not allowed on Expressways as good industry practice and codal provisions... As per Gazette notification dated 15.01.2021, entry of two wheelers is prohibited on Delhi-Meerut expressway.\""
+    },
+    {
+     "url": "https://delhihighcourt.nic.in/app/showFileJudgment/59406112024CW153922024_122803.pdf",
+     "type": "court",
+     "date": "2024-11-06",
+     "quote": "Delhi HC, W.P.(C) 15392/2024 & 15120/2024 (petitions against the ban dismissed), quoting NHAI RTI reply: \"two wheelers, three wheelers and other slow moving vehicles like tractors etc. are not allowed as per the Gazette Notifications dated 15.01.2021 and dated 14.06.2018. Under Section 35 of The Control of National Highways (Land and Traffic) Act, 2002 the slow moving vehicles are prohibited from using the DME & EPE.\" (DME = Delhi-Meerut Expressway)"
+    },
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Delhi Meerut Expressway, 97 km, Completed, Delhi, Uttar Pradesh\""
+    },
+    {
+     "url": "https://timesofindia.indiatimes.com/india/union-minister-nitin-gadkari-asks-delhi-police-to-strictly-enforce-ban-on-2-3-wheelers-on-high-speed-corridors/articleshow/122277993.cms",
+     "type": "news",
+     "date": "2025-07-06",
+     "quote": "Similarly, a Jan 2021 notification prohibits these vehicles on the Delhi-Meerut Expressway."
+    }
+   ],
+   "select": {
+    "name": [
+     "Delhi - Meerut Expressway",
+     "Delhi-Meerut Expressway"
+    ],
+    "ref": [
+     "NE3"
+    ],
+    "highway": [
+     "motorway"
+    ],
+    "bbox": [
+     28.578,
+     77.236,
+     28.933,
+     77.677
+    ]
+   }
+  },
+  {
+   "name": "Delhi–Mumbai Expressway, Delhi–Vadodara (NE-4)",
+   "status": "banned",
+   "note": "NHAI gazette 16 Feb 2023 (Sohna–Dausa); later sections per the same corridor policy",
+   "evidence": [
+    {
+     "url": "https://news18.com/news/india/life-in-fast-lane-notification-issued-to-bar-entry-of-slow-moving-vehicles-on-delhi-mumbai-expressway-7109755.html",
+     "type": "news",
+     "date": "2023-02-18",
+     "quote": "Two-wheelers, including motorcycles and scooters... have been barred from entry on the newly launched phase 1 of the Delhi-Mumbai expressway, as NHAI issued a gazette notification... Dated February 16."
+    },
+    {
+     "url": "https://auto.economictimes.indiatimes.com/news/industry/nhai-prohibits-slow-moving-vehicles-including-2-wheelers-on-delhi-mumbai-expressway/98063304",
+     "type": "news",
+     "date": null,
+     "quote": "Two-wheelers, including motorcycles and scooters, three-wheelers... have been barred from entry onto the newly launched phase 1 of the Delhi-Mumbai expressway. NHAI has issued a gazette notification."
+    },
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Delhi - Mumbai EXP, 1445 km, Partially completed, partial length under implementation\"; Annex-II Rajasthan: \"394 km completed and 47 km under construction\""
+    },
+    {
+     "url": "https://deshgujarat.com/2026/08/25/delhi-mumbai-expressway-limkheda-godhra-stretch-opens-on-trial-basis",
+     "type": "news",
+     "date": "2026-08-25",
+     "quote": "Around 55-km stretch of the Delhi-Mumbai Expressway in Gujarat, connecting Limkheda to Godhra, has been unofficially opened (Packages 27 and 28)."
+    }
+   ],
+   "select": {
+    "name": [
+     "Delhi - Vadodara Expressway",
+     "Delhi–Mumbai Expressway दिल्ली-मुंबई एक्सप्रेसवे"
+    ],
+    "ref": [
+     "NE-4",
+     "NE4"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     22.441,
+     73.098,
+     28.324,
+     77.172
+    ]
+   }
+  },
+  {
+   "name": "Delhi–Mumbai Expressway, Vadodara–Mumbai (NE-4)",
+   "status": "banned",
+   "note": "MoRTH policy (PIB 2 Dec 2021): no two-wheelers on access-controlled expressways; no road-specific notice found",
+   "evidence": [
+    {
+     "url": "https://www.ndtv.com/india-news/pm-modi-inaugurates-150-km-key-stretch-of-vadodara-mumbai-expressway-12018313",
+     "type": "news",
+     "date": null,
+     "quote": "With PM Modi inaugurating two sections of the Vadodara-Mumbai Expressway, approximately 150 km of this 379-km-long expressway has now become operational... Vadodara to Bharuch and Ankleshwar, and from Surat to Navsari."
+    },
+    {
+     "url": "https://pib.gov.in/Pressreleaseshare.aspx?PRID=1943194&lang=2&reg=48",
+     "type": "govt",
+     "date": "2023-07-27",
+     "quote": "Greenfield Expressways: \"1.B Vadodara – Mumbai EXP 450 km, Gujarat, Dadra and Nagar Haveli, Maharashtra\""
+    },
+    {
+     "url": "https://pib.gov.in/pressreleasepage.aspx?prid=1777237",
+     "type": "govt",
+     "date": "2021-12-02",
+     "quote": "MoRTH (Lok Sabha reply): \"For access controlled expressways, two wheelers are not allowed on Expressways as good industry practice and codal provisions... As per Gazette notification dated 15.01.2021, entry of two wheelers is prohibited on Delhi-Meerut expressway.\""
+    }
+   ],
+   "select": {
+    "name": [
+     "Mumbai - Vadodara Expressway"
+    ],
+    "ref": [
+     "NE4",
+     "NE-4"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     19.471,
+     72.826,
+     22.481,
+     73.138
+    ]
+   }
+  },
+  {
+   "name": "DND–Faridabad–Sohna Expressway (NH-148NA)",
+   "status": "banned",
+   "note": "MoRTH policy (PIB 2 Dec 2021): no two-wheelers on access-controlled expressways; no road-specific notice found",
+   "evidence": [
+    {
+     "url": "https://pib.gov.in/Pressreleaseshare.aspx?PRID=1943194&lang=2&reg=48",
+     "type": "govt",
+     "date": "2023-07-27",
+     "quote": "\"1.C Delhi - Faridabad – Sohna EXP 91 km, Delhi, Haryana, Uttar Pradesh\" (listed under Greenfield Expressways)"
+    },
+    {
+     "url": "https://timesofindia.indiatimes.com/city/delhi/dnd-sohna-eway-set-to-be-inaugurated-soon-may-cut-travel-time-by-2-hours/articleshow/135053435.cms",
+     "type": "news",
+     "date": "2026-10-19",
+     "quote": "The final stretch of DND-Jaitpur-Faridabad-Palwal-Sohna expressway corridor has been completed... The total length of the section of DND–Faridabad–Sohna Access Controlled Highway is 59km while the stretch of Delhi-Mumbai Expressway between DND Flyway and Jaitpur is 9km."
+    },
+    {
+     "url": "https://pib.gov.in/PressReleasePage.aspx?PRID=1777237&lang=2&reg=3",
+     "type": "govt",
+     "date": "2021-12-02",
+     "quote": "For access controlled expressways, two wheelers are not allowed on Expressways as good industry practice and codal provisions ... As per Gazette notification dated 15.01.2021, entry of two wheelers is prohibited on Delhi-Meerut expressway."
+    },
+    {
+     "url": "https://www.thehindu.com/news/cities/Delhi/delhi-high-court-upholds-ban-on-two-wheelers-on-expressways/article68863059.ece",
+     "type": "court",
+     "date": "2024-11",
+     "quote": "two-wheelers, three-wheelers, and other slow-moving vehicles ... are prohibited as per the Gazette Notifications dated June 14, 2018, and January 15, 2021 [Delhi-Meerut Expressway and Eastern Peripheral Expressway]"
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/DND%E2%80%93KMP_Expressway",
+     "type": "other",
+     "date": null,
+     "quote": "Maintained by National Highways Authority of India (NHAI) ... spur (branch) of Delhi–Mumbai Expressway ... remaining 9 km part from Mithapur to DND opened on 23 August 2026."
+    }
+   ],
+   "select": {
+    "name": [
+     "DND-KMP Expressway",
+     "DND KMP Expressway"
+    ],
+    "ref": [
+     "NH148NA"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link",
+     "trunk"
+    ],
+    "bbox": [
+     28.144,
+     77.137,
+     28.601,
+     77.365
+    ]
+   }
+  },
+  {
+   "name": "Jaipur–Dausa–Bandikui Expressway",
+   "status": "banned",
+   "note": "News: motorcycles prohibited since the July 2025 opening; no gazette located",
+   "evidence": [
+    {
+     "url": "https://patrika.com/en/national-news/delhi-mumbai-expressway-jaipur-bandikui-link-opens-delhi-now-just-3-hours-away-19716338",
+     "type": "news",
+     "date": null,
+     "quote": "66.91-km Bandikui-Jaipur Expressway... \"During the trial period, no vehicles will be stopped except tractors, motorcycles, and other prohibited vehicles.\""
+    },
+    {
+     "url": "https://trendkia.com/en/rajasthan/bikers-flout-rules-on-jaipur-bandikui-expressway-injure-toll-staff-and-escape-31339",
+     "type": "news",
+     "date": null,
+     "quote": "Seven individuals on three motorcycles illegally accessed the restricted Jaipur-Bandikui Expressway... Despite stringent government directives banning two-wheelers from using the expressway."
+    }
+   ],
+   "select": {
+    "name": [
+     "Jaipur - Bandikui Expressway"
+    ],
+    "ref": [
+     "NE4C"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     26.856,
+     75.907,
+     27.015,
+     76.555
+    ]
+   }
+  },
+  {
+   "name": "Delhi–Amritsar–Katra Expressway (NE-5)",
+   "status": "banned",
+   "note": "Gazette ban covers the whole NE-5 alignment",
+   "evidence": [
+    {
+     "url": "https://egazette.gov.in/WriteReadData/2024/257736.pdf",
+     "type": "gazette",
+     "date": "2024-09-27",
+     "quote": "NHAI s.35 notification, Gazette 7 Oct 2024: \"the following classes of vehicles are prohibited from using the Delhi-Amritsar-Katra Expressway (NE-5); (i) Motor Cycles (including scooters and other-wheelers)...\" (covers alignment from KMP near Jasore Kheri through Haryana and Punjab to its junction with NH-54)"
+    },
+    {
+     "url": "https://iaspoint.com/progress-on-delhi-amritsar-katra-expressway-corridor/",
+     "type": "other",
+     "date": "2026-07-17",
+     "quote": "On 17 July 2026, packages 1–5 (157.92 km in Jind, Haryana) and package 6 (30.9 km in Jalandhar, Punjab) of the Delhi–Amritsar–Katra Expressway were inaugurated, opening 188.82 km."
+    },
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Delhi - Amritsar - Katra EXP, 680 km, Partially completed, partial length under implementation and awarded, not appointed\""
+    }
+   ],
+   "select": {
+    "name": [
+     "Delhi - Amritsar - Katra Expressway"
+    ],
+    "ref": [
+     "NE5"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     28.776,
+     75.378,
+     32.453,
+     76.901
+    ]
+   }
+  },
+  {
+   "name": "Kanpur–Lucknow Expressway (NE-6)",
+   "status": "banned",
+   "note": "NHAI/police: complete two- and three-wheeler ban since opening (Jul 2026)",
+   "evidence": [
+    {
+     "url": "https://hindustantimes.com/cities/lucknow-news/first-fatal-crash-on-lko-knp-expressway-triggers-safety-review-police-patrols-deployed-101784216349006.html",
+     "type": "news",
+     "date": null,
+     "quote": "Two young men on a motorcycle... allegedly entered the expressway through the Darogakhera–Junabganj access point... despite a complete ban on two and three-wheelers."
+    },
+    {
+     "url": "https://bhaskarenglish.in/local/uttar-pradesh/lucknow/news/lucknow-kanpur-expressway-ai-cameras-toll-increase-rajnath-singh-nitin-gadkari-138422244.html",
+     "type": "news",
+     "date": null,
+     "quote": "\"No bikes on Lucknow-Kanpur Expressway\"... \"Two-wheelers will not be allowed on the expressway.\""
+    },
+    {
+     "url": "https://hindustantimes.com/cities/lucknow-news/union-minister-gadkari-to-open-lucknow-kanpur-expressway-review-nh-projects-101783880198407-amp.html",
+     "type": "news",
+     "date": null,
+     "quote": "The fully access-controlled expressway, which will be opened to traffic from July 14..."
+    }
+   ],
+   "select": {
+    "name": [
+     "Kanpur-Lucknow Expressway"
+    ],
+    "ref": [
+     "NE6"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     26.444,
+     80.424,
+     26.738,
+     80.864
+    ]
+   }
+  },
+  {
+   "name": "Bengaluru–Chennai Expressway (NE-7)",
+   "status": "banned",
+   "note": "Gazette Sep 2025 covers the whole NE-7",
+   "evidence": [
+    {
+     "url": "https://egazette.gov.in/WriteReadData/2025/268925.pdf",
+     "type": "gazette",
+     "date": "2025-09-09",
+     "quote": "NHAI notification under s.35 Control of NH (Land & Traffic) Act 2002, Gazette 26 Dec 2025 (Hindi+English): \"the following classes of vehicles are prohibited from using the Bangalore Chennai Expressway (NE-07): i. Motorcycles (including scooters and other wheelers); ii. Three wheelers...\" (Hindi: \"मोटरसाइकिल (स्कूटर एवं अन्य दोपहिया सहित)\" = motorcycles incl. scooters and other two-wheelers)"
+    },
+    {
+     "url": "https://economictimes.indiatimes.com/news/bengaluru-news/dont-use-bengaluru-chennai-expressway-its-not-safe-nhai-warns-two-wheeler-riders-as-four-die-in-an-accident/printarticle/118697663.cms",
+     "type": "news",
+     "date": null,
+     "quote": "The National Highways Authority of India has banned two-wheelers from entering the Bengaluru-Chennai expressway on the Karnataka side after a major accident."
+    },
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Bengaluru - Chennai EXP, 262 km, Partially completed, partial length under implementation\""
+    }
+   ],
+   "select": {
+    "name": [
+     "Bengaluru - Chennai Expressway",
+     "Bengaluru Chennai Expressway",
+     "Chennai To Bangalore Expressway NE 7",
+     "Chennai to Bangalore Expressway",
+     "Bengaluru - Chennai Expressway NE 7",
+     "Bangalore - Chennai Expressway NE 7",
+     "Chennai to Banglore Expressway",
+     "Chennai to Bangalore Expressway NE 7"
+    ],
+    "ref": [
+     "NE7",
+     "NE 7"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     12.896,
+     77.802,
+     13.224,
+     80.005
+    ]
+   }
+  },
+  {
+   "name": "Ahmedabad–Dholera Expressway (NE-8)",
+   "status": "banned",
+   "note": "News: two-wheeler entry ban; OSM already tags motorcycle=no",
+   "evidence": [
+    {
+     "url": "https://www.gujaratfirst.com/videos/ahmedabad-dholera-expressway-wrong-side-bike-video-viral-despite-two-wheeler-ban/343999/",
+     "type": "news",
+     "date": null,
+     "quote": "(Gujarati, translated) Video shows rule violations on the Ahmedabad-Dholera Expressway \"despite a ban on entry of two-wheeler vehicles\"."
+    },
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Ahmedabad - Dholera EXP, 109 km, Completed, Gujarat\""
+    }
+   ],
+   "select": {
+    "name": [
+     "Ahmedabad–Dholera Expressway"
+    ],
+    "ref": [
+     "NE8"
+    ],
+    "highway": [
+     "motorway"
+    ],
+    "bbox": [
+     22.021,
+     72.08,
+     22.966,
+     72.505
+    ]
+   }
+  },
+  {
+   "name": "Urban Extension Road-II (UER-II, NH-344M)",
+   "status": "banned",
+   "keep_alongside": true,
+   "note": "Main carriageway only; service lanes open",
+   "evidence": [
+    {
+     "url": "https://egazette.gov.in/WriteReadData/2024/251336.pdf",
+     "type": "gazette",
+     "date": "2024-01-11",
+     "quote": "NHAI s.35 notification, Gazette 13 Jan 2024: prohibits \"Motor Cycles (including scooters and other-wheelers)\", three-wheelers, NMV, tractors, MAHTV, quadricycles on (a) NH-344M [UER-II] NH-44 Bankoli - Narela - Mundka - Najafgarh - Dwarka - NH-248BB, (b) NH-248BB [Dwarka Expressway] Shiv Murti - Bharthal Chowk - Kherki Daula, (c) Delhi-Gurugram section of NH-48 Km 14+300 (RTR flyover) - Km 42+000 (Kherki Daula plaza)"
+    },
+    {
+     "url": "https://ndtv.com/delhi-news/2-wheelers-autos-barred-delhi-pushes-safety-1st-model-for-uer-ii-corridor-9134719",
+     "type": "news",
+     "date": "2025-08-22",
+     "quote": "\"Two-wheelers, three-wheelers, and slow-moving vehicles will not be allowed on the main carriageway\"; UER-II inaugurated by PM on August 17 (2025)."
+    },
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"UER II, 75 km, Completed, Delhi, Haryana\""
+    },
+    {
+     "url": "https://hindustantimes.com/cities/delhi-news/ban-on-bikes-autos-to-be-enforced-strictly-at-uer-ii-say-delhi-officials-101766600553084.html",
+     "type": "news",
+     "date": "2025-12-25",
+     "quote": "Authorities concerned will step up safety standards and enforcement on the newly developed Urban Extension Road II (UER-II), with emphasis on halting access to two-wheelers and three-wheelers"
+    }
+   ],
+   "select": {
+    "name": [
+     "Urban Extension Road-II"
+    ],
+    "ref": [
+     "NH344M"
+    ],
+    "highway": [
+     "trunk"
+    ],
+    "bbox": [
+     28.528,
+     76.974,
+     28.83,
+     77.151
+    ]
+   }
+  },
+  {
+   "name": "Dwarka Expressway (NH-248BB)",
+   "status": "banned",
+   "keep_alongside": true,
+   "note": "Main carriageway only; service roads open",
+   "evidence": [
+    {
+     "url": "https://egazette.gov.in/WriteReadData/2024/251336.pdf",
+     "type": "gazette",
+     "date": "2024-01-11",
+     "quote": "NHAI s.35 notification, Gazette 13 Jan 2024: prohibits \"Motor Cycles (including scooters and other-wheelers)\", three-wheelers, NMV, tractors, MAHTV, quadricycles on (a) NH-344M [UER-II] NH-44 Bankoli - Narela - Mundka - Najafgarh - Dwarka - NH-248BB, (b) NH-248BB [Dwarka Expressway] Shiv Murti - Bharthal Chowk - Kherki Daula, (c) Delhi-Gurugram section of NH-48 Km 14+300 (RTR flyover) - Km 42+000 (Kherki Daula plaza)"
+    },
+    {
+     "url": "https://pib.gov.in/PressReleasePage.aspx?PRID=2014580",
+     "type": "govt",
+     "date": "2024-03-14",
+     "quote": "NHAI: \"vehicles such as two/three wheelers and non-motorized vehicles have been prohibited from using the corridor. Such vehicles can use the service lane provided on either side of the expressway.\""
+    },
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Dwarka Expressway, 29 km, Completed, Delhi, Haryana\""
+    },
+    {
+     "url": "https://indianexpress.com/article/cities/delhi/vehicles-wont-allowed-anymore-gurgaon-highway-stretches-10089221",
+     "type": "news",
+     "date": "2025-06-26",
+     "quote": "as well as the Dwarka Expressway from Kherki Daula to the Delhi border."
+    },
+    {
+     "url": "https://indianexpress.com/article/cities/delhi/no-autos-two-wheelers-allowed-dwarka-expressway-stretch-9212620",
+     "type": "news",
+     "date": "2024-03-13",
+     "quote": "No autos, two-wheelers allowed on newly opened Dwarka Expressway stretch"
+    }
+   ],
+   "select": {
+    "name": [
+     "Dwarka Expressway"
+    ],
+    "ref": [
+     "NH248BB"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     28.385,
+     76.94,
+     28.58,
+     77.132
+    ]
+   }
+  },
+  {
+   "name": "Delhi–Gurugram Expressway (NH-48, Km 14.3–42)",
+   "status": "banned",
+   "keep_alongside": true,
+   "note": "Km 14.3 (RTR flyover) to Km 42 (Kherki Daula) main carriageway; service roads open",
+   "evidence": [
+    {
+     "url": "https://egazette.gov.in/WriteReadData/2024/251336.pdf",
+     "type": "gazette",
+     "date": "2024-01-11",
+     "quote": "NHAI s.35 notification, Gazette 13 Jan 2024: prohibits \"Motor Cycles (including scooters and other-wheelers)\", three-wheelers, NMV, tractors, MAHTV, quadricycles on (a) NH-344M [UER-II] NH-44 Bankoli - Narela - Mundka - Najafgarh - Dwarka - NH-248BB, (b) NH-248BB [Dwarka Expressway] Shiv Murti - Bharthal Chowk - Kherki Daula, (c) Delhi-Gurugram section of NH-48 Km 14+300 (RTR flyover) - Km 42+000 (Kherki Daula plaza)"
+    },
+    {
+     "url": "https://timesofindia.indiatimes.com/city/delhi/gadkari-asks-delhi-police-to-strictly-enforce-ban-on-2-3-wheelers-on-high-speed-corridors/articleshow/122271149.cms",
+     "type": "news",
+     "date": null,
+     "quote": "Similarly, a notification was issued in Jan 2024 prohibiting these vehicles on UER-II, Delhi-Gurgaon and Dwarka expressways."
+    },
+    {
+     "url": "https://indianexpress.com/article/cities/delhi/vehicles-wont-allowed-anymore-gurgaon-highway-stretches-10089221",
+     "type": "news",
+     "date": "2025-06-26",
+     "quote": "Two-wheelers, including motorcycles and scooters ... are prohibited from using the main lanes of the Delhi-Jaipur Highway or National Highway-48 stretch from the Sirhaul border to Kherki Daula"
+    },
+    {
+     "url": "https://www.hindustantimes.com/cities/gurugram-news/70000-challans-spur-nhai-to-add-no-entry-signs-on-gurugram-highways-101788633168801.html",
+     "type": "news",
+     "date": "2026-09-06",
+     "quote": "NHAI's January 2024 order ... prohibits certain classes of vehicles from accessing NH 48 from Km 14+300 to Km 42+000 and the Dwarka expressway from Shiv Murti to Kherki Daula."
+    }
+   ],
+   "select": {
+    "way_ids": [
+     24973559,
+     25878292,
+     25878293,
+     25878294,
+     25878299,
+     25878300,
+     25878301,
+     25878303,
+     25878304,
+     25878305,
+     25878306,
+     25878307,
+     25878308,
+     25878311,
+     25878313,
+     25878314,
+     25878315,
+     25878316,
+     25878318,
+     25878319,
+     25878320,
+     25878323,
+     25878325,
+     25878328,
+     25878331,
+     27422278,
+     28616600,
+     28616601,
+     28616604,
+     28616605,
+     28616606,
+     31097489,
+     31097490,
+     40138011,
+     169321070,
+     169321071,
+     169321074,
+     169321075,
+     169321076,
+     169321077,
+     169324593,
+     188137530,
+     188137531,
+     190041491,
+     190041492,
+     190261045,
+     190261048,
+     190261052,
+     190261055,
+     190261057,
+     205771483,
+     205771485,
+     225718656,
+     532737436,
+     532740517,
+     544221623,
+     544221624,
+     544221625,
+     544221626,
+     586684183,
+     646301466,
+     646301469,
+     646301470,
+     646301473,
+     675122092,
+     689449086,
+     689449095,
+     753609123,
+     753609124,
+     753609125,
+     753609126,
+     753609127,
+     753609128,
+     764497608,
+     764497612,
+     842717609,
+     1057236580,
+     1057236587,
+     1057236588,
+     1057236589,
+     1183491326,
+     1201412916,
+     1203516200,
+     1203516201,
+     1203516202,
+     1203516203,
+     1285886164,
+     1285886694,
+     1312967329,
+     1312967331,
+     1312967332,
+     1312967333,
+     1314298275,
+     1314298276,
+     1508749203,
+     1508749204
+    ]
+   }
+  },
+  {
+   "name": "Badarpur Elevated Highway (NH-19, Km 16.1–20.5)",
+   "status": "banned",
+   "note": "NHAI s.35 gazette 23 Feb 2024; elevated carriageway only, Mathura Road below stays open",
+   "evidence": [
+    {
+     "url": "https://egazette.gov.in/WriteReadData/2024/252321.pdf",
+     "type": "gazette",
+     "date": "2024-02-16",
+     "quote": "NHAI s.35 notification, Gazette 23 Feb 2024: prohibits \"Motor Cycles (including scooters and other-wheelers)\" etc. on the \"Six lane Elevated Highway from Km 16+100 to Km 20+500 on Delhi-Agra Section of NH-2 (New NH-19)\" in Delhi/Haryana"
+    },
+    {
+     "url": "https://timesofindia.indiatimes.com/india/union-minister-nitin-gadkari-asks-delhi-police-to-strictly-enforce-ban-on-2-3-wheelers-on-high-speed-corridors/articleshow/122277993.cms",
+     "type": "news",
+     "date": "2025-07-06",
+     "quote": "the entry of two and three-wheelers has been prohibited on the main carriageway of the Badarpur Elevated Highway as per a Feb 16 notification."
+    }
+   ],
+   "select": {
+    "way_ids": [
+     170455027,
+     387683750,
+     581371938,
+     702121786,
+     843178843,
+     1184652573,
+     1184652574,
+     1184653690,
+     1184653691,
+     1184655602,
+     1184655603,
+     1184655605,
+     1184655606,
+     1282741995
+    ]
+   }
+  },
+  {
+   "name": "Delhi–Saharanpur–Dehradun Expressway",
+   "status": "banned",
+   "note": "Gazette for the Delhi elevated section Km 5.19–31.6; news for the rest of the corridor",
+   "evidence": [
+    {
+     "url": "https://egazette.gov.in/WriteReadData/2026/271735.pdf",
+     "type": "gazette",
+     "date": "2026-04-08",
+     "quote": "NHAI s.35 notification, Gazette 11 Apr 2026: \"prohibited from using the elevated section of Delhi Saharanpur National Highway NH709B, Phase-I from Km 5+190 to Km 31+600; (i) Motor Cycles (including scooters and other-wheelers)...\" (Phase-I = Akshardham Km 0 to EPE crossing near Khekra Km 31.6)"
+    },
+    {
+     "url": "https://www.news18.com/cities/dehradun/delhi-dehradun-expressway-bikes-autos-tractors-banned-this-is-the-speed-limit-for-cars-ws-l-10052395.html",
+     "type": "news",
+     "date": "2026-04-23",
+     "quote": "Bikes, autos, and tractors are banned on the Delhi-Dehradun Expressway."
+    },
+    {
+     "url": "https://www.ndtv.com/auto/delhi-dehradun-expressway-opens-but-not-for-two-wheelers-3-route-options-for-riders-11355071",
+     "type": "news",
+     "date": "2026-04-14",
+     "quote": "Delhi-Dehradun Expressway Opens, But Not For Two-Wheelers... motorcyclists will have to keep away from it."
+    },
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Delhi - Saharanpur - Dehradun, 264 km, Partially completed, partial length under implementation\""
+    },
+    {
+     "url": "https://gazettetracker.com/g/CG-DL-E-11042026-271735",
+     "type": "other",
+     "date": "2026-04-11",
+     "quote": "This notification prohibits specific classes of vehicles from using the elevated section of the Delhi Saharanpur National Highway NH709B, Phase-I, from Km 5+190 to Km 31+600"
+    }
+   ],
+   "select": {
+    "name": [
+     "Delhi-Dehradun Expressway",
+     "Delhi–Dehradun Expressway",
+     "Delhi–Saharanpur–Dehradun Expressway"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link",
+     "trunk"
+    ],
+    "bbox": [
+     28.615,
+     77.226,
+     30.282,
+     78.001
+    ]
+   }
+  },
+  {
+   "name": "Bengaluru–Mysuru Expressway (NH-275)",
+   "status": "banned",
+   "keep_alongside": true,
+   "note": "Main carriageway Km 18–135.3 since 1 Aug 2023; service road open",
+   "evidence": [
+    {
+     "url": "https://egazette.gov.in/WriteReadData/2023/247505.pdf",
+     "type": "gazette",
+     "date": "2023-07-12",
+     "quote": "NHAI s.35 notification, Gazette 21 Jul 2023: \"prohibited from using the Bangalore-Mysuru Access Controlled Highway (NH-275); (i) Motor Cycles (including scooters and other-wheelers)...\" (Km 18.000 Kengeri - Km 135.304 Manipal Hospital Jn, Mysuru)"
+    },
+    {
+     "url": "https://nhai.gov.in/nhai/sites/default/files/2023-08/Press_Release-Bengaluru_Mysuru.pdf",
+     "type": "govt",
+     "date": "2023-08-02",
+     "quote": "NHAI press release: \"NHAI has banned movement of 2/3-wheelers on Access Controlled Highway\"; toll-free service road available."
+    },
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Bengaluru – Mysuru, 119 km, Completed, Karnataka\""
+    }
+   ],
+   "select": {
+    "name": [
+     "Bengaluru-Mysuru Expressway",
+     "Bangalore - Mysore Expressway",
+     "Bengaluru-Mysuru Flyover"
+    ],
+    "highway": [
+     "motorway"
+    ],
+    "bbox": [
+     12.331,
+     76.641,
+     12.921,
+     77.487
+    ]
+   }
+  },
+  {
+   "name": "Mohali–Sirhind Greenfield Highway (NH-205AG)",
+   "status": "banned",
+   "note": "NHAI s.35 gazette 20 Nov 2026, Km 0–27.37. osm_missing: the only OSM ways with ref NH205AG look like the old Landran road (named \"landran chandigarh\", single carriageway), not the greenfield alignment; add way_ids once it is mapped",
+   "evidence": [
+    {
+     "url": "https://egazette.gov.in/WriteReadData/2026/278075.pdf",
+     "type": "gazette",
+     "date": "2026-10-13",
+     "quote": "NHAI s.35 notification, Gazette 20 Nov 2026: \"prohibited from using the National Highway 205AG from Km 0+000 to Km 27+370: 1. Motorcycles (including scooters and other two-wheelers)...\" (Mohali Sector 110/109 - NH-44 near Bhatmajra; access-controlled greenfield)"
+    },
+    {
+     "url": "https://pib.gov.in/PressReleasePage.aspx?PRID=2003467",
+     "type": "govt",
+     "date": "2024-02-07",
+     "quote": "PIB, Greenfield high-speed access-controlled corridors under Bharatmala, Annex-I: \"25 | Mohali - Sirhind - Khanna Bypass - Malerkotla - Barnala | Access Controlled corridor | 108 | Yet to be awarded | Punjab\""
+    }
+   ],
+   "select": {},
+   "osm_missing": true
+  },
+  {
+   "name": "Amritsar–Jamnagar Expressway, Sangaria–Santalpur (NH-754K)",
+   "status": "banned",
+   "note": "Gazette km 206.867–968.865 (Haryana/Rajasthan/Gujarat); Punjab section unclear, not included",
+   "evidence": [
+    {
+     "url": "https://egazette.gov.in/WriteReadData/2023/249939.pdf",
+     "type": "gazette",
+     "date": "2023-10-30",
+     "quote": "NHAI s.35 notification, Gazette 7 Nov 2023: \"the following classes of vehicles are prohibited from using this Sangaria-Santalpur section of Amritsar-Jamnagar Economic Corridor (754A); i. Motor Cycles (including scooters and other-wheelers)...\" (km 206.867-968.865, NH-54 near Chautala (Haryana) - Rajasthan - NH-27 near Santalpur (Gujarat))"
+    },
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Amritsar - Bhatinda - Jamnagar, 1070 km, Partially completed\"; Annex-II: \"6-lane Amritsar-Jamnagar Economic Corridor, 637 km (Rajasthan), Completed\""
+    }
+   ],
+   "select": {
+    "name": [
+     "Amritsar–Jamnagar Expressway"
+    ],
+    "ref": [
+     "NH754K"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     23.0,
+     69.0,
+     29.95,
+     76.0
+    ]
+   }
+  },
+  {
+   "name": "Trans-Haryana Expressway / Ambala–Kotputli (NH-152D)",
+   "status": "banned",
+   "note": "MoRTH policy (PIB 2 Dec 2021): no two-wheelers on access-controlled expressways; no road-specific notice found",
+   "evidence": [
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Ambala - Kotputli, 336 km, Partially completed, partial length under implementation, Haryana\""
+    },
+    {
+     "url": "https://pib.gov.in/PressReleasePage.aspx?PRID=2003467",
+     "type": "govt",
+     "date": "2024-02-07",
+     "quote": "PIB, Greenfield high-speed access-controlled corridors under Bharatmala, Annex-I: \"6 | Ambala - Kotputli | Access Controlled corridor | 313 | Completed | Haryana\""
+    },
+    {
+     "url": "https://pib.gov.in/PressReleasePage.aspx?PRID=1777237&lang=2&reg=3",
+     "type": "govt",
+     "date": "2021-12-02",
+     "quote": "For access controlled expressways, two wheelers are not allowed on Expressways as good industry practice and codal provisions ... As per Gazette notification dated 15.01.2021, entry of two wheelers is prohibited on Delhi-Meerut expressway."
+    }
+   ],
+   "select": {
+    "name": [
+     "Trans Haryana Expressway"
+    ],
+    "ref": [
+     "NH152D"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     28.069,
+     76.129,
+     30.079,
+     76.672
+    ]
+   }
+  },
+  {
+   "name": "Khammam–Devarapalli Expressway (NH-365BG)",
+   "status": "banned",
+   "note": "News: two-wheelers, autos and tractors not allowed; no gazette located",
+   "evidence": [
+    {
+     "url": "https://www.deccanchronicle.com/southern-states/telangana/khammam-devarapalli-highway-to-benefit-motorists-both-in-terms-of-time-money-1888367",
+     "type": "news",
+     "date": "2025-06-30",
+     "quote": "Two-wheelers, autos and tractors would not be allowed to ply on the highway... Autos and two-wheelers will have to continue travelling on the Jeelugumilli-Jangareddygudem old highway."
+    },
+    {
+     "url": "https://www.newindianexpress.com/states/telangana/2026/Aug/03/khammam-devarapalli-greenfield-highway-set-for-formal-inauguration",
+     "type": "news",
+     "date": "2026-08-03",
+     "quote": "The Khammam-Devarapalli access-controlled Greenfield Highway (NH-365BG)... stretch from Tallampadu to Devarapalli was unofficially opened on Sunday."
+    },
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Hyderabad Vishakhapatnam, 222 km, Partially completed, partial length under implementation\""
+    }
+   ],
+   "select": {
+    "name": [
+     "Khammam - Devarapalli Expressway"
+    ],
+    "ref": [
+     "NH365BG"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     17.024,
+     80.038,
+     17.256,
+     81.557
+    ]
+   }
+  },
+  {
+   "name": "Chittoor–Thatchur Expressway (NH-716B)",
+   "status": "banned",
+   "note": "MoRTH policy (PIB 2 Dec 2021): no two-wheelers on access-controlled expressways; no road-specific notice found",
+   "evidence": [
+    {
+     "url": "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2255273",
+     "type": "govt",
+     "date": "2026-04-24",
+     "quote": "NHAI has opened for traffic on a trial-run basis the 116 km long six-lane Access-controlled greenfield corridor Chittoor–Thatchur Highway section of NH-716B."
+    },
+    {
+     "url": "https://www.threads.com/@manachittooru/post/DGsyI6zpjEM/chittoor-thatchur-expresswayin-addition-to-sign-boards-speed-limits-are-painted-",
+     "type": "other",
+     "date": "2025-03-02",
+     "quote": "Social post (signboard photo): \"Bikes, Three wheelers are not allowed on this E-way\""
+    },
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Chittoor Thatchur, 116 km, Partially completed, partial length under implementation\""
+    }
+   ],
+   "select": {
+    "name": [
+     "Chitoor-Thatchur Expressway"
+    ],
+    "ref": [
+     "NH716B"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     13.121,
+     79.055,
+     13.371,
+     80.091
+    ]
+   }
+  },
+  {
+   "name": "Bengaluru Satellite Town Ring Road (STRR, NH-948A)",
+   "status": "banned",
+   "note": "MoRTH policy (PIB 2 Dec 2021): no two-wheelers on access-controlled expressways; no road-specific notice found. osm_missing: OSM maps the STRR as highway=construction or under NH648/NH948 refs shared with old roads; add way_ids once the open sections are identifiable",
+   "evidence": [
+    {
+     "url": "https://sansad.in/getFile/loksabhaquestions/annex/187/AU3258_bcP5x0.pdf?source=pqals",
+     "type": "govt",
+     "date": "2026-03-12",
+     "quote": "Lok Sabha USQ 3258, Annex-I (35 greenfield expressways/access-controlled corridors): \"Bangalore Ring Road, 280 km, Partially completed, partial length under implementation and awarded, not appointed, Karnataka\""
+    },
+    {
+     "url": "https://www.thehindu.com/news/cities/bangalore/nhai-to-collect-toll-fee-on-dabaspet-doddaballapur-stretch-of-satellite-town-ring-road-in-karnataka-starting-june-14/article68273198.ece",
+     "type": "news",
+     "date": "2024-06-10",
+     "quote": "The fee will be applicable to all private and commercial vehicles, with the exception of two-wheelers."
+    }
+   ],
+   "select": {
+    "name": [
+     "Satellite Town Ring Road",
+     "Satellite Towns Ring Road"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     12.613,
+     77.704,
+     13.105,
+     77.924
+    ]
+   },
+   "osm_missing": true
+  },
+  {
+   "name": "Jind–Gohana–Sonipat Expressway (NH-352A)",
+   "status": "banned",
+   "note": "MoRTH policy (PIB 2 Dec 2021): no two-wheelers on access-controlled expressways; no road-specific notice found",
+   "evidence": [
+    {
+     "url": "https://pib.gov.in/PressReleasePage.aspx?PRID=1777237&lang=2&reg=3",
+     "type": "govt",
+     "date": "2021-12-02",
+     "quote": "For access controlled expressways, two wheelers are not allowed on Expressways as good industry practice and codal provisions ... As per Gazette notification dated 15.01.2021, entry of two wheelers is prohibited on Delhi-Meerut expressway."
+    }
+   ],
+   "select": {
+    "name": [
+     "Jind - Gohana - Sonipat Expressway"
+    ],
+    "ref": [
+     "NH352A"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link",
+     "trunk"
+    ],
+    "bbox": [
+     29.132,
+     76.337,
+     29.343,
+     76.744
+    ]
+   }
+  },
+  {
+   "name": "Mumbai–Pune Expressway",
+   "status": "banned",
+   "note": "MSRDC: two-wheelers prohibited; the old NH-48 trunk road stays open",
+   "evidence": [
+    {
+     "url": "https://timesofindia.indiatimes.com/city/pune/over-1k-bikers-caught-speeding-down-eway/articleshow/64151450.cms",
+     "type": "news",
+     "date": null,
+     "quote": "Two- and three-wheelers and bullock carts are not allowed to ply on the expressway ... 'The teams catch the motorcycle riders plying on the expressway and send them back after imposing a fine,' [Highway Safety Patrol SP] said"
+    },
+    {
+     "url": "https://timesofindia.indiatimes.com/city/pune/helmetless-biker-dies-after-crash-on-expressway/articleshow/77175439.cms",
+     "type": "news",
+     "date": null,
+     "quote": "Two- and three-wheelers are banned on the expressway"
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/Mumbai%E2%80%93Pune_Expressway",
+     "type": "other",
+     "date": null,
+     "quote": "Pedestrians, pedal bicycles, two-wheelers, three-wheelers, bullock carts and tractors are not permitted"
+    },
+    {
+     "url": "https://timesofindia.indiatimes.com/city/pune/goods-vehicles-to-remain-barred-from-connecting-link-after-6-month-trial/articleshow/135218992.cms",
+     "type": "news",
+     "date": "2026-10-27",
+     "quote": "[Missing/Connecting Link] currently restricted to light motor vehicles, cars, SUVs, buses, minibuses and other passenger vehicles"
+    }
+   ],
+   "select": {
+    "name": [
+     "Mumbai - Pune Expressway",
+     "Mumbai - Pune Expressway Missing Link"
+    ],
+    "ref": [
+     "MPE",
+     "MPE;NH48"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     18.64,
+     73.083,
+     19.04,
+     73.751
+    ]
+   }
+  },
+  {
+   "name": "Samruddhi Mahamarg (Mumbai–Nagpur Expressway)",
+   "status": "banned",
+   "note": "MSRDC: two-wheelers prohibited",
+   "evidence": [
+    {
+     "url": "https://www.ndtv.com/india-news/maharashtra-fixes-new-speed-limit-on-mumbai-nagpur-expressway-3412696",
+     "type": "news",
+     "date": "2022-10-08",
+     "quote": "Two-wheelers, auto rickshaws and quadricycles would not be allowed on Mumbai-Nagpur Samruddhi Mahamarg, said a notification issued on October 4."
+    },
+    {
+     "url": "https://www.thehindu.com/news/national/maharashtra/mumbai-nagpur-expressway-now-operational-cuts-travel-time-by-10-hours/article69660977.ece",
+     "type": "news",
+     "date": "2025-06-06",
+     "quote": "With the 76 km final stretch now open, the 701 km Mumbai-Nagpur corridor is fully functional"
+    }
+   ],
+   "select": {
+    "name": [
+     "Maharashtra Samruddhi Mahamarg",
+     "Mumbai - Nagpur Expressway",
+     "Samruddhi Mahamarg",
+     "Samruddhi Mahamarg Mumbai - Nagpur Expressway"
+    ],
+    "ref": [
+     "ME-2"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     19.303,
+     73.152,
+     21.05,
+     79.015
+    ]
+   }
+  },
+  {
+   "name": "Atal Setu (Mumbai Trans Harbour Link)",
+   "status": "banned",
+   "note": "Two-wheelers prohibited since opening (Jan 2024)",
+   "evidence": [
+    {
+     "url": "https://mmrda.maharashtra.gov.in/sites/default/files/2024-04/faq_atal_setu_15-03-2024_final_1_1.pdf",
+     "type": "govt",
+     "date": "2024-03-15",
+     "quote": "Cycle, Two-Wheeler, Three-Wheeler, Animal Cart Vehicles and non-tollable vehicles ... are not allowed at MTHL Project."
+    },
+    {
+     "url": "https://www.thehindu.com/news/cities/mumbai/mumbai-police-top-speed-limit-for-four-wheelers-on-mthl-100-kmph-bikes-rickshaws-not-allowed/article67729540.ece",
+     "type": "news",
+     "date": "2024-01-10",
+     "quote": "motorbikes, autorickshaws and tractors won't be allowed on the sea bridge, the police said"
+    },
+    {
+     "url": "https://www.mmrda.maharashtra.gov.in/sites/default/files/2024-04/faq_atal_setu_15-03-2024_final_1_1.pdf",
+     "type": "govt",
+     "date": "2024-03-15",
+     "quote": "Cycle, Two-Wheeler, Three-Wheeler, Animal Cart Vehicles and non-tollable vehicles, modified vehicles, unregistered vehicles etc are not allowed at MTHL Project."
+    }
+   ],
+   "select": {
+    "name": [
+     "Atal Setu",
+     "Atal Setu Exit Ramp",
+     "Atal Setu Ramp",
+     "Eastern Freeway North - MTHL Ramp",
+     "Eastern Freeway South- MTHL Ramp",
+     "MTHL - Eastern Freeway North Ramp",
+     "MTHL - Eastern Freeway South Ramp",
+     "MTHL - Messant Road Ramp",
+     "Messant Road - MTHL Ramp",
+     "Mumbai Trans Harbour Link"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "way_ids": [
+     250491658,
+     848968690,
+     1084307347,
+     1084307349,
+     1084307350,
+     1084307352,
+     1286236090,
+     1286236092,
+     1289166102,
+     1289166103,
+     1335908334,
+     1339802164,
+     1339802165,
+     1339802166,
+     1339802167,
+     1339802174,
+     1339802176,
+     1339802177,
+     1497795903,
+     1497795904
+    ],
+    "bbox": [
+     18.917,
+     72.832,
+     19.02,
+     73.053
+    ]
+   }
+  },
+  {
+   "name": "Mumbai Coastal Road (south)",
+   "status": "banned",
+   "note": "Two-wheelers prohibited; OSM already tags motorcycle=no",
+   "evidence": [
+    {
+     "url": "https://www.mid-day.com/amp/mumbai/mumbai-news/article/mumbai-coastal-road-updates-mumbai-traffic-police-issue-guidelines-for-travel-check-entry-exit-details-speed-limits-and-vehicle-restrictions-23646628",
+     "type": "news",
+     "date": "2026-08-25",
+     "quote": "All types of two-wheelers, including scooters and mopeds, are also prohibited."
+    },
+    {
+     "url": "https://www.daijiworld.com/news/newsDisplay?newsID=1323817",
+     "type": "news",
+     "date": "2026-08-26",
+     "quote": "Two-wheelers of all kinds, including bicycles, mopeds, scooters ... will also not be permitted on the route [Coastal Road and Bandra-Worli Sea Link]"
+    },
+    {
+     "url": "https://www.freepressjournal.in/mumbai/mumbai-coastal-road-traffic-rules-police-issue-entry-exit-points-speed-limits-and-vehicle-restrictions",
+     "type": "news",
+     "date": "2026-08-26",
+     "quote": "The notice allows traffic between Marine Drive and Bandra Toll Plaza in both directions while banning certain vehicles including two-wheelers and heavy vehicles."
+    }
+   ],
+   "select": {
+    "name": [
+     "Mumbai Coastal Road",
+     "Mumbai Coastal Road - Phase I"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     18.923,
+     72.779,
+     19.037,
+     72.843
+    ]
+   }
+  },
+  {
+   "name": "Bandra–Worli Sea Link",
+   "status": "banned",
+   "note": "Two-wheelers prohibited (Mumbai Traffic Police). Way 51147593 (OSM name \"Western Express Highway\", motorcycle=no) is the Sea Link approach: it starts on the Sea Link flyover and only carries Sea Link traffic onto the Western Express Highway",
+   "evidence": [
+    {
+     "url": "https://www.daijiworld.com/news/newsDisplay?newsID=1323817",
+     "type": "news",
+     "date": "2026-08-26",
+     "quote": "The Mumbai Coastal Road and Bandra-Worli Sea Link ... Two-wheelers of all kinds ... will also not be permitted on the route."
+    },
+    {
+     "url": "https://www.freepressjournal.in/mumbai/mumbai-coastal-road-traffic-rules-police-issue-entry-exit-points-speed-limits-and-vehicle-restrictions",
+     "type": "news",
+     "date": "2026-08-26",
+     "quote": "The following vehicles are restricted from entering the Coastal Road and Sea Link: Two-wheelers, bicycles, mopeds, adapted vehicles and scooters, including scooters with sidecars."
+    },
+    {
+     "url": "https://www.hindustantimes.com/cities/mumbai-news/bike-rider-dodges-cops-enters-bandra-worli-sea-link-for-joyride-101724005705315.html",
+     "type": "news",
+     "date": "2024-08-19",
+     "quote": "two persons who entered the Bandra-Worli Sea Link (BWSL) on a two-wheeler by giving three police constables the slip"
+    }
+   ],
+   "select": {
+    "name": [
+     "Bandra Worli Sea Link Flyover",
+     "Rajiv Gandhi Sea Link"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "way_ids": [
+     39479159,
+     46171314,
+     48803903,
+     48803904,
+     48803915,
+     48803917,
+     48803920,
+     56252061,
+     56256372,
+     56683663,
+     56683664,
+     152203340,
+     152203341,
+     289540742,
+     289540743,
+     289540744,
+     492430206,
+     492430208,
+     492435240,
+     492435241,
+     1235442603,
+     1238867121,
+     51147593
+    ],
+    "bbox": [
+     18.993,
+     72.792,
+     19.071,
+     72.861
+    ]
+   }
+  },
+  {
+   "name": "Eastern Freeway (Mumbai)",
+   "status": "banned",
+   "keep_alongside": true,
+   "note": "Two-wheelers prohibited; OSM mostly tags motorcycle=no",
+   "evidence": [
+    {
+     "url": "https://www.thehindu.com/news/national/other-states/mumbai-eastern-freeway-thrown-open-to-public/article4811609.ece",
+     "type": "news",
+     "date": "2013-06-13",
+     "quote": "two-wheelers, three-wheelers and heavy vehicles will not be allowed on the freeway."
+    },
+    {
+     "url": "https://www.mid-day.com/mumbai/mumbai-news/article/two-wheelers-spotted-on-eastern-freeway-despite-ban-23207062",
+     "type": "news",
+     "date": "2021-12-29",
+     "quote": "Rules state that heavy vehicles (except public buses), three-wheelers, two-wheelers, bullock carts, handcarts and pedestrians are not allowed on the 16.8 km stretch"
+    },
+    {
+     "url": "https://www.mid-day.com/mumbai/mumbai-news/article/banned-for-two-wheelers-but-who-cares-riders-violate-rules-despite-presence-of-traffic-cops-23195211",
+     "type": "news",
+     "date": "2021-10-05",
+     "quote": "mid-day visited four bridges, entry to which is shut for two-wheelers ... Eastern Freeway, JJ flyover, BKC Connector and ... (GMLR)"
+    }
+   ],
+   "select": {
+    "name": [
+     "Eastern Freeway",
+     "Eastern Freeway North - MTHL Ramp",
+     "Eastern Freeway South- MTHL Ramp",
+     "MTHL - Eastern Freeway North Ramp",
+     "MTHL - Eastern Freeway South Ramp",
+     "Freeway Exit"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     18.937,
+     72.823,
+     19.086,
+     72.936
+    ]
+   }
+  },
+  {
+   "name": "J. J. Flyover (Mumbai)",
+   "status": "banned",
+   "note": "Two-wheelers prohibited; OSM already tags motorcycle=no",
+   "evidence": [
+    {
+     "url": "https://hindustantimes.com/mumbai/biker-ban-on-jj-flyover-justified-hc/story-iOg8Q3zuhhJ01Ri8yMR9bN.html",
+     "type": "court",
+     "date": "2010-04-30",
+     "quote": "The Bombay High Court ... dismissed two PILs challenging the traffic police's decision to ban two-wheelers from the 2.4-km-long flyover"
+    },
+    {
+     "url": "https://www.hindustantimes.com/mumbai/biker-ban-on-jj-flyover-justified-hc/story-iOg8Q3zuhhJ01Ri8yMR9bN.html",
+     "type": "news",
+     "date": "2010-04 (approx.; per article context, not shown in extracted text)",
+     "quote": "The Bombay High Court on Thursday dismissed two public interest litigations (PILs) challenging the traffic police's decision to ban two-wheelers from the 2.4-km-long flyover"
+    },
+    {
+     "url": "https://www.thehindu.com/news/cities/mumbai/after-teens-death-police-turn-away-500-bikes-from-jj-flyover/article24176051.ece",
+     "type": "news",
+     "date": "2018-06-16",
+     "quote": "The traffic police enforced the 2010 ban on two-wheelers on JJ flyover and denied entry to around 500 bikers"
+    },
+    {
+     "url": "https://www.mid-day.com/mumbai/mumbai-news/article/banned-for-two-wheelers-but-who-cares-riders-violate-rules-despite-presence-of-traffic-cops-23195211",
+     "type": "news",
+     "date": "2021-10-05",
+     "quote": "The 2.4-km Makhdoom Ali Mahimi Flyover, widely known as JJ flyover, was opened for citizens on May 1 2002, but two-wheelers were banned on it in 2010."
+    }
+   ],
+   "select": {
+    "way_ids": [
+     22851295,
+     1309018160,
+     1451541702,
+     1472321751
+    ]
+   }
+  },
+  {
+   "name": "BKC–Chunabhatti Connector (Mumbai)",
+   "status": "banned",
+   "note": "Two-wheelers prohibited; OSM already tags motorcycle=no",
+   "evidence": [
+    {
+     "url": "https://timesofindia.indiatimes.com/city/mumbai/mumbai-permanent-ban-on-bikes-three-wheelers-heavy-vehicles-on-bkc-chunabhatti-connector/articleshow/87988491.cms",
+     "type": "news",
+     "date": "2021-11-29",
+     "quote": "The restriction on two wheelers, three wheelers and heavy vehicles on the BKC-Chunabhatti Connector was made permanent by the Mumbai Traffic Police on Monday."
+    },
+    {
+     "url": "https://www.mid-day.com/mumbai/mumbai-news/article/permanent-ban-on-two-wheelers-autos-on-bkc-connector-23203243",
+     "type": "news",
+     "date": "2021-12-02",
+     "quote": "Two-wheelers and autos can never access the BKC connector"
+    }
+   ],
+   "select": {
+    "way_ids": [
+     618038080,
+     618038081,
+     618038082,
+     746615682,
+     909382845,
+     909382846
+    ]
+   }
+  },
+  {
+   "name": "Sahar Elevated Access Road (Mumbai)",
+   "status": "banned",
+   "note": "Two-wheelers prohibited since opening (2014); OSM already tags motorcycle=no",
+   "evidence": [
+    {
+     "url": "http://business-standard.com/article/current-affairs/5-things-to-know-before-using-mumbai-s-new-airport-terminal-114021001078_1.html",
+     "type": "news",
+     "date": "2014-02-10",
+     "quote": "two-wheelers and autorickshaws will not be allowed on the elevated road. All two-wheelers, three-wheelers, city buses will access Terminal 2 by using a dedicated lane through the existing Sahar road."
+    }
+   ],
+   "select": {
+    "way_ids": [
+     261526589,
+     370067588,
+     370067589,
+     436222500,
+     1222180952,
+     1222180953,
+     1222196239
+    ]
+   }
+  },
+  {
+   "name": "Hyderabad Outer Ring Road (Nehru ORR)",
+   "status": "banned",
+   "note": "Main carriageway only; service roads open",
+   "evidence": [
+    {
+     "url": "https://newindianexpress.com/cities/hyderabad/2008/Nov/13/bikes-autos-banned-on-outer-ring-road-6455.html",
+     "type": "news",
+     "date": "2008-11-13",
+     "quote": "Three and two-wheelers also will not be allowed on the ORR."
+    },
+    {
+     "url": "https://telanganatoday.com/two-wheeler-ban-violated-again-on-hyderabad-outer-ring-road",
+     "type": "news",
+     "date": null,
+     "quote": "The ORR was designed exclusively for high-speed vehicles, and entry of bikes is prohibited to prevent accidents."
+    },
+    {
+     "url": "https://timesofindia.indiatimes.com/city/hyderabad/two-wheelers-banned-on-pvnr-expressway/articleshow/4923986.cms",
+     "type": "news",
+     "date": "2009-08-23",
+     "quote": "Two-wheelers are banned on the Outer Ring Road between Gachibowli and Shamshabad airport."
+    },
+    {
+     "url": "https://www.thehindu.com/news/national/telangana/cyberabad-police-notify-new-speed-norms-on-outer-ring-road/article67142163.ece",
+     "type": "news",
+     "date": "2023-07-31",
+     "quote": "Movement of all two-wheelers, three-wheelers and seven seater autos is strictly prohibited,\" said the official."
+    }
+   ],
+   "select": {
+    "name": [
+     "Outer Ring Road"
+    ],
+    "ref": [
+     "ORR"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     17.1,
+     78.1,
+     17.75,
+     78.8
+    ]
+   }
+  },
+  {
+   "name": "P. V. Narasimha Rao Expressway (Hyderabad)",
+   "status": "banned",
+   "note": "Two-wheelers prohibited; OSM already tags motorcycle=no",
+   "evidence": [
+    {
+     "url": "https://timesofindia.indiatimes.com/city/hyderabad/two-wheelers-banned-on-pvnr-expressway/articleshow/4923986.cms",
+     "type": "news",
+     "date": "2009-08-23",
+     "quote": "Authorities have decided to ban plying of two-wheelers on the P V Narasimha Rao Elevated Expressway"
+    },
+    {
+     "url": "https://www.sakshi.com/telugu-news/telangana/traffic-police-challans-two-wheelers-travel-pvnr-expressway-1547897",
+     "type": "police",
+     "date": "2023-03-14",
+     "quote": "(Telugu, translated) Rajendranagar traffic inspector: PVNR expressway is permitted only for cars; two-wheelers and heavy vehicles are not allowed; violators challaned."
+    },
+    {
+     "url": "https://www.newindianexpress.com/states/andhra-pradesh/2009/Oct/19/hyderabad-throws-open-indias-longest-flyover-95992.html",
+     "type": "news",
+     "date": "2009-10-19",
+     "quote": "the Hyderabad and Cyberabad police have prohibited from it all two-wheelers, three-wheelers, all types of goods vehicles and slow-moving vehicles."
+    }
+   ],
+   "select": {
+    "name": [
+     "P.V. Narasimha Rao Flyover"
+    ],
+    "highway": [
+     "motorway"
+    ],
+    "bbox": [
+     17.3,
+     78.396,
+     17.419,
+     78.464
+    ]
+   }
+  },
+  {
+   "name": "Western Peripheral Expressway (KMP)",
+   "status": "banned",
+   "note": "Two-wheelers prohibited",
+   "evidence": [
+    {
+     "url": "https://timesofindia.indiatimes.com/city/gurgaon/toll-booths-to-open-at-all-kmp-entries-exits/articleshow/67006972.cms",
+     "type": "news",
+     "date": "2018-12",
+     "quote": "Two-wheelers are not allowed on the expressway, and a biker won't get any insurance or other benefits in case of an accident on the high-speed stretch."
+    },
+    {
+     "url": "https://financialexpress.com/business/roadways/western-peripheral-expressway-pay-this-amount-from-december-15-to-use-kundli-manesar-palwal-expressway/1408818",
+     "type": "news",
+     "date": "2018-12",
+     "quote": "two-wheelers are not allowed on the KMP expressway"
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/Western_Peripheral_Expressway",
+     "type": "other",
+     "date": null,
+     "quote": "Toll rate notified in December 2018 ... and two wheelers are not permitted on the expressway."
+    }
+   ],
+   "select": {
+    "name": [
+     "Delhi Western Peripheral Expressway"
+    ],
+    "ref": [
+     "WPE"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     28.078,
+     76.792,
+     28.939,
+     77.354
+    ]
+   }
+  },
+  {
+   "name": "Chennai Peripheral Ring Road",
+   "status": "banned",
+   "note": "Under construction: two-wheelers will be limited to the service lanes",
+   "evidence": [
+    {
+     "url": "https://newindianexpress.com/states/tamil-nadu/2024/Sep/16/bikes-to-be-restricted-to-service-lanes-on-chennais-upcoming-peripheral-ring-road",
+     "type": "news",
+     "date": "2024-09-16",
+     "quote": "Two-wheelers will be restricted to the service lanes ... the CPRR has been designed with service lanes on both sides to ensure that two-wheelers use only the service lanes"
+    }
+   ],
+   "osm_missing": true,
+   "select": {}
+  },
+  {
+   "name": "Atal Setu, Goa (Mandovi bridge, NH-66)",
+   "status": "banned",
+   "note": "State order 25 Jan 2019; the older Mandovi bridges stay open",
+   "evidence": [
+    {
+     "url": "https://timesofindia.indiatimes.com/city/goa/be-ready-for-fine-if-you-ride-walk-on-atal-setu/articleshow/67875906.cms",
+     "type": "news",
+     "date": "2019-02-07",
+     "quote": "An order issued on January 25 stated that two- and three- wheelers are not permitted to ply on the new cable-stayed bridge."
+    },
+    {
+     "url": "https://timesofindia.indiatimes.com/city/goa/bollywood-duo-rides-bikes-on-atal-setu-faces-action/articleshow/78436482.cms",
+     "type": "news",
+     "date": "2020-10-02",
+     "quote": "The state government has prohibited the entry of two and three-wheelers on Atal Setu."
+    }
+   ],
+   "select": {
+    "way_ids": [
+     658699077,
+     837098406
+    ]
+   }
+  },
+  {
+   "name": "Porvorim Elevated Corridor (NH-66, Goa)",
+   "status": "banned",
+   "note": "Announced as temporary (Sep 2026); PWD advisory of 24 Nov 2026 still bans two-wheelers; service roads open",
+   "evidence": [
+    {
+     "url": "https://dip.goa.gov.in/advisory-for-traffic-movement",
+     "type": "govt",
+     "date": "2026-11-24",
+     "quote": "Two wheelers are banned on elevated Corridor. Hence, compulsory exit for two wheelers at exit point."
+    },
+    {
+     "url": "https://indianexpress.com/article/india/porvorim-flyover-restrictions-atal-setu-exit-two-wheelers-10882622",
+     "type": "news",
+     "date": "2026-09-17",
+     "quote": "The notification said the movement of all two-wheelers shall be prohibited on the corridor and diverted them to service roads below it."
+    },
+    {
+     "url": "https://navhindtimes.in/goanews/govt-orders-bike-ban-on-porvorim-corridor",
+     "type": "news",
+     "date": "2026-09-14",
+     "quote": "PWD Minister Digambar Kamat on Sunday announced a temporary ban on two-wheelers on the Porvorim Elevated Corridor."
+    }
+   ],
+   "select": {
+    "way_ids": [
+     1558288168,
+     1558288169,
+     1558288171,
+     1558288177,
+     1558288178,
+     1558288179
+    ]
+   }
+  },
+  {
+   "name": "Ghat ki Guni tunnel (Jaipur)",
+   "status": "banned",
+   "note": "Two-wheelers prohibited since opening (2013); enforcement intermittent",
+   "evidence": [
+    {
+     "url": "https://timesofindia.indiatimes.com/city/jaipur/traffic-police-rrril-lock-horns-over-2-wheelers-entry-into-ghat-ki-ghuni-tunnel/articleshow/19352388.cms",
+     "type": "news",
+     "date": "2013-04-03",
+     "quote": "As per the initial plan, entry of two-wheelers in the Ghat Ki Ghuni tunnel is prohibited so as to make the tunnel accident-free."
+    },
+    {
+     "url": "https://indiatoday.in/india/west/story/jaipur-road-accident-speeding-truck-ghat-ki-guni-tunnel-158836-2013-04-15",
+     "type": "news",
+     "date": "2013-04-15",
+     "quote": "a newly-constructed tunnel where two wheelers are banned."
+    },
+    {
+     "url": "https://dainiknavajyoti.com/rajasthan/jaipur/even-after-the-accident-movement-of-two-wheelers-is-going-on/article-133509",
+     "type": "news",
+     "date": "2025-11-25",
+     "quote": "(Hindi, translated) Even after the accident, two-wheelers kept moving through the Ghat ki Guni tunnel on Monday; strict action against traffic-rule violators."
+    }
+   ],
+   "select": {
+    "way_ids": [
+     375064209,
+     375064213
+    ]
+   }
+  },
+  {
+   "name": "Mumbai–Agra Highway Elevated Corridor, Nashik (Indiranagar–Adgaon)",
+   "status": "banned",
+   "note": "Nashik police: two-wheelers banned from the Indiranagar underpass towards Adgaon (two lanes a side); allowed on Indiranagar–Garware T-Point (three lanes). Selector = only the OSM motorway ways tagged motorcycle=no there, as of the Dec 2026 snapshot",
+   "evidence": [
+    {
+     "url": "https://timesofindia.indiatimes.com/city/nashik/bikers-ignoring-mum-agra-highway-elevated-corridor-ban-risk-accidents/articleshow/135176166.cms",
+     "type": "news",
+     "date": "2026-10-24",
+     "quote": "Two-wheeler riders continue to use the Mumbai-Agra highway’s elevated corridor despite a ban on several stretches … Reddy said the two-wheeler ban applies mainly to the stretch from the Indiranagar vehicular underpass towards Adgaon, where the corridor has only two lanes on one side. Bikers are allowed on the Indiranagar-Garware T-Point section, which has three lanes."
+    },
+    {
+     "url": "https://timesofindia.indiatimes.com/city/nashik/action-against-two-wheelers-autorickshaws-on-highway-flyover/articleshow/131864545.cms",
+     "type": "news",
+     "date": "2026-06-19",
+     "quote": "The Nashik police have launched a crackdown on bikers and three-wheeler drivers illegally using the flyover on the Mumbai-Agra Highway between the Indiranagar underpass and K K Wagh College from June 19. … Police officials said two-wheelers, three-wheelers, bicycles and handcarts are prohibited on the elevated corridor from the Indiranagar jogging track to the Adgaon flyover, and the restriction remains in force."
+    }
+   ],
+   "select": {
+    "way_ids": [
+     116833047,
+     116833063,
+     116833082,
+     357166877,
+     357260185,
+     357260191,
+     357260192,
+     357260194,
+     357260205,
+     357260208,
+     357260209,
+     359188877,
+     359188878,
+     359190283,
+     1118815198,
+     1317550716,
+     1317550717,
+     1362948842,
+     1362948843,
+     1466283407,
+     1466283408
+    ]
+   }
+  },
+  {
+   "name": "Yamuna Expressway",
+   "status": "allowed",
+   "note": "Two-wheeler toll category",
+   "evidence": [
+    {
+     "url": "https://www.yamunaexpresswayauthority.com/About-Us/Infrastructure/yamuna-expressway/toll-rate-travel",
+     "type": "govt",
+     "date": null,
+     "quote": "Toll Rates: 1 | 2w /3w/tr | Jewar 60 | Mathura 75 | Agra 70"
+    },
+    {
+     "url": "https://www.hindustantimes.com/cities/noida-news/toll-rates-hiked-on-yamuna-expressway-from-october-1-101727372819870.html",
+     "type": "news",
+     "date": "2024-09-26",
+     "quote": "The new toll rates are ₹1.50 per kilometre for two-wheelers, three-wheelers and registered tractors"
+    }
+   ],
+   "select": {
+    "name": [
+     "Yamuna Expressway"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     27.096,
+     77.478,
+     28.468,
+     78.141
+    ]
+   }
+  },
+  {
+   "name": "Agra–Lucknow Expressway",
+   "status": "allowed",
+   "note": "Two-wheeler toll category; helmet mandatory",
+   "evidence": [
+    {
+     "url": "https://upeida.up.gov.in/downloadmedia/UploadNews/pdf/C_202610291538246013.pdf",
+     "type": "toll-notice",
+     "date": "2026-04-30",
+     "quote": "The Link-wise Toll Rates for Agra-Lucknow Expressway ... FY 2026-27 Toll Rates for Two Wheeler / Three Wheeler / Legally Registered Tractor"
+    },
+    {
+     "url": "https://www.business-standard.com/article/news-ani/no-entry-for-two-wheeler-riders-without-helmet-on-lucknow-agra-expressway-119071501084_1.html",
+     "type": "news",
+     "date": "2019-07-15",
+     "quote": "UPEIDA ... barred entry of two-wheeler riders without helmets on Agra-Lucknow Expressway"
+    }
+   ],
+   "select": {
+    "name": [
+     "Agra - Lucknow Expressway"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     26.811,
+     78.11,
+     27.166,
+     80.84
+    ]
+   }
+  },
+  {
+   "name": "Purvanchal Expressway",
+   "status": "allowed",
+   "note": "Two-wheeler toll category",
+   "evidence": [
+    {
+     "url": "https://upeida.up.gov.in/downloadmedia/UploadNews/pdf/C_202601211533133780.pdf",
+     "type": "toll-notice",
+     "date": null,
+     "quote": "The Link-wise Toll Rates for Purvanchal Expressway ... FY 2025-26 Toll Rates for Two Wheeler / Three Wheeler / Legally Registered Tractor Single Journey Amount"
+    }
+   ],
+   "select": {
+    "name": [
+     "Purvanchal Expressway"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     25.578,
+     81.061,
+     26.793,
+     83.868
+    ]
+   }
+  },
+  {
+   "name": "Bundelkhand Expressway",
+   "status": "allowed",
+   "note": "Two-wheeler toll category",
+   "evidence": [
+    {
+     "url": "https://upeida.up.gov.in/downloadmedia/UploadNews/pdf/C_202610291546469710.pdf",
+     "type": "toll-notice",
+     "date": null,
+     "quote": "The Link-wise Toll Rates for Bundelkhand Expressway ... FY 2026-27 Toll Rates for Two Wheeler / Three Wheeler / Legally Registered Tractor"
+    }
+   ],
+   "select": {
+    "name": [
+     "Bundelkhand Expressway",
+     "Bundelkhand Expressway बुंदेलखंड एक्सप्रेसवे"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     25.201,
+     79.25,
+     26.926,
+     80.778
+    ]
+   }
+  },
+  {
+   "name": "Gorakhpur Link Expressway",
+   "status": "allowed",
+   "note": "Two-wheeler toll category",
+   "evidence": [
+    {
+     "url": "http://upeida.up.gov.in/downloadmedia/UploadNews/corrigendum/pdf/NLH_202610291600124397.pdf",
+     "type": "toll-notice",
+     "date": null,
+     "quote": "The Link-wise Toll Rates for Gorakhpur Link Expressway ... FY 2026-27 Toll Rates for Two Wheeler / Three Wheeler / Legally Registered Tractor Single Journey"
+    }
+   ],
+   "select": {
+    "name": [
+     "Gorakhpur Link Expressway"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     26.181,
+     82.73,
+     26.733,
+     83.313
+    ]
+   }
+  },
+  {
+   "name": "Ganga Expressway",
+   "status": "allowed",
+   "note": "Two-wheeler toll category",
+   "evidence": [
+    {
+     "url": "https://www.ndtv.com/auto/ganga-expressway-toll-fee-fastag-upi-cash-rates-for-car-bus-truck-motorcycle-11503533",
+     "type": "news",
+     "date": "2026-05-16",
+     "quote": "Ganga Expressway was inaugurated on April 29, 2026 ... For two-wheelers, three-wheelers, and tractors, the toll is Rs 1.28 per kilometre."
+    },
+    {
+     "url": "https://indianexpress.com/article/cities/lucknow/ganga-expressway-inauguration-key-facts-10660382/",
+     "type": "news",
+     "date": "2026-04-29",
+     "quote": "A two-wheeler like a bike travelling from Meerut to Prayagraj on the newly inaugurated 594-km-long Ganga Expressway will have to shell out a total of Rs 905 as toll."
+    }
+   ],
+   "select": {
+    "name": [
+     "Ganga Expressway"
+    ],
+    "ref": [
+     "NEX"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     25.559,
+     77.719,
+     28.892,
+     81.842
+    ]
+   }
+  },
+  {
+   "name": "NICE Road (Bengaluru)",
+   "status": "allowed",
+   "note": "Two-wheelers pay toll",
+   "evidence": [
+    {
+     "url": "https://www.thehindu.com/news/cities/bangalore/bengalurus-key-toll-roads-to-get-revised-user-fee-from-july-1/article71166600.ece",
+     "type": "news",
+     "date": "2026-06",
+     "quote": "Nandi Economic Corridor Enterprises Limited (NECE) has revised toll rates for ... NICE Road ... Two-wheeler tolls range from ₹11 to ₹33, depending on the section used."
+    },
+    {
+     "url": "https://www.oneindia.com/bengaluru/no-toll-for-bikes-on-nice-road-karnataka-govt-examines-two-wheeler-exemption-proposal-8024251.html",
+     "type": "news",
+     "date": "2026-03-12",
+     "quote": "PWD Minister Satish Jarkiholi says two-wheeler toll exemption is under consideration amid concerns over high fees"
+    }
+   ],
+   "select": {
+    "name": [
+     "NICE Expressway",
+     "NICE Road",
+     "NICE road"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     12.828,
+     77.447,
+     13.077,
+     77.684
+    ]
+   }
+  },
+  {
+   "name": "Electronic City Elevated Expressway (Bengaluru)",
+   "status": "allowed",
+   "note": "Two-wheeler toll; the Sep 2026 ban is on hold",
+   "evidence": [
+    {
+     "url": "https://www.thehindu.com/news/cities/bangalore/bengalurus-key-toll-roads-to-get-revised-user-fee-from-july-1/article71166600.ece",
+     "type": "news",
+     "date": "2026-06",
+     "quote": "Electronics City Elevated Expressway (BETPL) | Two-Wheeler | ₹25 | ₹40 | ₹785"
+    },
+    {
+     "url": "https://indianexpress.com/article/cities/bangalore/bengaluru-to-restrict-certain-vehicles-on-5-major-flyovers-from-sept-check-new-rules-10856635/lite",
+     "type": "news",
+     "date": "2026-08-31",
+     "quote": "Electronic City elevated corridor ... two-wheelers and both passenger and goods autorickshaws have been barred from using the route altogether."
+    },
+    {
+     "url": "https://www.thehindu.com/news/cities/bangalore/two-wheeler-ban-on-airport-road-electronics-city-flyovers-temporarily-put-on-hold/article71443192.ece",
+     "type": "news",
+     "date": "2026-09-08",
+     "quote": "A similar phased approach will be adopted on the Electronics City Elevated Corridor from September 11. In the first phase, restrictions on goods vehicles will be enforced, while two-wheelers will continue to be permitted."
+    },
+    {
+     "url": "https://indianexpress.com/article/cities/bangalore/bengaluru-traffic-restrictions-electronics-city-flyovers-10869429",
+     "type": "news",
+     "date": "2026-09-09",
+     "quote": "two-wheelers will continue to be allowed on the Kempegowda International Airport (KIA) Road and Electronics City elevated corridors. The curbs will be introduced on these stretches in phases."
+    }
+   ],
+   "select": {
+    "name": [
+     "Bangalore Elevated Tollways Limited",
+     "Electronic City Flyover"
+    ],
+    "ref": [
+     "BETL"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "way_ids": [
+     38321920,
+     103269863,
+     103269869,
+     133759694,
+     160511376,
+     160511377,
+     160512744,
+     160512745,
+     160512746,
+     160512751,
+     1182428268,
+     1303740766,
+     1303740767,
+     1303740771,
+     1303740772,
+     1443937643,
+     1443937644,
+     1443937645
+    ],
+    "bbox": [
+     12.821,
+     77.607,
+     12.93,
+     77.696
+    ]
+   }
+  },
+  {
+   "name": "Bengaluru–Nelamangala Elevated Highway",
+   "status": "allowed",
+   "note": "No ban found",
+   "evidence": [
+    {
+     "url": "https://www.newindianexpress.com/cities/bengaluru/2010/Dec/16/nelamangala-flyover-opens-for-two-wheelers-211393.html",
+     "type": "news",
+     "date": "2010-12-16",
+     "quote": "NHAI has decided to scrap the rule and let two-wheelers and three-wheelers ply on the elevated road ... now there is no prohibition"
+    }
+   ],
+   "select": {
+    "name": [
+     "Bangalore - Nelamangala Expressway"
+    ],
+    "highway": [
+     "motorway"
+    ],
+    "bbox": [
+     13.029,
+     77.358,
+     13.131,
+     77.517
+    ]
+   }
+  },
+  {
+   "name": "Chennai Outer Ring Road",
+   "status": "allowed",
+   "note": "No two-wheeler restriction; toll-free for two-wheelers",
+   "evidence": [
+    {
+     "url": "https://newindianexpress.com/states/tamil-nadu/2024/Sep/16/bikes-to-be-restricted-to-service-lanes-on-chennais-upcoming-peripheral-ring-road",
+     "type": "news",
+     "date": "2024-09-16",
+     "quote": "although traffic police and road safety committee members have recommended restricting two-wheelers on certain stretches of the Outer Ring Road, the absence of proper service lanes throughout the stretch makes it difficult to implement it."
+    },
+    {
+     "url": "http://tnrdc.com/wp-content/uploads/2026/11/CORR-TOLL-Rate-2026-2027.pdf",
+     "type": "toll-notice",
+     "date": "2026-05-07",
+     "quote": "Toll Rates for Chennai Outer Ring Road ... revised with effect from 01.06.2026 (categories start at Car, Jeep, Van, LMV & Motorized Three Wheelers; no two-wheeler category)"
+    }
+   ],
+   "select": {
+    "name": [
+     "Outer Ring Road"
+    ],
+    "ref": [
+     "SH234"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     12.861,
+     80.032,
+     13.29,
+     80.284
+    ]
+   }
+  },
+  {
+   "name": "DND Flyway (Delhi–Noida)",
+   "status": "allowed",
+   "note": "Two-wheeler speed limit 60 km/h",
+   "evidence": [
+    {
+     "url": "http://business-standard.com/article/news-ians/no-toll-tax-on-dnd-flyway-now-rules-allahabad-hc-116102601635_1.html",
+     "type": "news",
+     "date": "2016-10-26",
+     "quote": "The toll tax slab currently was Rs 12 for two-wheelers and Rs 28 for four-wheelers on a one-way trip."
+    },
+    {
+     "url": "https://traffic.delhipolice.gov.in/en/important-information",
+     "type": "police",
+     "date": "unknown (page accessed 2026-12-02)",
+     "quote": "2. DND Flyover Mayur Vihar Link Road 70 60 60 40 ... 7. Noida Toll Road (The straight stretch from Delhi side upto Toll Gates ...) 70 60 60 40 (2nd column = Two Wheelers)"
+    },
+    {
+     "url": "https://indianexpress.com/article/cities/delhi/dnd-flyway-to-remain-toll-free-says-supreme-court-9735811/",
+     "type": "news",
+     "date": "2024-12-20",
+     "quote": "DND flyway to remain toll-free, says Supreme Court"
+    }
+   ],
+   "select": {
+    "name": [
+     "DND Flyway",
+     "DND Noida Flyover",
+     "DND Noida Flyover Ramp",
+     "Delhi-Noida Direct Flyway"
+    ],
+    "ref": [
+     "DND"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     28.552,
+     77.246,
+     28.601,
+     77.332
+    ]
+   }
+  },
+  {
+   "name": "Noida–Greater Noida Expressway",
+   "status": "allowed",
+   "note": "Police ban covers cycles, autos, e-rickshaws, not motorcycles",
+   "evidence": [
+    {
+     "url": "https://hindustantimes.com/cities/noida-news/antiwrong-lane-driving-drive-launched-on-noida-eway-101737138479421.html",
+     "type": "police",
+     "date": "2025-01-18",
+     "quote": "In June 2023, the Noida Traffic Police issued an order banning the movement of autos, tempos, tractor trolleys, bullock carts, e-rickshaws, and other slow-moving vehicles on the Noida-Greater Noida Expressway"
+    },
+    {
+     "url": "https://timesofindia.indiatimes.com/city/noida/noida-expressway-off-limits-for-cycles-autos-e-ricks-say-cops/articleshow/91650418.cms",
+     "type": "police",
+     "date": "2022-05-19",
+     "quote": "the Gautam Budh Nagar traffic police ... enforced a ban on the movement of bicycles, auto- and e-rickshaws on the expressway"
+    },
+    {
+     "url": "https://hindustantimes.com/cities/noida-news/noida-79-bikers-fined-for-speeding-public-nuisance-on-eways-101734891742229.html",
+     "type": "news",
+     "date": "2024-12-22",
+     "quote": "fined a total of 79 bikers for speeding [on the Noida-Greater Noida and Yamuna Expressways] (fined for speeding/nuisance, not for entry)"
+    },
+    {
+     "url": "https://timesofindia.indiatimes.com/city/noida/beauty-or-beast-why-owners-of-ncrs-most-expensive-bikes-are-locking-them-down/amp_articleshow/116750064.cms",
+     "type": "news",
+     "date": "2024-12-29",
+     "quote": "The Yamuna and Noida expressways do allow two-wheelers – Yamuna expressway also charges a toll"
+    }
+   ],
+   "select": {
+    "name": [
+     "Noida-Greater Noida Expressway"
+    ],
+    "highway": [
+     "motorway"
+    ],
+    "bbox": [
+     28.424,
+     77.301,
+     28.579,
+     77.531
+    ]
+   }
+  },
+  {
+   "name": "Hindon Elevated Road",
+   "status": "allowed",
+   "note": "Autos and e-rickshaws barred; motorcycles allowed",
+   "evidence": [
+    {
+     "url": "https://hindustantimes.com/cities/noida-news/slow-vehicles-barred-from-using-hindon-elevated-road-101704394622773.html",
+     "type": "police",
+     "date": "2024-01-05",
+     "quote": "'From January 10, only bikes/scooters, cars and higher vehicles will be allowed on the elevated road,' he said. [Ghaziabad traffic police]"
+    },
+    {
+     "url": "https://www.republicworld.com/india/general-news/ghaziabad-traffic-news-do-you-use-hindon-elevated-road-regularly-these-vehicles-are-now-banned",
+     "type": "news",
+     "date": "2024-01-05",
+     "quote": "Starting January 10, only bikes/scooters, cars, and larger vehicles will have access to the elevated road, reports claimed."
+    }
+   ],
+   "select": {
+    "name": [
+     "Hindon Elevated Road",
+     "Hindon Elevated Road Ramp"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link"
+    ],
+    "bbox": [
+     28.612,
+     77.315,
+     28.705,
+     77.424
+    ]
+   }
+  },
+  {
+   "name": "Belghoria Expressway",
+   "status": "allowed",
+   "note": "Two-wheeler speed limits notified",
+   "evidence": [
+    {
+     "url": "https://wbtrafficpolice.com/userfiles/file/BKP-PC-917-124.pdf",
+     "type": "police",
+     "date": "2019-03-06",
+     "quote": "Commissioner's Order No. 917 dated 06.03.2019 ... Traffic Restriction & Regulation On Belghoria Expressway | Maximum Speed Limit ... Two Wheeler & Passenger Vehicle"
+    }
+   ],
+   "select": {
+    "name": [
+     "Belghoria Expressway",
+     "Belghoria Expressway Flyover",
+     "Belghoria Expressway Flyover Ramp",
+     "Belghoria Expressway Underpass"
+    ],
+    "highway": [
+     "motorway",
+     "motorway_link",
+     "trunk"
+    ],
+    "bbox": [
+     22.62,
+     88.3,
+     22.68,
+     88.42
+    ]
+   }
+  },
+  {
+   "name": "Peenya Elevated Corridor (Bengaluru)",
+   "status": "allowed",
+   "note": "Only autorickshaws and goods vehicles restricted (Sep 2026); OSM motorcycle=no is wrong",
+   "evidence": [
+    {
+     "url": "https://www.moneycontrol.com/news/india/bengaluru-traffic-police-allows-two-wheelers-autos-on-airport-road-electronics-city-elevated-corridors-14025455.html",
+     "type": "news",
+     "date": "2026-09-08",
+     "quote": "On Peenya Elevated Corridor, passenger autorickshaws and three-wheeler goods autorickshaws were restricted round the clock."
+    },
+    {
+     "url": "https://www.newindianexpress.com/cities/bengaluru/2026/Sep/05/flyover-traffic-curbs-kick-in-bengaluru-motorists-not-happy",
+     "type": "news",
+     "date": "2026-09-05",
+     "quote": "Two-wheelers have been prohibited only on the International Airport Road Elevated Corridor."
+    }
+   ],
+   "select": {
+    "way_ids": [
+     380032312,
+     380052398,
+     380052399,
+     380052400,
+     1161090962,
+     1161090963
+    ]
+   }
+  },
+  {
+   "name": "BGS Flyover (Bengaluru)",
+   "status": "allowed",
+   "note": "Only goods vehicles restricted",
+   "evidence": [
+    {
+     "url": "https://www.newindianexpress.com/cities/bengaluru/2026/Sep/05/flyover-traffic-curbs-kick-in-bengaluru-motorists-not-happy",
+     "type": "news",
+     "date": "2026-09-05",
+     "quote": "Two-wheelers have been prohibited only on the International Airport Road Elevated Corridor."
+    }
+   ],
+   "select": {
+    "way_ids": [
+     23076481,
+     36885144,
+     36897680,
+     36897686,
+     244304927,
+     454013129,
+     454013130,
+     1314551997,
+     1314551998
+    ]
+   }
+  },
+  {
+   "name": "Maa Flyover and AJC Bose Road Flyover (Kolkata)",
+   "status": "allowed",
+   "note": "Night two-wheeler ban lifted (Dec 2024 / Jan 2025)",
+   "evidence": [
+    {
+     "url": "https://timesofindia.indiatimes.com/city/kolkata/40-kmph-limit-for-bikers-on-maa-ajc-bose-flyovers/articleshow/116775514.cms",
+     "type": "news",
+     "date": "2024-12-30",
+     "quote": "Kolkata Police commissioner Manoj Verma on Saturday afternoon announced the lifting of the 10 pm to 6 am ban on two-wheelers on these flyovers"
+    },
+    {
+     "url": "https://timesofindia.indiatimes.com/city/kolkata/cops-remove-night-restrictions-from-city-flyovers-for-bikers-after-cm-prod/articleshow/116920268.cms",
+     "type": "news",
+     "date": "2025-01-03",
+     "quote": "the Kolkata Police announced on Friday that it will henceforth not enforce any restriction on any flyover in the city."
+    }
+   ],
+   "select": {
+    "way_ids": [
+     238689289,
+     430756192,
+     430756193,
+     431499958,
+     431499961,
+     431499963,
+     434847452,
+     434847453,
+     434847825,
+     493270713,
+     549861281,
+     549861282,
+     549863818,
+     549867988,
+     549867995,
+     682277611,
+     823104081,
+     844119489,
+     875639097,
+     875639098,
+     875639102,
+     875639103,
+     875639104,
+     875639105,
+     1030300709,
+     1030300710,
+     1030300711,
+     1147829450,
+     1201637345,
+     1201637346
+    ]
+   }
+  },
+  {
+   "name": "Vidyasagar Setu (Kolkata)",
+   "status": "allowed",
+   "note": "Two-wheelers toll-exempt",
+   "evidence": [
+    {
+     "url": "https://www.business-standard.com/article/pti-stories/toll-tax-waiver-for-two-wheelers-on-vidyasagar-setu-118091300788_1.html",
+     "type": "news",
+     "date": "2018-09-13",
+     "quote": "We have decided to waive the Rs five toll tax two-wheelers need to pay at the toll plaza while crossing the Vidyasagar Setu."
+    }
+   ],
+   "select": {
+    "way_ids": [
+     22828588,
+     36166905,
+     36920279,
+     52097406,
+     52152626,
+     92642039,
+     112044477,
+     112044495,
+     112044522,
+     112389441,
+     112389448,
+     205161174,
+     205161175,
+     205161176,
+     205161177,
+     205161180,
+     205161181,
+     205161182,
+     205161183,
+     206346786,
+     206346787,
+     411844682,
+     449226781,
+     638593290,
+     638593291,
+     1127869794,
+     1133378199,
+     1173686147,
+     1201590982,
+     1201590986,
+     1314809679,
+     1452329231,
+     1452329232,
+     1452329233,
+     1452329234
+    ]
+   }
+  },
+  {
+   "name": "Barapullah Elevated Road (Delhi)",
+   "status": "allowed",
+   "note": "Two-wheeler speed limit 60 km/h",
+   "evidence": [
+    {
+     "url": "https://traffic.delhipolice.gov.in/en/important-information",
+     "type": "police",
+     "date": "unknown (page accessed 2026-12-02)",
+     "quote": "6. Barapulla Nallah Road from Sarai Kale Khan upto Aurobindo Marg Xing 60 60 60 40 (table columns: M1 cars | Two Wheelers | M2/M3 | transport vehicles)"
+    }
+   ],
+   "select": {
+    "way_ids": [
+     170767285,
+     176492659,
+     265747902,
+     287658616,
+     287658618,
+     287658619,
+     631785498,
+     631785499,
+     631786027,
+     672159749,
+     672159750,
+     871032378,
+     871032380,
+     871032381,
+     1451905213,
+     1451905214
+    ]
+   }
+  }
+ ]
+}

@@ -74,6 +74,9 @@
 		A4F000000000000000000001 /* NavigationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000000 /* NavigationStore.swift */; };
 		A4F000000000000000000011 /* LocalSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000010 /* LocalSearchService.swift */; };
 		A4F000000000000000000021 /* RoutingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000020 /* RoutingService.swift */; };
+		B4E5000000000000000239A1 /* MotorcycleBans.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4E5000000000000000239A0 /* MotorcycleBans.swift */; };
+		B4E5000000000000000239A3 /* motorcycle-bans-in.json in Resources */ = {isa = PBXBuildFile; fileRef = B4E5000000000000000239A2 /* motorcycle-bans-in.json */; };
+		B4E5000000000000000239A5 /* MotorcycleBansTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4E5000000000000000239A4 /* MotorcycleBansTests.swift */; };
 		A4F000000000000000000031 /* PolylineMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000030 /* PolylineMath.swift */; };
 		A4F000000000000000000041 /* ActiveNavigator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000040 /* ActiveNavigator.swift */; };
 		A4F000000000000000000051 /* Destination.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000050 /* Destination.swift */; };
@@ -254,6 +257,9 @@
 		A4F000000000000000000000 /* NavigationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationStore.swift; sourceTree = "<group>"; };
 		A4F000000000000000000010 /* LocalSearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalSearchService.swift; sourceTree = "<group>"; };
 		A4F000000000000000000020 /* RoutingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutingService.swift; sourceTree = "<group>"; };
+		B4E5000000000000000239A0 /* MotorcycleBans.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotorcycleBans.swift; sourceTree = "<group>"; };
+		B4E5000000000000000239A2 /* motorcycle-bans-in.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "motorcycle-bans-in.json"; sourceTree = "<group>"; };
+		B4E5000000000000000239A4 /* MotorcycleBansTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotorcycleBansTests.swift; sourceTree = "<group>"; };
 		A4F000000000000000000030 /* PolylineMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolylineMath.swift; sourceTree = "<group>"; };
 		A4F000000000000000000040 /* ActiveNavigator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveNavigator.swift; sourceTree = "<group>"; };
 		A4F000000000000000000050 /* Destination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Destination.swift; sourceTree = "<group>"; };
@@ -390,6 +396,7 @@
 				A4F0FFFF000000000000E402 /* RecentDestinationsStoreTests.swift */,
 				7E5700000000000000000A67 /* RideHistoryStoreTests.swift */,
 				D3D300000000000000000003 /* DashPerspectiveTests.swift */,
+				B4E5000000000000000239A4 /* MotorcycleBansTests.swift */,
 			);
 			path = TripperDashPPTests;
 			sourceTree = "<group>";
@@ -547,6 +554,8 @@
 				A4F000000000000000000000 /* NavigationStore.swift */,
 				A4F000000000000000000010 /* LocalSearchService.swift */,
 				A4F000000000000000000020 /* RoutingService.swift */,
+				B4E5000000000000000239A0 /* MotorcycleBans.swift */,
+				B4E5000000000000000239A2 /* motorcycle-bans-in.json */,
 				A4F000000000000000000030 /* PolylineMath.swift */,
 				A4F000000000000000000040 /* ActiveNavigator.swift */,
 				A4F000000000000000000E00 /* ActiveNavLoop.swift */,
@@ -773,6 +782,7 @@
 			files = (
 				A55E7000000000000A55E702 /* Assets.xcassets in Resources */,
 				A55E7000000000000A55E704 /* PrivacyInfo.xcprivacy in Resources */,
+				B4E5000000000000000239A3 /* motorcycle-bans-in.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -842,6 +852,7 @@
 				A4F0FFFF000000000000E502 /* RecentDestinationsStoreTests.swift in Sources */,
 				7E5700000000000000000A68 /* RideHistoryStoreTests.swift in Sources */,
 				D3D300000000000000000004 /* DashPerspectiveTests.swift in Sources */,
+				B4E5000000000000000239A5 /* MotorcycleBansTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -852,6 +863,7 @@
 				A4F000000000000000000001 /* NavigationStore.swift in Sources */,
 				A4F000000000000000000011 /* LocalSearchService.swift in Sources */,
 				A4F000000000000000000021 /* RoutingService.swift in Sources */,
+				B4E5000000000000000239A1 /* MotorcycleBans.swift in Sources */,
 				A4F000000000000000000031 /* PolylineMath.swift in Sources */,
 				A4F000000000000000000041 /* ActiveNavigator.swift in Sources */,
 				A4F000000000000000000051 /* Destination.swift in Sources */,

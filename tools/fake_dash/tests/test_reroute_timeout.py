@@ -84,8 +84,10 @@ def test_swift_eta_refresh_skipped_while_rerouting():
 
 def test_swift_route_request_is_raced_against_a_timeout():
     routing = _src("Navigation/RoutingService.swift")
-    leg = decl_body(routing, "func calculateLeg(")
-    assert "req.requestsAlternateRoutes = alternates" in leg
+    # calculateLeg's MKDirections request (asked twice when every route
+    # uses a road closed to motorcycles).
+    leg = decl_body(routing, "private func directionsRoutes(")
+    assert "req.requestsAlternateRoutes = true" in leg   # best-only callers filter, then take .first
     assert "try await Self.calculate(directions, timeout: timeout)" in leg
     race = decl_body(routing, "private static func calculate(")
     assert "Task.sleep(" in race

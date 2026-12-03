@@ -46,6 +46,9 @@ struct TripperDashPPApp: App {
                     await TileDiskCache.shared.evictIfNeeded()
                 }
                 .task { await Tips.finishUpdates() }
+                // Roads closed to motorcycles: load the list, re-download
+                // it at most once a day (routing filters on it).
+                .task { await MotorcycleBans.refreshIfStale() }
         }
     }
 }
