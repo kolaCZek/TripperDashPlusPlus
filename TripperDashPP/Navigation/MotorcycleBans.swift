@@ -96,6 +96,9 @@ nonisolated struct MotorcycleBans: Sendable {
         grid = SegmentGrid(lines: lines)
     }
 
+    /// build.py's name for closed ways without a name or ref.
+    static let unnamedRoad = "Road closed to motorcycles"
+
     /// Name of the first closed road `polyline` runs on for at least
     /// `minRunMeters`, or nil when the route is open to motorcycles.
     /// `ignoringLeadingRun` (a route from the rider's position): if the
@@ -114,9 +117,6 @@ nonisolated struct MotorcycleBans: Sendable {
     /// ponytail: no length limit on the same road (no next-exit data), so a
     /// U-turn back along it is accepted too. Upgrade: exits from OSM.
     /// ponytail: lat/lon interpolation, no antimeridian handling (India).
-    /// build.py's name for closed ways without a name or ref.
-    static let unnamedRoad = "Road closed to motorcycles"
-
     func bannedRun(on polyline: [CLLocationCoordinate2D], ignoringLeadingRun: Bool = false) -> String? {
         var run = 0.0
         var lastOn: CLLocationCoordinate2D?
