@@ -63,6 +63,29 @@ struct VoicePromptSchedulerTests {
         #expect(s.onTick(token: 5, distanceMeters: 300) == .near)
     }
 
+    @Test func chainsNearAndNowOnlyUpToTheThreshold() {
+        var s = VoicePromptScheduler()
+        let below = s.chains(.near, nextToken: 2, gap: VoicePromptScheduler.chainMeters - 0.1)
+        let above = s.chains(.now, nextToken: 2, gap: VoicePromptScheduler.chainMeters + 0.1)
+        let far = s.chains(.far, nextToken: 2, gap: 50)
+        #expect(below)
+        #expect(!above)
+        #expect(!far)
+    }
+
+    @Test func chainedManeuverSkipsItsNearButKeepsNow() {
+        var s = VoicePromptScheduler()
+        #expect(s.onTick(token: 1, distanceMeters: 300) == .near)
+        let chained = s.chains(.near, nextToken: 2, gap: 120)
+        #expect(chained)
+        #expect(s.onTick(token: 1, distanceMeters: 30) == .now)
+        // Past maneuver 1: maneuver 2 is 110 m away — already announced.
+        #expect(s.onTick(token: 2, distanceMeters: 110) == nil)
+        #expect(s.onTick(token: 2, distanceMeters: 30) == .now)
+        // A different maneuver (e.g. after a reroute) keeps its near prompt.
+        #expect(s.onTick(token: 3, distanceMeters: 300) == .near)
+    }
+
     @Test func ignoresNonFiniteAndNegative() {
         var s = VoicePromptScheduler()
         #expect(s.onTick(token: 9, distanceMeters: .infinity) == nil)

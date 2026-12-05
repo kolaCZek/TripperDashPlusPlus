@@ -78,6 +78,6 @@ def test_maneuver_prompts_follow_the_unit_setting():
     # unit setting, and the English table must carry the imperial phrases.
     loop = _src("Navigation/ActiveNavLoop.swift")
     assert ("VoicePhrase.maneuver(kind, tier: tier, language: lang,\n"
-            "                                                imperial: settings.units == .imperial)") in loop
+            "                                                imperial: settings.units == .imperial,") in loop
     phrases = _src("Navigation/VoicePhrase.swift")
     assert 'farImperial: "In half a mile", nearImperial: "In 1000 feet"' in phrases
