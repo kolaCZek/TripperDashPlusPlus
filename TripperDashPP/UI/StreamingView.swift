@@ -347,6 +347,20 @@ private struct NavigationSettings: View {
                         Text("Speak speed-camera alerts")
                     }
                 }
+                Toggle(isOn: Binding(
+                    get: { status.dashNavSettings.roadHazardsEnabled },
+                    set: { status.dashNavSettings.roadHazardsEnabled = $0 }
+                )) {
+                    Text("Road hazards")
+                }
+                if status.dashNavSettings.voiceEnabled && status.dashNavSettings.roadHazardsEnabled {
+                    Toggle(isOn: Binding(
+                        get: { status.dashNavSettings.voiceRoadHazardsEnabled },
+                        set: { status.dashNavSettings.voiceRoadHazardsEnabled = $0 }
+                    )) {
+                        Text("Speak road-hazard alerts")
+                    }
+                }
 
                 Picker("Speed limit", selection: Binding(
                     get: { status.dashNavSettings.speedLimitDisplay },
@@ -381,7 +395,7 @@ private struct NavigationSettings: View {
             } header: {
                 Text("Alerts")
             } footer: {
-                Text("Speed cameras and limits come from OpenStreetMap data. Coverage varies and untagged roads show no sign, so treat a missing sign as unknown, not zero."
+                Text("Speed cameras, road hazards (speed bumps, railway crossings, fords) and limits come from OpenStreetMap data. Coverage varies and untagged roads show no sign, so treat a missing sign as unknown, not zero."
                      + (status.dashNavSettings.voiceEnabled ? "" : " Turn on spoken turn-by-turn to hear them too."))
             }
 

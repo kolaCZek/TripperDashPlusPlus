@@ -1,0 +1,317 @@
+"""Road hazards (speed bumps, level crossings, fords) from OSM.
+
+Python mirror of the pure Swift logic (no Swift compiler on the host) plus
+source drift guards on its wiring:
+  - `RoadHazard.kind` (tags -> kind) and `RoadHazard.along` (route match),
+  - `RoadHazardAnnouncer` (warn distances, cluster, town rule, MapKit
+    railroad step), mirrored 1:1 and pinned on the same scenarios as the
+    Swift tests in `SpeedCameraAnnouncerTests.swift`,
+  - the hazards ride in the camera query (no extra request), only for boxes
+    up to `hazardMaxBoxKm2`, and the cache schema is bumped,
+  - settings default ON with backward-compatible decoding, the toggles sit
+    with the camera toggles, the voice is gated and retried, the map setter
+    marks the frame dirty, every language has the phrases.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from pathlib import Path
+
+from tests.swift_source import decl_body, strip_comments
+
+APP = Path(__file__).resolve().parents[3] / "TripperDashPP"
+
+
+def _src(rel: str) -> str:
+    return (APP / rel).read_text(encoding="utf-8")
+
+
+# --- Mirror ---------------------------------------------------------------
+
+BUMP_VALUES = {"bump", "hump", "table", "cushion", "mini_bumps", "dip", "double_dip"}
+MAX_LATERAL = 25.0
+BUMP_WARN, WARN, CLUSTER, BUMP_QUIET = 200.0, 400.0, 150.0, 500.0
+HAZARD_MAX_BOX_KM2 = 5_000.0
+
+
+def kind(tags: dict) -> str | None:
+    if tags.get("railway") == "level_crossing":
+        return "levelCrossing"
+    if tags.get("ford") == "yes":
+        return "ford"
+    if tags.get("traffic_calming") in BUMP_VALUES:
+        return "bump"
+    return None
+
+
+def haversine(lat1, lon1, lat2, lon2):
+    r = 6_371_000.0
+    dlat, dlon = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
+    a = math.sin(dlat / 2) ** 2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2) ** 2
+    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def along(route, hazards, max_m=MAX_LATERAL):
+    """Mirror of `RoadHazard.along` (grid of 0.001 deg cells)."""
+    if len(route) < 2 or not hazards:
+        return []
+
+    def meters(a_lat, a_lon, b_lat, b_lon):
+        x = (b_lon - a_lon) * math.cos(a_lat * math.pi / 180)
+        return math.hypot(x, b_lat - a_lat) * 111_320
+
+    idx = lambda deg: math.floor(deg * 1000)
+    grid: dict = {}
+    for (alat, alon), (blat, blon) in zip(route, route[1:]):
+        n = max(1, int(meters(alat, alon, blat, blon) / 10))
+        for i in range(n + 1):
+            t = i / n
+            p = (alat + (blat - alat) * t, alon + (blon - alon) * t)
+            grid.setdefault((idx(p[0]), idx(p[1])), []).append(p)
+    out = []
+    for h in hazards:
+        cells = [(idx(h["lat"]) + dy, idx(h["lon"]) + dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]
+        if any(meters(h["lat"], h["lon"], q[0], q[1]) <= max_m for c in cells for q in grid.get(c, [])):
+            out.append(h)
+    return out
+
+
+def _project(route, lat, lon):
+    """Mirror of `RouteProjection.project` -> (along, lateral)."""
+    cum = [0.0]
+    for (a, b) in zip(route, route[1:]):
+        cum.append(cum[-1] + haversine(a[0], a[1], b[0], b[1]))
+    best = (math.inf, 0.0)
+    for i, (a, b) in enumerate(zip(route, route[1:])):
+        mlat, mlon = 111_320.0, 111_320.0 * math.cos(math.radians(a[0]))
+        bx, by = (b[1] - a[1]) * mlon, (b[0] - a[0]) * mlat
+        px, py = (lon - a[1]) * mlon, (lat - a[0]) * mlat
+        seg = bx * bx + by * by
+        t = max(0.0, min(1.0, (px * bx + py * by) / seg)) if seg > 0 else 0.0
+        foot = (a[0] + t * by / mlat, a[1] + t * bx / mlon)
+        lateral = haversine(lat, lon, foot[0], foot[1])
+        if lateral < best[0]:
+            best = (lateral, cum[i] + t * (cum[i + 1] - cum[i]))
+    return best[1], best[0]
+
+
+class Announcer:
+    """Mirror of `RoadHazardAnnouncer`."""
+
+    def __init__(self):
+        self.handled, self.last_bump = [], None
+
+    def on_tick(self, rider, route, hazards, skip=None):
+        r_along, _ = _project(route, *rider)
+        dist = lambda h, lat, lon: haversine(h["lat"], h["lon"], lat, lon)
+        in_range = []
+        for h in hazards:
+            if any(x["id"] == h["id"] for x in self.handled) or dist(h, *rider) > WARN:
+                continue
+            h_along, lateral = _project(route, h["lat"], h["lon"])
+            ahead = h_along - r_along
+            if lateral > MAX_LATERAL or ahead <= 0 or ahead > (BUMP_WARN if h["kind"] == "bump" else WARN):
+                continue
+            in_range.append((ahead, h))
+        for _, h in sorted(in_range, key=lambda x: x[0]):
+            silent = (
+                any(x["kind"] == h["kind"] and dist(x, h["lat"], h["lon"]) <= CLUSTER for x in self.handled)
+                or (h["kind"] == "bump" and self.last_bump is not None
+                    and dist(self.last_bump, h["lat"], h["lon"]) <= BUMP_QUIET)
+                or (h["kind"] == "levelCrossing" and skip is not None and dist(h, *skip) <= CLUSTER)
+            )
+            if not silent:
+                return h
+            self.handled.append(h)
+        return None
+
+    def did_speak(self, h):
+        self.handled.append(h)
+        if h["kind"] == "bump":
+            self.last_bump = h
+
+
+ROUTE = [(50.0, 14.0), (50.02, 14.0)]
+
+
+def hz(i, dlat, k="bump", dlon=0.0):
+    return {"id": i, "lat": 50.0 + dlat, "lon": 14.0 + dlon, "kind": k}
+
+
+def ride(hazards, skip=None):
+    a, spoken = Announcer(), []
+    for step in range(90):
+        h = a.on_tick((50.0 + step * 0.00018, 14.0), ROUTE, hazards, skip)
+        if h:
+            a.did_speak(h)
+            spoken.append(h["id"])
+    return spoken
+
+
+# --- Mirror tests (same scenarios as the Swift tests) ---------------------
+
+def test_tags_to_kind():
+    for v in BUMP_VALUES:
+        assert kind({"traffic_calming": v}) == "bump"
+    for v in ("chicane", "choker", "island", "rumble_strip", "painted_table", "yes"):
+        assert kind({"traffic_calming": v}) is None
+    assert kind({"railway": "level_crossing"}) == "levelCrossing"
+    assert kind({"railway": "crossing"}) is None
+    assert kind({"railway": "tram_level_crossing"}) is None
+    assert kind({"ford": "yes"}) == "ford"
+    assert kind({"ford": "stepping_stones"}) is None
+
+
+def test_only_route_hazards_are_kept():
+    kept = along(ROUTE, [hz(1, 0.005), hz(2, 0.005, dlon=0.00028), hz(3, 0.005, dlon=0.00084), hz(4, 0.03)])
+    assert [h["id"] for h in kept] == [1, 2]
+
+
+def test_along_is_fast_on_a_town_sized_set():
+    # 8k hazards (a Praha-Brno box) against a 200 km route: grid, not O(n*m).
+    import time
+    route = [(50.0 + i * 0.0018, 14.0) for i in range(1000)]
+    hazards = [hz(i, (i % 1800) * 0.001, dlon=(i % 7) * 0.0002) for i in range(8000)]
+    t = time.perf_counter()
+    kept = along(route, hazards)
+    assert time.perf_counter() - t < 10
+    assert {h["id"] % 7 for h in kept} == {0, 1}   # 0, 14, 29, 43 … m off; 25 m gate
+
+
+def test_warn_distances():
+    a = Announcer()
+    assert a.on_tick((50.0, 14.0), ROUTE, [hz(1, 0.0020)]) is None
+    assert a.on_tick((50.0, 14.0), ROUTE, [hz(1, 0.0017)])["id"] == 1
+    hit = a.on_tick((50.0, 14.0), ROUTE, [hz(3, 0.0038, "ford"), hz(2, 0.0035, "levelCrossing")])
+    assert hit["id"] == 2
+
+
+def test_parallel_street_is_silent():
+    assert Announcer().on_tick((50.0, 14.0), ROUTE, [hz(1, 0.001, dlon=0.00056)]) is None
+
+
+def test_series_town_and_crossing_rules():
+    assert ride([hz(1, 0.003), hz(2, 0.004), hz(3, 0.005), hz(4, 0.006)]) == [1]
+    assert ride([hz(1, 0.001), hz(2, 0.00325), hz(3, 0.00675)]) == [1, 3]
+    assert ride([hz(2, 0.003, "levelCrossing"), hz(3, 0.0058, "levelCrossing")]) == [2, 3]
+    assert ride([hz(2, 0.003), hz(3, 0.0058)]) == [2]
+    assert ride([hz(2, 0.003, "levelCrossing"), hz(4, 0.0032, "levelCrossing")]) == [2]
+    assert set(ride([hz(1, 0.003), hz(5, 0.0031, "ford")])) == {1, 5}
+
+
+def test_mapkit_railroad_step_owns_the_crossing():
+    assert ride([hz(2, 0.003, "levelCrossing")], skip=(50.0034, 14.0)) == []
+    assert ride([hz(2, 0.003, "levelCrossing")]) == [2]
+
+
+def test_busy_voice_retries():
+    a = Announcer()
+    assert a.on_tick((50.0, 14.0), ROUTE, [hz(1, 0.001)])["id"] == 1
+    assert a.on_tick((50.0002, 14.0), ROUTE, [hz(1, 0.001)])["id"] == 1
+    a.did_speak(hz(1, 0.001))
+    assert a.on_tick((50.0004, 14.0), ROUTE, [hz(1, 0.001)]) is None
+
+
+def _area_km2(s, w, n, e):
+    return (n - s) * 111.32 * (e - w) * 111.32 * math.cos(math.radians((n + s) / 2))
+
+
+def test_hazard_box_cap_matches_the_measured_boxes():
+    # Measured 12/2026: Praha-Plzen box fine within 10 s; Praha-Brno timed out.
+    assert _area_km2(49.70, 13.30, 50.15, 14.60) <= HAZARD_MAX_BOX_KM2
+    assert _area_km2(49.18, 14.38, 50.12, 16.65) > HAZARD_MAX_BOX_KM2
+
+
+# --- Drift guards -----------------------------------------------------------
+
+def _num(src: str, name: str) -> float:
+    m = re.search(rf"static let {name}: Double = ([\d_]+)", src)
+    assert m, name
+    return float(m.group(1).replace("_", ""))
+
+
+def test_mirror_constants_match_swift():
+    svc = _src("RideAlerts/SpeedCameraService.swift")
+    ann = _src("RideAlerts/SpeedCameraAnnouncer.swift")
+    assert _num(svc, "maxLateralMeters") == MAX_LATERAL
+    assert _num(svc, "hazardMaxBoxKm2") == HAZARD_MAX_BOX_KM2
+    for name, val in (("bumpWarnMeters", BUMP_WARN), ("warnMeters", WARN),
+                      ("clusterMeters", CLUSTER), ("bumpQuietMeters", BUMP_QUIET)):
+        assert _num(decl_body(ann, "struct RoadHazardAnnouncer"), name) == val, name
+    vals = re.search(r"bumpValues: Set<String> = \[(.*?)\]", svc, re.S).group(1)
+    assert set(re.findall(r'"(\w+)"', vals)) == BUMP_VALUES
+    kind_body = strip_comments(decl_body(svc, "static func kind(tags:"))
+    for needle in ('tags["railway"] == "level_crossing"', 'tags["ford"] == "yes"',
+                   'tags["traffic_calming"], bumpValues.contains(t)'):
+        assert needle in kind_body, needle
+
+
+def test_hazards_ride_in_the_camera_query_and_cache():
+    svc = strip_comments(_src("RideAlerts/SpeedCameraService.swift"))
+    fetch = decl_body(svc, "private func fetch(box: BBox) async throws -> SpeedCameraData")
+    assert fetch.count("overpass(") == 1, "one request for cameras + hazards"
+    for needle in ('node["traffic_calming"]', 'node["railway"="level_crossing"]', 'node["ford"="yes"]',
+                   "box.areaKm2 <= Self.hazardMaxBoxKm2", "hazards: Self.makeHazards(elements)"):
+        assert needle in fetch, needle
+    assert "private static let cacheSchema = 3" in svc
+    assert "hazards: env.hazards ?? []" in svc and "hazards: data.hazards" in svc
+    assert "hazards: hazards + other.hazards.filter" in svc
+
+
+def test_settings_default_on_and_decode_old_blobs():
+    s = _src("Navigation/Models/DashNavSettings.swift")
+    for name in ("roadHazardsEnabled", "voiceRoadHazardsEnabled"):
+        assert f"var {name}: Bool = true" in s
+        assert f"var {name}: Bool?" in s
+        assert f"self.{name} = p.{name} ?? true" in s
+        assert f"{name}: {name}," in s
+
+
+def test_toggles_sit_with_the_camera_toggles():
+    ui = strip_comments(_src("UI/StreamingView.swift"))
+    nav = decl_body(ui, "private struct NavigationSettings: View")
+    order = ['Text("Speed cameras")', 'Text("Speak speed-camera alerts")', 'Text("Road hazards")',
+             'Text("Speak road-hazard alerts")', 'Picker("Speed limit"']
+    assert [nav.index(x) for x in order] == sorted(nav.index(x) for x in order)
+    speak = nav[:nav.index('Text("Speak road-hazard alerts")')]
+    assert "voiceEnabled && status.dashNavSettings.roadHazardsEnabled" in speak[speak.rindex("if "):]
+
+
+def test_voice_and_map_wiring():
+    loop = strip_comments(_src("Navigation/ActiveNavLoop.swift"))
+    emit = decl_body(loop, "private func emitHazardVoice(")
+    for needle in ("settings.voiceEnabled", "settings.roadHazardsEnabled", "settings.voiceRoadHazardsEnabled",
+                   "hazardAnnouncer.onTick(", "if case .railroad = kind", "VoicePhrase.roadHazard(",
+                   "priority: .advisory", "if voice.speak(", "hazardAnnouncer.didSpeak(hazard)"):
+        assert needle in emit, needle
+    tick = loop[loop.index("if !isRerouting {"):]
+    assert tick.index("emitCameraVoice()") < tick.index("emitHazardVoice(kind: kind, arrivingStep: arrivingStep)")
+    assert "hazardAnnouncer.reset()" in decl_body(loop, "func setRoadHazards(")
+
+    app = strip_comments(_src("App/AppStatus.swift"))
+    pf = decl_body(app, "func prefetchSpeedCameras(for route: MKRoute, extending: Bool = false)")
+    assert "hazardRoute = coords" in pf
+    covered = pf[pf.index("if extending, speedCameraCoverage.contains"):]
+    assert covered.index("installRoadHazards()") < covered.index("return")
+    assert "dashNavSettings.speedCamerasEnabled || dashNavSettings.roadHazardsEnabled" in pf
+    inst = decl_body(app, "private func installRoadHazards()")
+    assert "RoadHazard.along(route: hazardRoute" in inst and "dashNavSettings.roadHazardsEnabled" in inst
+    obs = decl_body(app, "private func observeSpeedCameraToggle()")
+    assert "_ = dashNavSettings.roadHazardsEnabled" in obs
+
+    ms = _src("Map/MapViewSource.swift")
+    assert "frameDirty = true" in decl_body(ms, "func setRoadHazards(")
+    assert "f.roadHazards = roadHazards" in ms
+    draw = decl_body(ms, "fileprivate func drawSpeedCameras(")
+    assert "drawHazardMarker(into: ctx" in draw
+
+
+def test_every_language_has_hazard_phrases():
+    v = _src("Navigation/VoicePhrase.swift")
+    n_lang = len(re.findall(r'^\s+case \w+\s+= "[a-z]{2}-[A-Z]{2}"', v, re.M))
+    assert n_lang == 12
+    phrases = re.findall(r'speedBump: "([^"]+)", ford: "([^"]+)",', v)
+    assert len(phrases) == n_lang
+    assert all(b.strip() and f.strip() and b != f for b, f in phrases)

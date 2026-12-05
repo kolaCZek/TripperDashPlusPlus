@@ -140,6 +140,19 @@ enum VoicePhrase {
         language.lexicon.speedCamera
     }
 
+    /// "Caution, speed bump ahead." etc. A level crossing reuses the MapKit
+    /// railroad step's phrase, as a sentence.
+    static func roadHazard(_ kind: RoadHazard.Kind, language: VoiceLanguage) -> String {
+        let lex = language.lexicon
+        switch kind {
+        case .bump: return lex.speedBump
+        case .ford: return lex.ford
+        case .levelCrossing:
+            let s = lex.action(.railroad)
+            return s.prefix(1).uppercased() + String(s.dropFirst()) + "."
+        }
+    }
+
     /// "Speed limit 50." — `value` is the number on the dash sign (already
     /// in the rider's unit).
     static func speedLimit(_ value: Int, language: VoiceLanguage) -> String {
@@ -168,6 +181,9 @@ struct Lexicon {
     let rerouting: String
     let arrived: String
     let speedCamera: String
+    /// Road-hazard callouts; a level crossing reuses `action(.railroad)`.
+    let speedBump: String
+    let ford: String
     /// Prefix of the over-limit warning; the number follows ("Speed limit 50.").
     let speedLimit: String
     /// Ordinals 1…9 for roundabout exits (index 0 unused).
@@ -225,6 +241,7 @@ extension Lexicon {
         far: "Za jeden kilometr", near: "Za tři sta metrů", join: " ",
         rerouting: "Přepočítávám trasu.", arrived: "Dojeli jste do cíle.",
         speedCamera: "Pozor, rychlostní radar.",
+        speedBump: "Pozor, zpomalovací práh.", ford: "Pozor, brod.",
         speedLimit: "Omezení rychlosti",
         ordinals: ["", "první", "druhý", "třetí", "čtvrtý", "pátý",
                    "šestý", "sedmý", "osmý", "devátý"],
@@ -262,6 +279,7 @@ extension Lexicon {
         far: "O jeden kilometer", near: "O tristo metrov", join: " ",
         rerouting: "Prepočítavam trasu.", arrived: "Dorazili ste do cieľa.",
         speedCamera: "Pozor, rýchlostný radar.",
+        speedBump: "Pozor, spomaľovací prah.", ford: "Pozor, brod.",
         speedLimit: "Obmedzenie rýchlosti",
         ordinals: ["", "prvý", "druhý", "tretí", "štvrtý", "piaty",
                    "šiesty", "siedmy", "ôsmy", "deviaty"],
@@ -301,6 +319,7 @@ extension Lexicon {
         rerouting: "Recalculating route.",
         arrived: "You have arrived at your destination.",
         speedCamera: "Caution, speed camera ahead.",
+        speedBump: "Caution, speed bump ahead.", ford: "Caution, ford ahead.",
         speedLimit: "Speed limit",
         ordinals: ["", "first", "second", "third", "fourth", "fifth",
                    "sixth", "seventh", "eighth", "ninth"],
@@ -339,6 +358,7 @@ extension Lexicon {
         rerouting: "Route wird neu berechnet.",
         arrived: "Sie haben Ihr Ziel erreicht.",
         speedCamera: "Achtung, Radarkontrolle.",
+        speedBump: "Achtung, Bodenschwelle.", ford: "Achtung, Furt.",
         speedLimit: "Tempolimit",
         ordinals: ["", "erste", "zweite", "dritte", "vierte", "fünfte",
                    "sechste", "siebte", "achte", "neunte"],
@@ -376,6 +396,7 @@ extension Lexicon {
         far: "Za jeden kilometr", near: "Za trzysta metrów", join: ", ",
         rerouting: "Przeliczam trasę.", arrived: "Dotarłeś do celu.",
         speedCamera: "Uwaga, fotoradar.",
+        speedBump: "Uwaga, próg zwalniający.", ford: "Uwaga, bród.",
         speedLimit: "Ograniczenie prędkości",
         ordinals: ["", "pierwszy", "drugi", "trzeci", "czwarty", "piąty",
                    "szósty", "siódmy", "ósmy", "dziewiąty"],
@@ -414,6 +435,7 @@ extension Lexicon {
         rerouting: "Recalcul de l'itinéraire.",
         arrived: "Vous êtes arrivé à destination.",
         speedCamera: "Attention, radar.",
+        speedBump: "Attention, ralentisseur.", ford: "Attention, gué.",
         speedLimit: "Vitesse limitée à",
         ordinals: ["", "première", "deuxième", "troisième", "quatrième",
                    "cinquième", "sixième", "septième", "huitième", "neuvième"],
@@ -452,6 +474,7 @@ extension Lexicon {
         rerouting: "Recalculando la ruta.",
         arrived: "Ha llegado a su destino.",
         speedCamera: "Atención, radar de velocidad.",
+        speedBump: "Atención, resalto.", ford: "Atención, vado.",
         speedLimit: "Límite de velocidad",
         ordinals: ["", "primera", "segunda", "tercera", "cuarta", "quinta",
                    "sexta", "séptima", "octava", "novena"],
@@ -490,6 +513,7 @@ extension Lexicon {
         rerouting: "Ricalcolo del percorso.",
         arrived: "È arrivato a destinazione.",
         speedCamera: "Attenzione, autovelox.",
+        speedBump: "Attenzione, dosso.", ford: "Attenzione, guado.",
         speedLimit: "Limite di velocità",
         ordinals: ["", "prima", "seconda", "terza", "quarta", "quinta",
                    "sesta", "settima", "ottava", "nona"],
@@ -528,6 +552,7 @@ extension Lexicon {
         rerouting: "Recalculando a rota.",
         arrived: "Você chegou ao seu destino.",
         speedCamera: "Atenção, radar à frente.",
+        speedBump: "Atenção, lombada à frente.", ford: "Atenção, passagem molhada à frente.",
         speedLimit: "Limite de velocidade",
         ordinals: ["", "primeira", "segunda", "terceira", "quarta", "quinta",
                    "sexta", "sétima", "oitava", "nona"],
@@ -566,6 +591,7 @@ extension Lexicon {
         rerouting: "रास्ता दोबारा तय किया जा रहा है।",
         arrived: "आप अपनी मंज़िल पर पहुँच गए हैं।",
         speedCamera: "सावधान, आगे स्पीड कैमरा है।",
+        speedBump: "सावधान, आगे स्पीड ब्रेकर है।", ford: "सावधान, आगे सड़क पर पानी का बहाव है।",
         speedLimit: "गति सीमा",
         ordinals: ["", "पहला", "दूसरा", "तीसरा", "चौथा", "पाँचवाँ",
                    "छठा", "सातवाँ", "आठवाँ", "नौवाँ"],
@@ -604,6 +630,7 @@ extension Lexicon {
         rerouting: "Перебудовую маршрут.",
         arrived: "Ви прибули до місця призначення.",
         speedCamera: "Увага, камера контролю швидкості.",
+        speedBump: "Увага, штучна нерівність.", ford: "Увага, брід.",
         speedLimit: "Обмеження швидкості",
         ordinals: ["", "перший", "другий", "третій", "четвертий", "п'ятий",
                    "шостий", "сьомий", "восьмий", "дев'ятий"],
@@ -642,6 +669,7 @@ extension Lexicon {
         rerouting: "Перестраиваю маршрут.",
         arrived: "Вы прибыли в пункт назначения.",
         speedCamera: "Внимание, камера контроля скорости.",
+        speedBump: "Внимание, искусственная неровность.", ford: "Внимание, брод.",
         speedLimit: "Ограничение скорости",
         ordinals: ["", "первый", "второй", "третий", "четвёртый", "пятый",
                    "шестой", "седьмой", "восьмой", "девятый"],

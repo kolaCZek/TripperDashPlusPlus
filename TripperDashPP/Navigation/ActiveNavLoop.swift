@@ -111,6 +111,11 @@ final class ActiveNavLoop {
     /// cheap array read.
     private var speedCameraTargets: [SpeedCameraAnnouncer.Target] = []
 
+    /// Road hazards on the current route (`AppStatus.installRoadHazards`)
+    /// and the "speak one now?" state.
+    private var roadHazards: [RoadHazard] = []
+    private var hazardAnnouncer = RoadHazardAnnouncer()
+
     /// Average-speed sections along the route + the tracker that turns them
     /// into the dash section panel.
     private var speedSections: [SpeedSection] = []
@@ -207,6 +212,13 @@ final class ActiveNavLoop {
             )
         }
         cameraAnnouncer.reset()
+    }
+
+    /// Hazards on the current route; a fresh set re-arms the announcer, like
+    /// the cameras. `[]` (toggle off) silences them.
+    func setRoadHazards(_ hazards: [RoadHazard]) {
+        roadHazards = hazards
+        hazardAnnouncer.reset()
     }
 
     private func tick() async {
@@ -610,6 +622,7 @@ final class ActiveNavLoop {
             // using this tick's `sectionTracker.endPoints`.
             updateSpeedSection()
             emitCameraVoice()
+            emitHazardVoice(kind: kind, arrivingStep: arrivingStep)
         }
 
         // Keep the speed-limit sign's policy in sync with settings every
@@ -744,6 +757,36 @@ final class ActiveNavLoop {
         let lang = settings.voiceLanguage
         voice.speak(VoicePhrase.speedCamera(lang),
                     language: lang.rawValue, priority: .maneuver)
+    }
+
+    /// Speak a speed bump / level crossing / ford ahead; `RoadHazardAnnouncer`
+    /// decides when. `.advisory`: a turn prompt cuts it off instead of being
+    /// dropped behind it, and a hazard dropped as busy is retried next tick.
+    private func emitHazardVoice(kind: ManeuverKind, arrivingStep: MKRoute.Step?) {
+        guard let voice, let navigator,
+              settings.voiceEnabled,
+              settings.roadHazardsEnabled,
+              settings.voiceRoadHazardsEnabled,
+              !roadHazards.isEmpty,
+              let fix = location?.lastFix
+        else { return }
+        // A MapKit railroad step speaks "caution, railway crossing" itself.
+        var railroadNode: CLLocationCoordinate2D?
+        if case .railroad = kind { railroadNode = Self.maneuverNode(arrivingStep) }
+        // ponytail: only the upcoming step is checked; a railroad step behind
+        // another turn can still double up with the hazard callout.
+        guard let hazard = hazardAnnouncer.onTick(
+            riderLat: fix.coordinate.latitude,
+            riderLon: fix.coordinate.longitude,
+            routeAhead: navigator.routeAheadCoordinates.map { ($0.latitude, $0.longitude) },
+            hazards: roadHazards,
+            skipCrossingNear: railroadNode.map { (lat: $0.latitude, lon: $0.longitude) })
+        else { return }
+        let lang = settings.voiceLanguage
+        if voice.speak(VoicePhrase.roadHazard(hazard.kind, language: lang),
+                       language: lang.rawValue, priority: .advisory) {
+            hazardAnnouncer.didSpeak(hazard)
+        }
     }
 
     // MARK: - Speed-limit voice
