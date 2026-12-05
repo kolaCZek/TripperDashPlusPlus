@@ -10,9 +10,9 @@ no JavaScript, no third-party requests, plus one data file the app downloads.
   - `fonts/`: Barlow and Barlow Condensed, latin subset (SIL OFL, see `licenses/`)
   - `shots/`: the app screenshots (webp), `logo*.png`, `favicon.ico`, `appstore-badge.svg`, `og-image.jpg`, `dash-render*.webp`
 - `src/`: sources of the generated images.
-  - `dash-render.html`: the hero image, a hand-drawn SVG of the Tripper dash (fonts: Inter, latin subset, SIL OFL).
-  - `dash-render-3d.html`: the tilted (3D) variant of the hero image, drawn like `DashPerspective.swift`.
+  - `dash-render.html`: the hero image, a hand-drawn SVG of the Tripper dash with the 3D (tilted) map of 1.1.0: the map lies in a CSS 3D layer with the app's camera (`DashPerspective.swift`), and a small script places the upright ETA bubble and camera (fonts: Inter, latin subset, SIL OFL).
   - `og.html`: the 1200×630 social share image.
+  - After re-rendering `dash-render*.webp` or `og-image.jpg`, bump their `?v=` query in the HTML: the files are served with `max-age=86400`, so browsers (and social cards) keep the old picture for a day otherwise.
 - `deploy.sh`: uploads `site/` with the right content types and invalidates CloudFront.
 
 ## Edit and preview

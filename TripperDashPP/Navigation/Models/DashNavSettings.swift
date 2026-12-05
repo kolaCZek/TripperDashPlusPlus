@@ -232,6 +232,13 @@ final class DashNavSettings {
         didSet { persist() }
     }
 
+    /// "Fewer voice prompts": skip the ~1 km maneuver prompt, keep the
+    /// ~300 m and at-the-turn ones (camera / limit / weather unchanged).
+    /// Defaults OFF — today's full guidance.
+    var voiceFewerPrompts: Bool = false {
+        didSet { persist() }
+    }
+
     /// When to show the posted-speed-limit traffic sign. Defaults to
     /// `.always` — most riders want the current limit visible at a glance.
     /// `.off` skips the Overpass fetch entirely.
@@ -513,6 +520,7 @@ final class DashNavSettings {
         var voiceLanguage: VoiceLanguage?
         var voiceSpeedCameraEnabled: Bool?
         var voiceSpeedLimitEnabled: Bool?
+        var voiceFewerPrompts: Bool?
         var trafficRerouteEnabled: Bool?
         var trafficRerouteSavingSeconds: TimeInterval?
         var progressBarEnabled: Bool?
@@ -541,6 +549,7 @@ final class DashNavSettings {
         self.voiceLanguage = p.voiceLanguage ?? .deviceDefault
         self.voiceSpeedCameraEnabled = p.voiceSpeedCameraEnabled ?? true
         self.voiceSpeedLimitEnabled = p.voiceSpeedLimitEnabled ?? false
+        self.voiceFewerPrompts = p.voiceFewerPrompts ?? false
         self.trafficRerouteEnabled = p.trafficRerouteEnabled ?? false
         self.trafficRerouteSavingSeconds = p.trafficRerouteSavingSeconds ?? 300
         self.bottomRow = BottomRow.resolve(p.bottomRow, legacyProgressBar: p.progressBarEnabled)
@@ -562,6 +571,7 @@ final class DashNavSettings {
             voiceLanguage: voiceLanguage,
             voiceSpeedCameraEnabled: voiceSpeedCameraEnabled,
             voiceSpeedLimitEnabled: voiceSpeedLimitEnabled,
+            voiceFewerPrompts: voiceFewerPrompts,
             trafficRerouteEnabled: trafficRerouteEnabled,
             trafficRerouteSavingSeconds: trafficRerouteSavingSeconds,
             // Still written so a downgrade to 1.0.5 keeps the bar choice.
