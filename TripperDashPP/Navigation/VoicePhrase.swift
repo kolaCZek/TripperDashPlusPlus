@@ -600,7 +600,7 @@ extension Lexicon {
     )
 
     static let ukrainian = Lexicon(
-        far: "Через один кілометр", near: "Через триста метрів", join: ", ",
+        far: "Через кілометр", near: "Через триста метрів", join: ", ",
         rerouting: "Перебудовую маршрут.",
         arrived: "Ви прибули до місця призначення.",
         speedCamera: "Увага, камера контролю швидкості.",
@@ -638,7 +638,7 @@ extension Lexicon {
     )
 
     static let russian = Lexicon(
-        far: "Через один километр", near: "Через триста метров", join: ", ",
+        far: "Через километр", near: "Через триста метров", join: ", ",
         rerouting: "Перестраиваю маршрут.",
         arrived: "Вы прибыли в пункт назначения.",
         speedCamera: "Внимание, камера контроля скорости.",

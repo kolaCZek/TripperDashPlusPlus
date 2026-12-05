@@ -149,7 +149,7 @@ struct VoicePhraseTests {
 
     @Test func ukrainianAndRussianCompose() {
         #expect(VoicePhrase.maneuver(.left, tier: .far, language: .ukrainian)
-                == "Через один кілометр, поверніть ліворуч")
+                == "Через кілометр, поверніть ліворуч")
         #expect(VoicePhrase.maneuver(.right, tier: .near, language: .russian)
                 == "Через триста метров, поверните направо")
         #expect(VoicePhrase.maneuver(.roundabout(exit: 2, clockwise: false),

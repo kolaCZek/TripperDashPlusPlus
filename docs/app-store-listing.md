@@ -112,7 +112,7 @@ On your phone:
 • Import GPX routes, and export your rides as GPX
 • Ride history: every ride of the last 30 days, with its map and stats
 • Optional auto-reroute when traffic makes a faster route worth it
-• Spoken turn-by-turn, speed-camera and optional speed-limit alerts in 12 languages, in kilometres or miles, offline, over the locked screen
+• Spoken turn-by-turn, speed-camera and optional speed-limit alerts in 10 languages, in kilometres or miles, offline, over the locked screen
 • Trip computer: distance, moving time, average and top speed, elevation gained
 • Next turn and ETA on your Lock Screen and in the Dynamic Island
 • Quick Ride home-screen widget: one tap to ride Home, to Work, a free ride, or to the nearest fuel station
