@@ -102,9 +102,11 @@ struct VoicePromptSchedulerTests {
         let below = s.chains(.near, nextToken: 2, gap: VoicePromptScheduler.chainMeters - 0.1)
         let above = s.chains(.now, nextToken: 2, gap: VoicePromptScheduler.chainMeters + 0.1)
         let far = s.chains(.far, nextToken: 2, gap: 50)
+        let exact = s.chains(.near, nextToken: 2, gap: VoicePromptScheduler.chainMeters)
         #expect(below)
         #expect(!above)
         #expect(!far)
+        #expect(exact)
     }
 
     @Test func chainedManeuverSkipsItsNearButKeepsNow() {
@@ -118,5 +120,16 @@ struct VoicePromptSchedulerTests {
         #expect(s.onTick(token: 2, distanceMeters: 30) == .now)
         // A different maneuver (e.g. after a reroute) keeps its near prompt.
         #expect(s.onTick(token: 3, distanceMeters: 300) == .near)
+    }
+
+    @Test func chainedTokenIsSingleUse() {
+        var s = VoicePromptScheduler()
+        #expect(s.onTick(token: 1, distanceMeters: 300) == .near)
+        let chained = s.chains(.near, nextToken: 2, gap: 120)
+        #expect(chained)
+        #expect(s.onTick(token: 2, distanceMeters: 110) == nil)  // announced already
+        #expect(s.onTick(token: 5, distanceMeters: 500) == nil)
+        // Back at the same node later (loop / out-and-back): announces itself.
+        #expect(s.onTick(token: 2, distanceMeters: 300) == .near)
     }
 }

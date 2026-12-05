@@ -36,6 +36,7 @@ def test_chained_prompt_wiring():
     assert "guard tier != .far, gap <= Self.chainMeters" in sched
     assert "fired = token == chainedToken ? [tierKey(.far), tierKey(.near)] : []" in sched
     assert "chainedToken = nil" in strip_comments(decl_body(sched, "mutating func reset()"))
+    assert "chainedToken = nil" in strip_comments(decl_body(sched, "mutating func onTick("))
 
     phrases = _src("Navigation/VoicePhrase.swift")
     assert phrases.count(', then: "') == 12

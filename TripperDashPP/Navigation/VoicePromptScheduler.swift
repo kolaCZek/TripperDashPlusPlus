@@ -91,6 +91,7 @@ struct VoicePromptScheduler {
         if token != currentToken {
             currentToken = token
             fired = token == chainedToken ? [tierKey(.far), tierKey(.near)] : []
+            chainedToken = nil  // single use: a later visit to this node announces itself
             lastDistance = .infinity
         }
         defer { lastDistance = d }
