@@ -26,7 +26,9 @@ def test_fewer_prompts_wiring():
 
     sched = strip_comments(_src("Navigation/VoicePromptScheduler.swift"))
     far = sched[sched.index("d <= Self.farUpperMeters") - 40:]
-    assert "!skipFar" in far[:120], "the flag must gate the far tier only"
+    assert "!skipFar" in far[:120], "the flag must gate the far tier"
+    tick = sched[sched.index("mutating func onTick("):sched.index("mutating func reset()")]
+    assert tick.count("skipFar") == 2, "skipFar: the parameter and the far gate only (near/now stay)"
 
     settings = _src("Navigation/Models/DashNavSettings.swift")
     assert "var voiceFewerPrompts: Bool = false" in settings
