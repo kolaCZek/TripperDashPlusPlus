@@ -102,7 +102,7 @@ def test_frame_reuse_is_wired_to_every_setter_and_bounded():
     src = _src("Map/MapViewSource.swift")
     for fn in ("applyZoomButton", "setTileCache", "setCurrentRoute", "setMapStyle", "setRoutePolyline",
                "setFullRoute", "setTraveled", "setRouteAhead", "setAlternativeRoutes", "setNavOverlay",
-               "setRideProgress", "setWeatherAlert", "showNotice", "setSpeedSection", "setSpeedCameras",
+               "setRideProgress", "setWeatherAlert", "showNotice", "setSpeedSection", "setSpeedCameras", "setRoadHazards",
                "setSpeedLimits", "setSpeedLimitConfig"):
         body = decl_body(src, f"func {fn}(")
         assert "frameDirty = true" in strip_comments(body), fn

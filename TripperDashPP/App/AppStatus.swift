@@ -977,6 +977,8 @@ final class AppStatus {
         speedCameraGeneration += 1
         speedCameraData = .empty
         speedCameraCoverage = []
+        // Hazards are drawn along a route only: no route, no triangles.
+        installRoadHazards()
         guard dashNavSettings.speedCamerasEnabled else {
             mapViewSource.setSpeedCameras([])
             return
@@ -1158,11 +1160,18 @@ final class AppStatus {
         didSet {
             activeNavLoop?.setSpeedCameras(speedCameraData.cameras)
             activeNavLoop?.setSpeedSections(speedCameraData.sections)
+            activeNavLoop?.setRoadHazards(roadHazardsOnRoute)
         }
     }
-    /// Cameras + sections collected for the current ride (`.empty` when
-    /// the toggle is off). Seeds `activeNavLoop` on creation.
+    /// Cameras + sections + hazards collected for the current ride
+    /// (`.empty` when both the camera and the hazard toggle are off). Seeds
+    /// `activeNavLoop` on creation; the loop gates the camera voice and the
+    /// section panel on the camera toggle itself.
     @ObservationIgnored private var speedCameraData: SpeedCameraData = .empty
+    /// The route the hazards are matched to (the latest `prefetchSpeedCameras`
+    /// call: nav start, reroute, leg advance) and the hazards on it.
+    @ObservationIgnored private var hazardRoute: [CLLocationCoordinate2D] = []
+    @ObservationIgnored private var roadHazardsOnRoute: [RoadHazard] = []
     /// Areas already fetched (or being fetched) for this ride. A reroute or
     /// leg whose route fits inside one of them needs no new query.
     @ObservationIgnored private var speedCameraCoverage: [SpeedCameraService.BBox] = []
@@ -2486,7 +2495,11 @@ final class AppStatus {
         let coords = route.polyline.coordinateList()
         guard coords.count >= 2 else { return }
         let routeBox = SpeedCameraService.boundingBox(of: coords, bufferMeters: 0)
+        // Hazards are kept for the whole box but shown along this route only,
+        // so a reroute inside the box re-matches them without a fetch.
+        hazardRoute = coords
         if extending, speedCameraCoverage.contains(where: { $0.contains(routeBox) }) {
+            installRoadHazards()
             return
         }
         if !extending {
@@ -2495,13 +2508,14 @@ final class AppStatus {
             speedCameraData = .empty
             speedCameraCoverage = []
         }
-        guard dashNavSettings.speedCamerasEnabled else {
+        guard dashNavSettings.speedCamerasEnabled || dashNavSettings.roadHazardsEnabled else {
             speedCameraGeneration += 1
             speedCameraData = .empty
             speedCameraCoverage = []
             mapViewSource.setSpeedCameras([])
             activeNavLoop?.setSpeedCameras([])
             activeNavLoop?.setSpeedSections([])
+            installRoadHazards()
             return
         }
         // Claimed up front so the hook firing right after nav start (same
@@ -2518,16 +2532,10 @@ final class AppStatus {
                 let fetched = await SpeedCameraService.shared.camerasAlong(route: coords)
                 guard let self, !Task.isCancelled, generation == self.speedCameraGeneration else { return }
                 if let fetched {
-                    // Re-check the toggle after the network await.
-                    let data = self.speedCameraData.merged(with: fetched)
-                    let effective = self.dashNavSettings.speedCamerasEnabled ? data : .empty
-                    self.speedCameraData = effective
-                    self.mapViewSource.setSpeedCameras(effective.cameras)
-                    // Hand the same set to the active-nav loop so the voice
-                    // announcer can warn when the rider approaches one, plus
-                    // the average-speed sections for the dash section panel.
-                    self.activeNavLoop?.setSpeedCameras(effective.cameras)
-                    self.activeNavLoop?.setSpeedSections(effective.sections)
+                    // Each layer re-checks its toggle after the network await
+                    // (`installRideAlerts`).
+                    self.speedCameraData = self.speedCameraData.merged(with: fetched)
+                    self.installRideAlerts()
                     return
                 }
                 // Total failure (both mirrors down, no cache). Before, only
@@ -2547,10 +2555,32 @@ final class AppStatus {
                 retryDelay = min(retryDelay * 2, AppStatus.speedLimitRetryMaxSeconds)
                 guard !Task.isCancelled, generation == self.speedCameraGeneration,
                       self.activeNavigator.isNavigating,
-                      self.dashNavSettings.speedCamerasEnabled else { return }
+                      self.dashNavSettings.speedCamerasEnabled || self.dashNavSettings.roadHazardsEnabled else { return }
             }
         }
         if !extending { speedCameraPrefetchTask = task }
+    }
+
+    /// Hand the ride's set to the renderer and the nav loop, each layer
+    /// behind its own toggle: the cameras to the map (the loop gates the
+    /// camera voice and the section panel itself), the hazards on the route.
+    private func installRideAlerts() {
+        mapViewSource.setSpeedCameras(dashNavSettings.speedCamerasEnabled ? speedCameraData.cameras : [])
+        // The voice announcer warns when the rider approaches a camera; the
+        // average-speed sections feed the dash section panel.
+        activeNavLoop?.setSpeedCameras(speedCameraData.cameras)
+        activeNavLoop?.setSpeedSections(speedCameraData.sections)
+        installRoadHazards()
+    }
+
+    /// Match the fetched hazards to `hazardRoute` and install them (map +
+    /// voice); none when the hazard toggle is off.
+    private func installRoadHazards() {
+        roadHazardsOnRoute = dashNavSettings.roadHazardsEnabled
+            ? RoadHazard.along(route: hazardRoute.map { ($0.latitude, $0.longitude) }, speedCameraData.hazards)
+            : []
+        mapViewSource.setRoadHazards(roadHazardsOnRoute)
+        activeNavLoop?.setRoadHazards(roadHazardsOnRoute)
     }
 
     /// Prefetch OSM `maxspeed` ways along the freshly-installed route so
@@ -2717,22 +2747,23 @@ final class AppStatus {
         }
     }
 
+    /// The camera and the road-hazard toggle share one fetch, so either one
+    /// flipping mid-ride re-runs it for the current route (a disk-cache hit)
+    /// and re-installs both layers behind their own toggles.
     private func observeSpeedCameraToggle() {
         withObservationTracking {
             _ = dashNavSettings.speedCamerasEnabled
+            _ = dashNavSettings.roadHazardsEnabled
         } onChange: { [weak self] in
             guard let self else { return }
             Task { @MainActor in
-                if self.dashNavSettings.speedCamerasEnabled == false {
+                if self.activeNavigator.isNavigating,
+                   let route = self.activeNavigator.activeRoute {
+                    self.prefetchSpeedCameras(for: route)
+                } else if self.dashNavSettings.speedCamerasEnabled == false {
                     self.speedCameraPrefetchTask?.cancel()
                     self.mapViewSource.setSpeedCameras([])
-                } else if self.dashNavSettings.speedCamerasEnabled,
-                          self.activeNavigator.isNavigating,
-                          let route = self.activeNavigator.activeRoute {
-                    // Re-enabled mid-ride → backfill markers for the
-                    // current route without waiting for the next reroute.
-                    self.prefetchSpeedCameras(for: route)
-                } else if self.dashNavSettings.speedCamerasEnabled, self.isFreeRiding {
+                } else if self.isFreeRiding {
                     // Next fix refetches around the rider through the one
                     // gated path (link state, retry clock).
                     self.freeRideAlertCenter = nil
