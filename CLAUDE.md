@@ -108,7 +108,8 @@ Ports the wire format to Swift. The files mirror `tools/fake_dash/fake_dash/`:
 
 **Release procedure (when cutting a version):**
 1. Merge the intended PR(s) into `main`.
-2. In Xcode: set **Marketing Version** per semver, and set the **build number** — reset to `1` for a new marketing version, or increment it if re-uploading the same version.
+2. For a new MINOR version, rewrite `WhatsNewView`'s items and bump `WhatsNew.version` (`UI/StreamingView.swift`); `test_whats_new.py` fails until they match the Marketing Version.
+   In Xcode: set **Marketing Version** per semver, and set the **build number** — reset to `1` for a new marketing version, or increment it if re-uploading the same version.
 3. Archive → Distribute → App Store Connect → Upload.
 4. Processing done → **internal testers** get it immediately (no review) — verify on-device.
 5. Promote to the **external group** (Beta Riders) for wider testing.

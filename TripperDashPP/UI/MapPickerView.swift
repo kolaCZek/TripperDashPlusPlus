@@ -39,6 +39,7 @@ struct MapPickerView: View {
     @State private var showSettings = false
     @State private var showSavedRoutes = false
     @State private var showRideHistory = false
+    @State private var showWhatsNew = false
 
     /// Armed when the rider taps "Connect & start navigation" while a plan
     /// is laid out — i.e. they intend to ride, not just connect. When the
@@ -139,7 +140,7 @@ struct MapPickerView: View {
         showSettings || showSavedRoutes || showRideHistory || prerenderActive
             || showSearch || showFavoriteEditor || showRoutePreferences
             || showLongPressDialog || showBikePicker || showDiscardPlanDialog
-            || showEditRoute
+            || showEditRoute || showWhatsNew
     }
 
     private static func stopsSnapshot(_ plan: PlannedRoute) -> [String] {
@@ -260,6 +261,9 @@ struct MapPickerView: View {
         .sheet(isPresented: $showRideHistory) {
             RideHistoryView()
                 .environment(status)
+        }
+        .sheet(isPresented: $showWhatsNew) {
+            WhatsNewView()
         }
         .fullScreenCover(isPresented: $prerenderActive) {
             PrerenderProgressView(progress: prerenderProgress)
@@ -415,6 +419,25 @@ struct MapPickerView: View {
                 consumePendingShare()
             }
         }
+        .onChange(of: whatsNewGateOpen, initial: true) { _, open in
+            guard open else { return }
+            Task { @MainActor in
+                // Let the launch settle (a share or a Shortcut may still be landing).
+                try? await Task.sleep(for: .seconds(1))
+                guard whatsNewGateOpen else { return }
+                WhatsNew.markSeen()
+                showWhatsNew = true
+            }
+        }
+    }
+
+    /// "What's new" only on a calm home screen: never over a ride, a plan,
+    /// a connect, a Shortcut/widget request or a share being opened. If the
+    /// gate never opens this launch, the sheet waits for the next one.
+    private var whatsNewGateOpen: Bool {
+        WhatsNew.pending && shareGateOpen && !isPlanning && !status.isStreaming
+            && status.bikeLink.state == .idle && status.pendingRideRequest == nil
+            && status.pendingShare == nil && (status.pendingSearchHint ?? "").isEmpty
     }
 
     /// Search can only be presented from the idle picker with nothing else

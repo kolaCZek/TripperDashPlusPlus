@@ -422,6 +422,7 @@ private struct AboutSettings: View {
 
     /// Presents the permissions checklist sheet.
     @State private var showPermissions = false
+    @State private var showWhatsNew = false
 
     var body: some View {
         Form {
@@ -438,11 +439,19 @@ private struct AboutSettings: View {
                 } label: {
                     Label("Check permissions", systemImage: "checkmark.shield")
                 }
+                Button {
+                    showWhatsNew = true
+                } label: {
+                    Label("What's new in \(WhatsNew.version)", systemImage: "sparkles")
+                }
             }
         }
         .navigationTitle("About")
         .sheet(isPresented: $showPermissions) {
             PermissionsView()
+        }
+        .sheet(isPresented: $showWhatsNew) {
+            WhatsNewView()
         }
     }
 }
@@ -624,6 +633,92 @@ private struct LogExportSection: View {
             return url
         } catch {
             return nil
+        }
+    }
+}
+
+/// "What's new" sheet: shown once per minor version (1.2.0 and 1.2.1 share
+/// one) to riders updating from an earlier version, never after a fresh
+/// install. Lives here to avoid a new file in the hand-kept project file.
+enum WhatsNew {
+    /// Minor version the text below describes. A sheet whose text is for
+    /// another version never shows (`test_whats_new.py` pins this to the
+    /// app's marketing version, so a new minor release must update it).
+    static let version = "1.2"
+    private static let seenKey = "whatsNew.lastSeen"
+    /// Set once in `App.init` (before this launch can save a bike or a
+    /// setting), cleared when the sheet is shown.
+    static var pending = false
+
+    nonisolated static func minor(_ v: String) -> String {
+        v.split(separator: ".").prefix(2).joined(separator: ".")
+    }
+
+    nonisolated static func shouldShow(current: String, lastSeen: String?,
+                                       existingUser: Bool, text: String = version) -> Bool {
+        let m = minor(current)
+        return m == text && lastSeen != m && (lastSeen != nil || existingUser)
+    }
+
+    /// Decide at launch. A rider who never saw any sheet counts as updating
+    /// when an earlier version left a bike, a setting or a ride behind.
+    /// ponytail: a 1.1 rider with none of those gets no sheet; fine, they
+    /// have nothing to compare with.
+    static func evaluate(_ d: UserDefaults = .standard,
+                         current: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") -> Bool {
+        let existing = ["SavedBikes.v1", "dashNavSettings.v11", "mapStyleSettings.v1", "RideStats.lastRide.v1"]
+            .contains { d.object(forKey: $0) != nil }
+        let show = shouldShow(current: current, lastSeen: d.string(forKey: seenKey), existingUser: existing)
+        // Fresh install or already seen: this version's sheet never shows.
+        if !show { d.set(minor(current), forKey: seenKey) }
+        return show
+    }
+
+    static func markSeen() {
+        pending = false
+        UserDefaults.standard.set(version, forKey: seenKey)
+    }
+}
+
+struct WhatsNewView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    private let items: [(icon: String, title: String, text: String)] = [
+        ("road.lanes", "No more roads closed to motorcycles",
+         "Routes now avoid expressways closed to two-wheelers, starting with India."),
+        ("speaker.wave.2", "Voice guidance in Ukrainian 🇺🇦 and Russian",
+         "12 languages in all. Pick yours in Settings → Navigation → Voice."),
+        ("gearshape", "Settings, reorganised",
+         "Map, Dash display, Navigation and About each have their own page."),
+        ("battery.25", "Low Power Mode check",
+         "Settings → About → Check permissions shows when Low Power Mode is on, which can make the dash map stutter."),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(items.indices, id: \.self) { i in
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(items[i].title).font(.headline)
+                            Text(items[i].text).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: items[i].icon)
+                    }
+                    .padding(.vertical, 4)
+                }
+                Link(destination: URL(string: "https://tripperdash.kolaczek.cz/changelog")!) {
+                    Label("Full changelog", systemImage: "list.bullet.rectangle")
+                }
+            }
+            .navigationTitle("What's new in \(WhatsNew.version)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Got it") { dismiss() }
+                }
+            }
         }
     }
 }
