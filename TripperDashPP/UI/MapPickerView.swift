@@ -262,9 +262,6 @@ struct MapPickerView: View {
             RideHistoryView()
                 .environment(status)
         }
-        .sheet(isPresented: $showWhatsNew) {
-            WhatsNewView()
-        }
         .fullScreenCover(isPresented: $prerenderActive) {
             PrerenderProgressView(progress: prerenderProgress)
         }
@@ -419,16 +416,7 @@ struct MapPickerView: View {
                 consumePendingShare()
             }
         }
-        .onChange(of: whatsNewGateOpen, initial: true) { _, open in
-            guard open else { return }
-            Task { @MainActor in
-                // Let the launch settle (a share or a Shortcut may still be landing).
-                try? await Task.sleep(for: .seconds(1))
-                guard whatsNewGateOpen else { return }
-                WhatsNew.markSeen()
-                showWhatsNew = true
-            }
-        }
+        .whatsNewSheet(isPresented: $showWhatsNew, gateOpen: whatsNewGateOpen) { whatsNewGateOpen }
     }
 
     /// "What's new" only on a calm home screen: never over a ride, a plan,
@@ -1873,5 +1861,23 @@ private extension View {
         } message: {
             Text(error ?? "")
         }
+    }
+
+    /// The "What's new" sheet and its launch trigger, split out of `body`
+    /// for the same type-checker limit. `stillOpen` re-reads the live gate
+    /// after the settle delay.
+    func whatsNewSheet(isPresented: Binding<Bool>, gateOpen: Bool,
+                       stillOpen: @escaping () -> Bool) -> some View {
+        sheet(isPresented: isPresented) { WhatsNewView() }
+            .onChange(of: gateOpen, initial: true) { _, open in
+                guard open else { return }
+                Task { @MainActor in
+                    // Let the launch settle (a share or a Shortcut may still be landing).
+                    try? await Task.sleep(for: .seconds(1))
+                    guard stillOpen() else { return }
+                    WhatsNew.markSeen()
+                    isPresented.wrappedValue = true
+                }
+            }
     }
 }
