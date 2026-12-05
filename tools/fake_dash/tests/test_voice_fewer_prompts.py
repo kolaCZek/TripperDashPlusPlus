@@ -2,8 +2,8 @@
 "Fewer voice prompts" wiring (no Swift compiler on the host).
 
 The scheduler behaviour and the decode default are Swift tests; this pins
-that the loop hands the setting to the scheduler every tick and that the
-toggle sits in the voice section.
+that the loop hands the setting to the scheduler every tick, that the
+toggle sits in the voice section and that the flag gates only the far tier.
 """
 
 from __future__ import annotations
