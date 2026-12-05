@@ -161,3 +161,38 @@ struct SavedBikesStoreTests {
         #expect(s.bikes.first?.displayName == "RE_OLD_STYLE")
     }
 }
+
+/// `WhatsNew` (StreamingView.swift) decides from stored state at launch; it
+/// lives next to the other UserDefaults-backed tests to avoid a new file.
+@MainActor
+struct WhatsNewTests {
+    @Test func showsOncePerMinorVersionToUpdatingRiders() {
+        // Update from 1.1 (no sheet seen yet, settings saved) -> show.
+        #expect(WhatsNew.shouldShow(current: "1.2.0", lastSeen: nil, existingUser: true, text: "1.2"))
+        // Fresh install -> never.
+        #expect(!WhatsNew.shouldShow(current: "1.2.0", lastSeen: nil, existingUser: false, text: "1.2"))
+        // Already seen, also after a patch update -> no.
+        #expect(!WhatsNew.shouldShow(current: "1.2.0", lastSeen: "1.2", existingUser: true, text: "1.2"))
+        #expect(!WhatsNew.shouldShow(current: "1.2.1", lastSeen: "1.2", existingUser: true, text: "1.2"))
+        // Saw the previous version's sheet -> show the new one.
+        #expect(WhatsNew.shouldShow(current: "1.3.0", lastSeen: "1.2", existingUser: true, text: "1.3"))
+        // Text written for another version never shows.
+        #expect(!WhatsNew.shouldShow(current: "1.3.0", lastSeen: "1.2", existingUser: true, text: "1.2"))
+    }
+
+    @Test func freshInstallNeverSeesItLater() {
+        let d = UserDefaults(suiteName: "test.whatsnew.\(UUID().uuidString)")!
+        #expect(!WhatsNew.evaluate(d, current: "\(WhatsNew.version).0"))
+        // The rider adds a bike this session; the next launch still stays quiet.
+        d.set(Data([1]), forKey: "SavedBikes.v1")
+        #expect(!WhatsNew.evaluate(d, current: "\(WhatsNew.version).0"))
+    }
+
+    @Test func updatingRiderSeesItOnce() {
+        let d = UserDefaults(suiteName: "test.whatsnew.\(UUID().uuidString)")!
+        d.set(Data([1]), forKey: "dashNavSettings.v11")   // left by an earlier version
+        #expect(WhatsNew.evaluate(d, current: "\(WhatsNew.version).0"))
+        d.set(WhatsNew.version, forKey: "whatsNew.lastSeen")  // what markSeen() stores
+        #expect(!WhatsNew.evaluate(d, current: "\(WhatsNew.version).1"))
+    }
+}

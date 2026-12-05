@@ -1569,6 +1569,9 @@ final class AppStatus {
     /// work runs in a `Task` because a short link may need a redirect
     /// follow.
     func handleIncomingURL(_ url: URL) {
+        // Came in with a task (widget, share, Live Activity): "What's new"
+        // waits for the next calm launch, not marked seen.
+        WhatsNew.pending = false
         if url.scheme?.lowercased() == "tripperdash", (url.host ?? "").lowercased() == "quick" {
             let to = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first(where: { $0.name == "to" })?.value ?? ""

@@ -23,6 +23,7 @@ struct TripperDashPPApp: App {
         // phrases that take them. ponytail: launch-time only — a name added
         // mid-session reaches Siri on the next launch.
         TripperDashShortcuts.updateAppShortcutParameters()
+        WhatsNew.pending = WhatsNew.evaluate()
     }
 
     var body: some Scene {

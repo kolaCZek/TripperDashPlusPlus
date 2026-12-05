@@ -39,6 +39,7 @@ struct MapPickerView: View {
     @State private var showSettings = false
     @State private var showSavedRoutes = false
     @State private var showRideHistory = false
+    @State private var showWhatsNew = false
 
     /// Armed when the rider taps "Connect & start navigation" while a plan
     /// is laid out — i.e. they intend to ride, not just connect. When the
@@ -139,7 +140,7 @@ struct MapPickerView: View {
         showSettings || showSavedRoutes || showRideHistory || prerenderActive
             || showSearch || showFavoriteEditor || showRoutePreferences
             || showLongPressDialog || showBikePicker || showDiscardPlanDialog
-            || showEditRoute
+            || showEditRoute || showWhatsNew
     }
 
     private static func stopsSnapshot(_ plan: PlannedRoute) -> [String] {
@@ -415,6 +416,16 @@ struct MapPickerView: View {
                 consumePendingShare()
             }
         }
+        .whatsNewSheet(isPresented: $showWhatsNew, gateOpen: whatsNewGateOpen) { whatsNewGateOpen }
+    }
+
+    /// "What's new" only on a calm home screen: never over a ride, a plan,
+    /// a connect, a Shortcut/widget request or a share being opened. If the
+    /// gate never opens this launch, the sheet waits for the next one.
+    private var whatsNewGateOpen: Bool {
+        WhatsNew.pending && shareGateOpen && !isPlanning && !status.isStreaming
+            && status.bikeLink.state == .idle && status.pendingRideRequest == nil
+            && status.pendingShare == nil && (status.pendingSearchHint ?? "").isEmpty
     }
 
     /// Search can only be presented from the idle picker with nothing else
@@ -1850,5 +1861,22 @@ private extension View {
         } message: {
             Text(error ?? "")
         }
+    }
+
+    /// The "What's new" sheet and its launch trigger, split out of `body`
+    /// for the same type-checker limit. `stillOpen` re-reads the live gate
+    /// after the settle delay.
+    func whatsNewSheet(isPresented: Binding<Bool>, gateOpen: Bool,
+                       stillOpen: @escaping () -> Bool) -> some View {
+        sheet(isPresented: isPresented) { WhatsNewView() }
+            // A gate change cancels the previous wait, so the gate has been
+            // open for a full second (any other sheet finished animating out).
+            .task(id: gateOpen) {
+                guard gateOpen,
+                      (try? await Task.sleep(for: .seconds(1))) != nil,
+                      stillOpen() else { return }
+                WhatsNew.markSeen()
+                isPresented.wrappedValue = true
+            }
     }
 }
