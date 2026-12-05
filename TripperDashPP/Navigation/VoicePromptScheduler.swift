@@ -71,7 +71,9 @@ struct VoicePromptScheduler {
     ///   - token: stable identity of the current upcoming maneuver (e.g.
     ///     a hash of the arriving step's end node). A change resets fired tiers.
     ///   - distanceMeters: rider→maneuver distance this tick.
-    mutating func onTick(token: Int, distanceMeters d: Double) -> VoicePromptTier? {
+    ///   - skipFar: "Fewer voice prompts" — never speak the ~1 km tier.
+    mutating func onTick(token: Int, distanceMeters d: Double,
+                         skipFar: Bool = false) -> VoicePromptTier? {
         if token != currentToken {
             currentToken = token
             fired.removeAll(keepingCapacity: true)
@@ -97,7 +99,7 @@ struct VoicePromptScheduler {
             return .near
         }
         // "far" — ~1 km, only when genuinely approaching from distance.
-        if closing, d <= Self.farUpperMeters, d > Self.farLowerMeters,
+        if closing, !skipFar, d <= Self.farUpperMeters, d > Self.farLowerMeters,
            !fired.contains(tierKey(.far)) {
             fired.insert(tierKey(.far))
             return .far
