@@ -644,7 +644,7 @@ enum WhatsNew {
     /// Minor version the text below describes. A sheet whose text is for
     /// another version never shows (`test_whats_new.py` pins this to the
     /// app's marketing version, so a new minor release must update it).
-    static let version = "1.2"
+    nonisolated static let version = "1.2"
     private static let seenKey = "whatsNew.lastSeen"
     /// Set once in `App.init` (before this launch can save a bike or a
     /// setting), cleared when the sheet is shown.
