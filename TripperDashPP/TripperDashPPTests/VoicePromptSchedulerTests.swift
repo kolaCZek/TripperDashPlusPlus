@@ -9,6 +9,7 @@
 //
 
 import Testing
+import Foundation
 @testable import TripperDashPP
 
 struct VoicePromptSchedulerTests {
@@ -61,6 +62,33 @@ struct VoicePromptSchedulerTests {
         s.reset()
         // After reset the same token+distance is treated as fresh.
         #expect(s.onTick(token: 5, distanceMeters: 300) == .near)
+    }
+
+    @Test func fewerPromptsSkipsFarKeepsNearAndNow() {
+        var s = VoicePromptScheduler()
+        #expect(s.onTick(token: 4, distanceMeters: 1500, skipFar: true) == nil)
+        #expect(s.onTick(token: 4, distanceMeters: 1000, skipFar: true) == nil)
+        #expect(s.onTick(token: 4, distanceMeters: 900, skipFar: true) == nil)
+        #expect(s.onTick(token: 4, distanceMeters: 300, skipFar: true) == .near)
+        #expect(s.onTick(token: 4, distanceMeters: 30, skipFar: true) == .now)
+    }
+
+    /// A blob saved before the toggle existed decodes with it OFF.
+    @MainActor @Test func fewerPromptsDecodesOffFromOlderSettings() throws {
+        let key = "dashNavSettings.v11"
+        let saved = UserDefaults.standard.data(forKey: key)
+        defer {
+            if let saved { UserDefaults.standard.set(saved, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        let a = DashNavSettings()
+        a.voiceFewerPrompts = true                 // persists
+        #expect(DashNavSettings().voiceFewerPrompts)
+        let raw = try #require(UserDefaults.standard.data(forKey: key))
+        var blob = try #require(try JSONSerialization.jsonObject(with: raw) as? [String: Any])
+        blob["voiceFewerPrompts"] = nil
+        UserDefaults.standard.set(try JSONSerialization.data(withJSONObject: blob), forKey: key)
+        #expect(DashNavSettings().voiceFewerPrompts == false)
     }
 
     @Test func ignoresNonFiniteAndNegative() {
