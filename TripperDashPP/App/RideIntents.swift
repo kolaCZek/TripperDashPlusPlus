@@ -162,6 +162,7 @@ struct StartFreeRideIntent: AppIntent, ForegroundContinuableIntent {
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         let status = AppStatus.shared
         if let refusal = await status.freeRideShortcutRefusal() { return .result(dialog: "\(refusal)") }
+        WhatsNew.pending = false   // opened to ride: "What's new" waits for the next calm launch
         throw needsToContinueInForegroundError("Open TripperDash++ to start or continue your ride.") {
             await status.startFreeRideFromShortcut()
         }
@@ -190,6 +191,9 @@ private func navigate<I: ForegroundContinuableIntent>(_ intent: I,
         if !nav.hasArrived { try await confirm?() }
         return await go(running)
     }
+    // Opened to ride (no URL, so handleIncomingURL doesn't see it): "What's
+    // new" waits for the next calm launch instead of covering the start.
+    WhatsNew.pending = false
     throw intent.needsToContinueInForegroundError(open) {
         _ = await go(nil)
     }

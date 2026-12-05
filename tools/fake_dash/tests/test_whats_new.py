@@ -7,7 +7,8 @@ what a release or a refactor could silently break:
     minor release can't ship last version's text (it would never show);
   - the decision runs in App.init, before the launch can save anything;
   - the sheet waits for a calm home screen (no ride, connect, request, share)
-    and is deferred on any launch through a URL (widget, share, Live Activity).
+    and is deferred on any launch through a URL (widget, share, Live Activity)
+    or a Siri/Shortcuts ride brought to the foreground.
 """
 
 from __future__ import annotations
@@ -41,8 +42,14 @@ def test_decided_at_launch_and_shown_only_on_a_calm_home_screen():
                  "status.pendingShare == nil", '(status.pendingSearchHint ?? "").isEmpty'):
         assert cond in gate, cond
     assert "WhatsNew.markSeen()" in picker, "without it the sheet shows on every launch"
+    # The URL/Siri deferrals only clear a plain static var; the settle task
+    # sees it because it re-reads the live gate after its wait.
+    assert "stillOpen() else { return }" in picker
     handler = _src("App/AppStatus.swift")
     handler = handler[handler.index("func handleIncomingURL(_ url: URL) {"):]
     assert "WhatsNew.pending = false" in handler[:handler.index("\n    }")], \
         "a widget/share launch must defer the sheet (async work stages nothing at first)"
+    intents = _src("App/RideIntents.swift")
+    # Every Siri/Shortcuts hand-off to the foreground opens without a URL.
+    assert intents.count("needsToContinueInForegroundError(") == intents.count("WhatsNew.pending = false") == 2
     assert "|| showEditRoute || showWhatsNew" in picker, "the sheet must close the share gate"
