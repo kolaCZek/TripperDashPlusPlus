@@ -91,19 +91,24 @@ struct RouteProjection {
     /// a single pass with O(1) arc-length lookup per segment.
     private let cumulative: [Double]
 
-    /// Build from an ordered polyline. Fewer than two points yields an
-    /// empty projector whose `project` always returns nil (the caller then
-    /// falls back to the cone logic).
-    init(coords: [Point]) {
-        self.coords = coords
-        var cum = [Double](repeating: 0, count: coords.count)
-        if coords.count >= 2 {
-            for i in 1..<coords.count {
-                cum[i] = cum[i - 1] + Self.haversineMeters(
-                    lat1: coords[i - 1].latitude, lon1: coords[i - 1].longitude,
-                    lat2: coords[i].latitude, lon2: coords[i].longitude)
+    /// Build from an ordered polyline, optionally cut after the first vertex
+    /// at or past `maxMeters` along it (bounds the cost on a long track).
+    /// Fewer than two points yields an empty projector whose `project`
+    /// always returns nil (the caller then falls back to the cone logic).
+    init(coords: [Point], trimmedTo maxMeters: Double = .infinity) {
+        var kept: [Point] = []
+        var cum: [Double] = []
+        for p in coords {
+            if let last = kept.last {
+                cum.append(cum[cum.count - 1] + Self.haversineMeters(
+                    lat1: last.latitude, lon1: last.longitude, lat2: p.latitude, lon2: p.longitude))
+            } else {
+                cum.append(0)
             }
+            kept.append(p)
+            if cum[cum.count - 1] >= maxMeters { break }
         }
+        self.coords = kept
         self.cumulative = cum
     }
 
@@ -116,13 +121,16 @@ struct RouteProjection {
     /// Project `p` onto the polyline: find the nearest point across all
     /// segments and return its along-route arc-length plus the lateral
     /// offset. Returns nil when the polyline is unusable (< 2 points).
-    func project(_ p: Point) -> Projection? {
+    /// `alongRange` limits it to the segments overlapping that arc-length
+    /// window, so a return leg or a switchback outside it can't win.
+    func project(_ p: Point, alongRange: ClosedRange<Double>? = nil) -> Projection? {
         guard coords.count >= 2 else { return nil }
 
         var bestLateral = Double.infinity
         var bestAlong = 0.0
 
         for i in 0..<(coords.count - 1) {
+            if let r = alongRange, cumulative[i + 1] < r.lowerBound || cumulative[i] > r.upperBound { continue }
             let a = coords[i]
             let b = coords[i + 1]
             // Project onto segment a→b in a local equirectangular plane
@@ -179,21 +187,27 @@ struct RouteProjection {
 
     // MARK: - Along-route stop pick (Fuel)
 
-    /// Points every `step` metres along the polyline, from `rider`'s
-    /// projection out to `horizon` metres ahead (or the polyline's end).
-    /// Empty when the polyline is unusable. The Fuel search centres its
-    /// POI circles on these.
-    func pointsAhead(of rider: Point, every step: Double, upTo horizon: Double) -> [Point] {
-        guard let start = project(rider)?.alongMeters, step > 0 else { return [] }
-        var out: [Point] = []
+    /// Points every `step` metres along the polyline, from `rider` out to
+    /// `horizon` metres ahead (or the polyline's end), plus that end point
+    /// when the last step stops over 1.5 km short of it (a 2 km circle
+    /// covers the rest). Each comes with its along-route metres. Empty when
+    /// the polyline is unusable. The rider is anchored on the FIRST segment
+    /// only: the caller passes the route ahead, so the head is where they
+    /// are, and a return leg passing by can't pull them forward.
+    func pointsAhead(of rider: Point, every step: Double, upTo horizon: Double) -> [(along: Double, point: Point)] {
+        guard let start = project(rider, alongRange: 0...0)?.alongMeters, step > 0 else { return [] }
+        let end = min(start + horizon, totalMeters)
+        var alongs = Array(stride(from: start, through: end, by: step))
+        if let last = alongs.last, end - last > 1_500 { alongs.append(end) }
+        var out: [(along: Double, point: Point)] = []
         var i = 0
-        for s in stride(from: start, through: min(start + horizon, totalMeters), by: step) {
+        for s in alongs {
             while i < coords.count - 2, cumulative[i + 1] < s { i += 1 }
             let a = coords[i], b = coords[i + 1]
             let seg = cumulative[i + 1] - cumulative[i]
             let t = seg > 0 ? (s - cumulative[i]) / seg : 0
-            out.append(Point(latitude: a.latitude + t * (b.latitude - a.latitude),
-                             longitude: a.longitude + t * (b.longitude - a.longitude)))
+            out.append((s, Point(latitude: a.latitude + t * (b.latitude - a.latitude),
+                                 longitude: a.longitude + t * (b.longitude - a.longitude))))
         }
         return out
     }
@@ -201,15 +215,19 @@ struct RouteProjection {
     /// Index of the candidate nearest AHEAD of `rider` along the route, or
     /// nil when none is ahead within `maxLateralMeters` of it. Cost = along-
     /// route distance + `detourFactor` × lateral offset (there and back).
+    /// The rider is anchored on the first segment (see `pointsAhead`) and
+    /// candidates are projected only onto `window` (along-route metres), so
+    /// a station behind the rider can't snap to a return leg.
     /// ponytail: the lateral offset is a straight-line proxy for the detour —
     /// it can't see a station on the opposite motorway carriageway or behind
     /// a river; an MKDirections ETA per candidate if riders hit that.
     func bestAhead(of rider: Point, among candidates: [Point],
+                   within window: ClosedRange<Double> = -Double.infinity ... Double.infinity,
                    maxLateralMeters: Double, detourFactor: Double = 2) -> Int? {
-        guard let r = project(rider) else { return nil }
+        guard let r = project(rider, alongRange: 0...0) else { return nil }
         var best: (index: Int, cost: Double)?
         for (i, c) in candidates.enumerated() {
-            guard let p = project(c), p.lateralMeters <= maxLateralMeters,
+            guard let p = project(c, alongRange: window), p.lateralMeters <= maxLateralMeters,
                   p.alongMeters > r.alongMeters else { continue }
             let cost = p.alongMeters - r.alongMeters + detourFactor * p.lateralMeters
             if cost < best?.cost ?? .infinity { best = (i, cost) }

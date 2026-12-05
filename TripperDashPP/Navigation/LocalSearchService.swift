@@ -115,27 +115,34 @@ final class LocalSearchService: NSObject {
 
     /// Fuel station to ride to from `here`, nil when there is none; throws
     /// when the search fails (no network). With `route` (the route ahead
-    /// while navigating) it's the nearest one ALONG it: 2 km POI circles
-    /// (MapKit's maxRadius, reportedly 2 km) centred every 3 km along the
-    /// route up to 30 km ahead — at most 11 requests, stopping at the first
-    /// circle with a station ahead within 500 m of the route, ranked by
-    /// `RouteProjection.bestAhead`. 3 km steps overlap the 2 km circles
-    /// enough to cover the whole 500 m corridor. Without a route, or when
-    /// nothing qualifies, the straight-line nearest within 20 km. ponytail:
-    /// that fallback may be behind the rider or across a river, and a later
-    /// circle's slightly-closer station is never seen once one qualifies.
+    /// while navigating, or only the current leg on an editable plan) it's
+    /// the nearest one ALONG it: 2 km POI circles (MapKit's maxRadius,
+    /// reportedly 2 km) centred every 3 km along the route up to 30 km ahead
+    /// (plus the end of the route or leg when the last step stops over 1.5 km
+    /// short) — at most 11 requests, stopping at the first circle with a
+    /// station ahead within 500 m of the route, ranked by
+    /// `RouteProjection.bestAhead`. A circle only counts stations whose
+    /// projection lies within 2.5 km along the route of its centre, so a
+    /// return leg can't make a station behind look ahead. Without a route,
+    /// or when nothing qualifies, the straight-line nearest within 20 km.
+    /// ponytail: that fallback may be behind the rider or across a river,
+    /// and a later circle's slightly-closer station is never seen once one
+    /// qualifies.
     static func nearestFuel(to here: CLLocationCoordinate2D,
                             along route: [CLLocationCoordinate2D] = []) async throws -> Destination? {
-        let projection = RouteProjection(coords: route.map { RouteProjection.Point(latitude: $0.latitude, longitude: $0.longitude) })
+        // 33 km = the 30 km horizon + 2 km circle + 500 m gate.
+        let projection = RouteProjection(coords: route.map { RouteProjection.Point(latitude: $0.latitude, longitude: $0.longitude) },
+                                         trimmedTo: 33_000)
         let rider = RouteProjection.Point(latitude: here.latitude, longitude: here.longitude)
-        for centre in projection.pointsAhead(of: rider, every: 3_000, upTo: 30_000) {
+        for (along, centre) in projection.pointsAhead(of: rider, every: 3_000, upTo: 30_000) {
             let items = try await gasStations(around: CLLocationCoordinate2D(latitude: centre.latitude, longitude: centre.longitude),
                                               radius: 2_000)
             let points = items.map {
                 RouteProjection.Point(latitude: $0.placemark.coordinate.latitude,
                                       longitude: $0.placemark.coordinate.longitude)
             }
-            if let i = projection.bestAhead(of: rider, among: points, maxLateralMeters: 500) {
+            if let i = projection.bestAhead(of: rider, among: points, within: (along - 2_500)...(along + 2_500),
+                                            maxLateralMeters: 500) {
                 return Destination.from(mapItem: items[i])
             }
         }

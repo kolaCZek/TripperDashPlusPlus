@@ -1934,6 +1934,9 @@ final class AppStatus {
             reply = Self.planStagedReply
         } else {
             let running = activeNavigator.isNavigating ? activeNavigator.plan : nil
+            // Before any await: a leg advance during the fuel search must
+            // fail the isLive check, not move the leg this is applied to.
+            let legIndex = activeNavigator.currentLegIndex
             var dest: Destination?
             let missing: String
             if let slot = QuickAccessSlot(rawValue: to) {
@@ -1962,7 +1965,6 @@ final class AppStatus {
             } else { return }
             if let dest {
                 let said: String
-                let legIndex = activeNavigator.currentLegIndex
                 let ahead = running.map { PlannedRoute.remainingStops(of: $0, fromLegIndex: legIndex) } ?? []
                 if to == "fuel", running?.isEditableMidRide == true,
                    let next = ahead.first, Self.isSameSpot(next.coordinate, dest.coordinate) {

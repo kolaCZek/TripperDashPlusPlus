@@ -86,8 +86,16 @@ class WidgetWiringTests(unittest.TestCase):
         # Circles along the route first, then the straight-line fallback.
         self.assertIn("projection.pointsAhead(of: rider, every: 3_000, upTo: 30_000)", fuel)
         self.assertIn("radius: 2_000)", fuel)
-        self.assertIn("projection.bestAhead(of: rider, among: points, maxLateralMeters: 500)", fuel)
+        self.assertIn("projection.bestAhead(of: rider, among: points, within: (along - 2_500)...(along + 2_500),", fuel)
+        self.assertIn("maxLateralMeters: 500)", fuel)
+        self.assertIn("trimmedTo: 33_000)", fuel)
         self.assertLess(fuel.index("bestAhead("), fuel.index("gasStations(around: here, radius: 20_000)"))
+
+    def test_fuel_leg_is_read_before_the_search(self):
+        body = decl_body(STATUS, "func runWidgetAction(")
+        # The stale-leg guard needs the leg from BEFORE the awaits.
+        self.assertLess(body.index("let legIndex = activeNavigator.currentLegIndex"),
+                        body.index("LocalSearchService.nearestFuel("))
 
     def test_rider_facing_choices(self):
         body = decl_body(STATUS, "func runWidgetAction(")
