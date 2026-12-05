@@ -1869,15 +1869,14 @@ private extension View {
     func whatsNewSheet(isPresented: Binding<Bool>, gateOpen: Bool,
                        stillOpen: @escaping () -> Bool) -> some View {
         sheet(isPresented: isPresented) { WhatsNewView() }
-            .onChange(of: gateOpen, initial: true) { _, open in
-                guard open else { return }
-                Task { @MainActor in
-                    // Let the launch settle (a share or a Shortcut may still be landing).
-                    try? await Task.sleep(for: .seconds(1))
-                    guard stillOpen() else { return }
-                    WhatsNew.markSeen()
-                    isPresented.wrappedValue = true
-                }
+            // A gate change cancels the previous wait, so the gate has been
+            // open for a full second (any other sheet finished animating out).
+            .task(id: gateOpen) {
+                guard gateOpen,
+                      (try? await Task.sleep(for: .seconds(1))) != nil,
+                      stillOpen() else { return }
+                WhatsNew.markSeen()
+                isPresented.wrappedValue = true
             }
     }
 }

@@ -6,7 +6,8 @@ what a release or a refactor could silently break:
   - the sheet's text version matches the app's marketing version, so a new
     minor release can't ship last version's text (it would never show);
   - the decision runs in App.init, before the launch can save anything;
-  - the sheet waits for a calm home screen (no ride, connect, request, share).
+  - the sheet waits for a calm home screen (no ride, connect, request, share)
+    and is deferred on any launch through a URL (widget, share, Live Activity).
 """
 
 from __future__ import annotations
@@ -37,6 +38,11 @@ def test_decided_at_launch_and_shown_only_on_a_calm_home_screen():
     gate = gate[:gate.index("\n    }")]
     for cond in ("WhatsNew.pending", "shareGateOpen", "!isPlanning", "!status.isStreaming",
                  "status.bikeLink.state == .idle", "status.pendingRideRequest == nil",
-                 "status.pendingShare == nil"):
+                 "status.pendingShare == nil", '(status.pendingSearchHint ?? "").isEmpty'):
         assert cond in gate, cond
+    assert "WhatsNew.markSeen()" in picker, "without it the sheet shows on every launch"
+    handler = _src("App/AppStatus.swift")
+    handler = handler[handler.index("func handleIncomingURL(_ url: URL) {"):]
+    assert "WhatsNew.pending = false" in handler[:handler.index("\n    }")], \
+        "a widget/share launch must defer the sheet (async work stages nothing at first)"
     assert "|| showEditRoute || showWhatsNew" in picker, "the sheet must close the share gate"
