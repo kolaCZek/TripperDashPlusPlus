@@ -23,6 +23,13 @@ and the startNavigation guard.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+
+from .swift_source import decl_body, strip_comments
+
+REPO = Path(__file__).resolve().parents[3]
+PICKER = REPO / "TripperDashPP" / "UI" / "MapPickerView.swift"
+APP_STATUS = REPO / "TripperDashPP" / "App" / "AppStatus.swift"
 
 
 class Mode:
@@ -49,6 +56,7 @@ class Control:
     START_PLAN = "start_plan"          # the gated "Start navigation"
     CONNECTED_IDLE = "connected_idle"
     CONNECT = "connect"                # "Connect to dash" / "Connect & start navigation"
+    CONNECT_AND_STOP = "connect_and_stop"  # mid-ride, link down: Connect above Stop
 
 
 def control_for(mode: str, link: str, is_planning: bool) -> str:
@@ -56,6 +64,9 @@ def control_for(mode: str, link: str, is_planning: bool) -> str:
     if mode == Mode.TRANSITIONING:
         return Control.SWITCHING
     if mode == Mode.NAVIGATING:
+        # offersConnectMidRide: Connect above Stop while the link is down.
+        if link in (LinkState.IDLE, LinkState.ERROR, LinkState.RECONNECTING):
+            return Control.CONNECT_AND_STOP
         return Control.STOP_NAV
     # mode == picking from here.
     if link in (LinkState.CONNECTING, LinkState.HANDSHAKING):
@@ -133,14 +144,17 @@ def test_idle_without_plan_shows_connect():
     assert ctrl == Control.CONNECT
 
 
-def test_navigating_always_shows_stop_regardless_of_link():
-    # During navigation a drop → reconnecting must NOT swap the bottom bar;
-    # the Stop control stays put (reconnect surfaces on the HUD banner).
-    for link in vars(LinkState).values():
-        if not isinstance(link, str):
+def test_navigating_always_keeps_stop_and_offers_connect_when_link_is_down():
+    # During navigation the Stop control stays put whatever the link does.
+    # With the link down (or still reconnecting) Connect sits above it:
+    # Stop-only made the rider end the ride to get Connect back (TestFlight
+    # report, 1.1.0).
+    for name, link in vars(LinkState).items():
+        if name.startswith("_"):
             continue
-        ctrl = control_for(Mode.NAVIGATING, link, is_planning=True)
-        assert ctrl == Control.STOP_NAV
+        ctrl = control_for(Mode.NAVIGATING, link, is_planning=False)
+        down = link in (LinkState.IDLE, LinkState.ERROR, LinkState.RECONNECTING)
+        assert ctrl == (Control.CONNECT_AND_STOP if down else Control.STOP_NAV), link
 
 
 # --- startNavigation guard --------------------------------------------------
@@ -175,3 +189,57 @@ def test_start_navigation_race_drop_between_render_and_tap():
     s.start_navigation()
     assert s.nav_started is False
     assert s.connect_called is True
+
+
+# --- Swift drift guards: Connect mid-ride ------------------------------------
+#
+# TestFlight 1.1.0: "if the app gets disconnected while navigation is active,
+# reconnecting doesn't work and the navigation needs to be stopped before we
+# are able to connect back." The bar was `case (.navigating, _)` → Stop only,
+# for every link state, so Connect came back only after Stop.
+
+
+def _picker() -> str:
+    return strip_comments(PICKER.read_text(encoding="utf-8"))
+
+
+def test_swift_ride_bars_offer_connect_while_link_is_down():
+    ctrl = decl_body(_picker(), "private var controlButton")
+    for case in ("case (.navigating, _):", "case (.freeRiding, _):"):
+        arm = ctrl[ctrl.index(case) + len(case):]
+        arm = arm[:arm.index("case (")]
+        assert "rideConnectControl" in arm, case
+    offers = decl_body(_picker(), "static func offersConnectMidRide")
+    assert "case .idle, .error, .reconnecting: true" in offers
+    assert "case .connecting, .handshaking, .connected: false" in offers
+    ride = decl_body(_picker(), "private var rideConnectControl")
+    assert "Self.offersConnectMidRide(status.bikeLink.state)" in ride
+    assert "connectControl" in ride
+
+
+def test_swift_connect_mid_reconnect_joins_wifi_without_a_second_flow():
+    # A Connect tapped while the loop retries joins the Wi-Fi and wakes the
+    # loop (`BikeLink.connect()` from .reconnecting → wakeReconnect). It must
+    # not flip the link to .connecting first: that would start a second
+    # connect flow next to the running reconnect loop on the same :2002.
+    src = strip_comments(APP_STATUS.read_text(encoding="utf-8"))
+    body = decl_body(src, "func connect(to bike: SavedBike")
+    assert "let rejoin = bikeLink.state == .reconnecting" in body
+    assert "if !rejoin { bikeLink.beginWifiJoin() }" in body
+    assert body.index("let rejoin") < body.index("joinTask = Task")
+
+
+def test_swift_reconnect_resumes_navigation_on_the_dash():
+    # Any .connected while navigating (auto-reconnect or a hand Connect)
+    # restarts the full nav entry: route card → START_NAV → post-z2 card →
+    # RTP. That's what puts the ride back on a rebooted dash.
+    src = strip_comments(APP_STATUS.read_text(encoding="utf-8"))
+    obs = decl_body(src, "private func observeBikeLink")
+    branch = obs[obs.index("&& self.activeNavigator.isNavigating"):]
+    branch = branch[:branch.index("} else if")]
+    assert "await self.startStreaming()" in branch
+    start = decl_body(src, "func startStreaming() async")
+    order = ["await bikeLink.sendRouteCard(", "await bikeLink.sendNavStart()",
+             "await bikeLink.sendRouteCardKeepalive(", "s.start()"]
+    idx = [start.index(t) for t in order]
+    assert idx == sorted(idx)

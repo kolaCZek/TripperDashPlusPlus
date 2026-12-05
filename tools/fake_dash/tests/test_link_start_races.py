@@ -124,7 +124,10 @@ def test_connect_join_task_drops_stale_outcome(app_src):
     body = _body(app_src, "func connect(to bike: SavedBike")
     assert "joinTask?.cancel()" in body
     assert "joinTask = Task { @MainActor in" in body
-    guard = "guard !Task.isCancelled, bikeLink.state == .connecting else { return }"
+    # `.connecting` for a fresh connect; `.reconnecting` for a Connect tapped
+    # mid-ride while the loop retries (test_nav_connect_gate.py).
+    assert "let joining: BikeLink.LinkState = rejoin ? .reconnecting : .connecting" in body
+    guard = "guard !Task.isCancelled, bikeLink.state == joining else { return }"
     assert guard in body, (
         "after the join await, a Cancel (.idle) or a newer flow must make the "
         "outcome a no-op"
