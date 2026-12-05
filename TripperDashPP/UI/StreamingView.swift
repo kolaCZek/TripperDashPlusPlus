@@ -354,6 +354,20 @@ private struct NavigationSettings: View {
                         Text("Speak speed-camera alerts")
                     }
                 }
+                Toggle(isOn: Binding(
+                    get: { status.dashNavSettings.roadHazardsEnabled },
+                    set: { status.dashNavSettings.roadHazardsEnabled = $0 }
+                )) {
+                    Text("Road hazards")
+                }
+                if status.dashNavSettings.voiceEnabled && status.dashNavSettings.roadHazardsEnabled {
+                    Toggle(isOn: Binding(
+                        get: { status.dashNavSettings.voiceRoadHazardsEnabled },
+                        set: { status.dashNavSettings.voiceRoadHazardsEnabled = $0 }
+                    )) {
+                        Text("Speak road-hazard alerts")
+                    }
+                }
 
                 Picker("Speed limit", selection: Binding(
                     get: { status.dashNavSettings.speedLimitDisplay },
@@ -388,7 +402,7 @@ private struct NavigationSettings: View {
             } header: {
                 Text("Alerts")
             } footer: {
-                Text("Speed cameras and limits come from OpenStreetMap data. Coverage varies and untagged roads show no sign, so treat a missing sign as unknown, not zero."
+                Text("Speed cameras, road hazards (speed bumps, railway crossings, fords) and limits come from OpenStreetMap data. Coverage varies and untagged roads show no sign, so treat a missing sign as unknown, not zero."
                      + (status.dashNavSettings.voiceEnabled ? "" : " Turn on spoken turn-by-turn to hear them too."))
             }
 
@@ -652,7 +666,7 @@ enum WhatsNew {
     /// Minor version the text below describes. A sheet whose text is for
     /// another version never shows (`test_whats_new.py` pins this to the
     /// app's marketing version, so a new minor release must update it).
-    nonisolated static let version = "1.2"
+    nonisolated static let version = "1.3"
     private static let seenKey = "whatsNew.lastSeen"
     /// Set once in `App.init` (before this launch can save a bike or a
     /// setting), cleared when the sheet is shown, or deferred to the next
@@ -693,18 +707,8 @@ struct WhatsNewView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let items: [(icon: String, title: String, text: String)] = [
-        ("road.lanes", "No more roads closed to motorcycles",
-         "Routes now avoid expressways closed to two-wheelers, starting with India."),
-        ("speaker.wave.2", "Voice guidance in Ukrainian 🇺🇦 and Russian",
-         "12 languages in all. Pick yours in Settings → Navigation → Voice."),
-        ("arrow.triangle.turn.up.right.diamond", "Two close turns in one prompt",
-         "When the next turn follows within 150 m, you hear both at once: “turn right, then turn left”."),
-        ("speaker.wave.1", "Fewer voice prompts",
-         "Skip the prompt about 1 km before a turn: Settings → Navigation → Voice."),
-        ("gearshape", "Settings, reorganised",
-         "Map, Dash display, Navigation and About each have their own page."),
-        ("battery.25", "Low Power Mode check",
-         "Settings → About → Check permissions shows when Low Power Mode is on, which can make the dash map stutter."),
+        ("exclamationmark.triangle", "Road hazards",
+         "Speed bumps, railway crossings and fords on your route, on the dash map and, with voice guidance on, spoken. Settings → Navigation → Alerts."),
     ]
 
     var body: some View {

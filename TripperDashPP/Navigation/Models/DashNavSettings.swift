@@ -224,6 +224,20 @@ final class DashNavSettings {
         didSet { persist() }
     }
 
+    /// Ride-alerts: draw ROAD HAZARDS on the route (speed bumps, level
+    /// crossings, fords from OSM; fetched in the camera query, see
+    /// `RoadHazard`). Defaults ON. Independent of the camera layer, which
+    /// riders in countries that ban camera warnings switch off.
+    var roadHazardsEnabled: Bool = true {
+        didSet { persist() }
+    }
+
+    /// Also speak "caution, speed bump" etc. Needs `voiceEnabled` and
+    /// `roadHazardsEnabled`. Defaults ON, like the camera callout.
+    var voiceRoadHazardsEnabled: Bool = true {
+        didSet { persist() }
+    }
+
     /// Also speak "Speed limit N" once when the rider goes over the posted
     /// limit (same over-limit state as the dash sign, see
     /// `SpeedLimitWarner`). Needs `voiceEnabled` and a speed-limit sign that
@@ -520,6 +534,8 @@ final class DashNavSettings {
         var voiceLanguage: VoiceLanguage?
         var voiceSpeedCameraEnabled: Bool?
         var voiceSpeedLimitEnabled: Bool?
+        var roadHazardsEnabled: Bool?
+        var voiceRoadHazardsEnabled: Bool?
         var voiceFewerPrompts: Bool?
         var trafficRerouteEnabled: Bool?
         var trafficRerouteSavingSeconds: TimeInterval?
@@ -527,12 +543,16 @@ final class DashNavSettings {
         var bottomRow: BottomRow?
     }
 
-    init() {
+    /// Store the settings live in; tests pass their own suite.
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         load()
     }
 
     private func load() {
-        guard let raw = UserDefaults.standard.data(forKey: Self.storeKey),
+        guard let raw = defaults.data(forKey: Self.storeKey),
               let p = try? JSONDecoder().decode(Persisted.self, from: raw)
         else { return }
         self.units = p.units
@@ -549,6 +569,8 @@ final class DashNavSettings {
         self.voiceLanguage = p.voiceLanguage ?? .deviceDefault
         self.voiceSpeedCameraEnabled = p.voiceSpeedCameraEnabled ?? true
         self.voiceSpeedLimitEnabled = p.voiceSpeedLimitEnabled ?? false
+        self.roadHazardsEnabled = p.roadHazardsEnabled ?? true
+        self.voiceRoadHazardsEnabled = p.voiceRoadHazardsEnabled ?? true
         self.voiceFewerPrompts = p.voiceFewerPrompts ?? false
         self.trafficRerouteEnabled = p.trafficRerouteEnabled ?? false
         self.trafficRerouteSavingSeconds = p.trafficRerouteSavingSeconds ?? 300
@@ -571,6 +593,8 @@ final class DashNavSettings {
             voiceLanguage: voiceLanguage,
             voiceSpeedCameraEnabled: voiceSpeedCameraEnabled,
             voiceSpeedLimitEnabled: voiceSpeedLimitEnabled,
+            roadHazardsEnabled: roadHazardsEnabled,
+            voiceRoadHazardsEnabled: voiceRoadHazardsEnabled,
             voiceFewerPrompts: voiceFewerPrompts,
             trafficRerouteEnabled: trafficRerouteEnabled,
             trafficRerouteSavingSeconds: trafficRerouteSavingSeconds,
@@ -579,7 +603,7 @@ final class DashNavSettings {
             bottomRow: bottomRow
         )
         if let raw = try? JSONEncoder().encode(p) {
-            UserDefaults.standard.set(raw, forKey: Self.storeKey)
+            defaults.set(raw, forKey: Self.storeKey)
         }
     }
 }
