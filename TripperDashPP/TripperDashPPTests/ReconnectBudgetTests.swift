@@ -40,4 +40,15 @@ struct ReconnectBudgetTests {
             carriedDeadline: nil)
         #expect(deadline == now.addingTimeInterval(K1G.reconnectMaxDuration))
     }
+
+    // Mid-ride the bar showed Stop only, whatever the link did, so getting
+    // the dash back by hand meant ending the ride (TestFlight, 1.1.0).
+    @MainActor @Test func rideBarOffersConnectWhileTheLinkIsDown() {
+        #expect(MapPickerView.offersConnectMidRide(.idle))
+        #expect(MapPickerView.offersConnectMidRide(.error("Reconnect timed out")))
+        #expect(MapPickerView.offersConnectMidRide(.reconnecting))
+        #expect(!MapPickerView.offersConnectMidRide(.connecting))
+        #expect(!MapPickerView.offersConnectMidRide(.handshaking))
+        #expect(!MapPickerView.offersConnectMidRide(.connected))
+    }
 }

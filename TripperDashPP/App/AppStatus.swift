@@ -108,19 +108,24 @@ final class AppStatus {
             return
         }
 
+        // Connect tapped mid-ride while the link is still reconnecting: join
+        // the Wi-Fi (the reconnect loop only waits for iOS to auto-join), then
+        // retry now. The loop, its state and its budget stay; no second flow.
+        let rejoin = bikeLink.state == .reconnecting
+        let joining: BikeLink.LinkState = rejoin ? .reconnecting : .connecting
         joinTask = Task { @MainActor in
             // Flip to "Connecting…" up front so the UI reflects the several-
             // second Wi-Fi join+verify instead of sitting on "Connect to…".
-            bikeLink.beginWifiJoin()
+            if !rejoin { bikeLink.beginWifiJoin() }
             let outcome = await wifiJoiner.ensureJoined(ssid: bike.ssid)
             // The join can take ~15 s. If the rider hit Cancel meanwhile
             // (`disconnect()` → `.idle`) or something else already moved the
             // link on, the outcome is stale: don't bring the link up by
             // itself or show an error pill for a cancelled attempt.
-            guard !Task.isCancelled, bikeLink.state == .connecting else { return }
+            guard !Task.isCancelled, bikeLink.state == joining else { return }
             switch outcome {
             case .alreadyJoined, .joined:
-                bikeLink.connect()
+                bikeLink.connect()   // .reconnecting: retry now (wakeReconnect)
             case .failed(let reason):
                 bikeLink.reportJoinFailure("Couldn't join \(bike.displayName)'s Wi-Fi: \(reason)")
             }
