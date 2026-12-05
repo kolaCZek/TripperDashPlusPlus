@@ -684,8 +684,18 @@ final class ActiveNavLoop {
                                                 skipFar: settings.voiceFewerPrompts) else {
             return
         }
+        // A maneuver close after this one rides along ("turn right, then
+        // turn left"). `nextStep` runs from this maneuver to that one, so its
+        // length is the gap and its end node is that maneuver's token.
+        var chained: ManeuverKind? = nil
+        if let next = navigator?.lookaheadManeuver, let step = navigator?.nextStep,
+           VoicePhrase.chainable(kind), VoicePhrase.chainable(next),
+           promptScheduler.chains(tier, nextToken: Self.maneuverToken(step), gap: step.distance) {
+            chained = next
+        }
         guard let phrase = VoicePhrase.maneuver(kind, tier: tier, language: lang,
-                                                imperial: settings.units == .imperial) else {
+                                                imperial: settings.units == .imperial,
+                                                then: chained) else {
             return
         }
         voice.speak(phrase, language: lang.rawValue, priority: .maneuver)
