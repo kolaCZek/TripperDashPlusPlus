@@ -147,6 +147,20 @@ struct VoicePhraseTests {
         #expect(VoicePhrase.speedLimit(60, language: .hindi) == "गति सीमा 60.")
     }
 
+    @Test func ukrainianAndRussianCompose() {
+        #expect(VoicePhrase.maneuver(.left, tier: .far, language: .ukrainian)
+                == "Через один кілометр, поверніть ліворуч")
+        #expect(VoicePhrase.maneuver(.right, tier: .near, language: .russian)
+                == "Через триста метров, поверните направо")
+        #expect(VoicePhrase.maneuver(.roundabout(exit: 2, clockwise: false),
+                                     tier: .now, language: .ukrainian)
+                == "на кільці другий з'їзд")
+        #expect(VoicePhrase.maneuver(.roundabout(exit: 4, clockwise: false),
+                                     tier: .now, language: .russian)
+                == "на кольце четвёртый съезд")
+        #expect(VoicePhrase.speedLimit(90, language: .ukrainian) == "Обмеження швидкості 90.")
+    }
+
     @Test func everyLanguageHasNonEmptyPromptsForEveryManeuver() {
         let kinds: [ManeuverKind] = [
             .straight, .slightLeft, .left, .sharpLeft, .slightRight, .right,
@@ -181,6 +195,9 @@ struct VoicePhraseTests {
         #expect(VoiceLanguage.matching(Locale(identifier: "pt_BR")) == .portuguese)
         #expect(VoiceLanguage.matching(Locale(identifier: "pt_PT")) == .portuguese)
         #expect(VoiceLanguage.matching(Locale(identifier: "hi_IN")) == .hindi)
+        #expect(VoiceLanguage.matching(Locale(identifier: "uk_UA")) == .ukrainian)
+        #expect(VoiceLanguage.matching(Locale(identifier: "ru_RU")) == .russian)
+        #expect(VoiceLanguage.matching(Locale(identifier: "ru_KZ")) == .russian)
         // Indian English stays English (most Indian iPhones run English).
         #expect(VoiceLanguage.matching(Locale(identifier: "en_IN")) == .english)
         // English regions all collapse to English.

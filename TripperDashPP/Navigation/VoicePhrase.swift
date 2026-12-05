@@ -50,6 +50,8 @@ enum VoiceLanguage: String, CaseIterable, Identifiable, Codable {
     case italian    = "it-IT"
     case portuguese = "pt-BR"
     case hindi      = "hi-IN"
+    case ukrainian  = "uk-UA"
+    case russian    = "ru-RU"
 
     var id: String { rawValue }
 
@@ -66,6 +68,8 @@ enum VoiceLanguage: String, CaseIterable, Identifiable, Codable {
         case .italian: return "Italiano"
         case .portuguese: return "Português (Brasil)"
         case .hindi:   return "हिन्दी"
+        case .ukrainian: return "Українська"
+        case .russian: return "Русский"
         }
     }
 
@@ -85,6 +89,8 @@ enum VoiceLanguage: String, CaseIterable, Identifiable, Codable {
         case "it": return .italian
         case "pt": return .portuguese   // ponytail: pt-PT phones get the Brazilian voice; add pt-PT when asked
         case "hi": return .hindi
+        case "uk": return .ukrainian
+        case "ru": return .russian
         case "en": return .english
         default:   return .english   // unsupported phone language → English
         }
@@ -205,6 +211,8 @@ extension VoiceLanguage {
         case .italian: return .italian
         case .portuguese: return .portuguese
         case .hindi:   return .hindi
+        case .ukrainian: return .ukrainian
+        case .russian: return .russian
         }
     }
 }
@@ -586,6 +594,82 @@ extension Lexicon {
             case .recalculating: return "रास्ता दोबारा तय किया जा रहा है"
             case .ferry:        return "फ़ेरी पर चढ़ें"
             case .railroad:     return "सावधान, आगे रेलवे फाटक है"
+            case .roundabout:   return ""
+            }
+        }
+    )
+
+    static let ukrainian = Lexicon(
+        far: "Через один кілометр", near: "Через триста метрів", join: ", ",
+        rerouting: "Перебудовую маршрут.",
+        arrived: "Ви прибули до місця призначення.",
+        speedCamera: "Увага, камера контролю швидкості.",
+        speedLimit: "Обмеження швидкості",
+        ordinals: ["", "перший", "другий", "третій", "четвертий", "п'ятий",
+                   "шостий", "сьомий", "восьмий", "дев'ятий"],
+        roundabout: { e, o in
+            (e >= 1 && e <= 9) ? "на кільці \(o[e]) з'їзд"
+                               : "на кільці рухайтеся за стрілкою"
+        },
+        actionFor: { k in
+            switch k {
+            case .straight:     return "продовжуйте рух прямо"
+            case .slightLeft:   return "тримайтеся лівіше"
+            case .left:         return "поверніть ліворуч"
+            case .sharpLeft:    return "різко поверніть ліворуч"
+            case .slightRight:  return "тримайтеся правіше"
+            case .right:        return "поверніть праворуч"
+            case .sharpRight:   return "різко поверніть праворуч"
+            case .uTurnLeft, .uTurnRight: return "розверніться"
+            case .mergeLeft:    return "перестройтеся ліворуч"
+            case .mergeRight:   return "перестройтеся праворуч"
+            case .forkLeft:     return "на розвилці тримайтеся лівіше"
+            case .forkRight:    return "на розвилці тримайтеся правіше"
+            case .forkStraight: return "на розвилці продовжуйте рух прямо"
+            case .exitLeft:     return "з'їжджайте ліворуч"
+            case .exitRight:    return "з'їжджайте праворуч"
+            case .arrive, .arriveLeft, .arriveRight: return "ви на місці"
+            case .recalculating: return "перебудовую маршрут"
+            case .ferry:        return "заїжджайте на пором"
+            case .railroad:     return "увага, залізничний переїзд"
+            case .roundabout:   return ""
+            }
+        }
+    )
+
+    static let russian = Lexicon(
+        far: "Через один километр", near: "Через триста метров", join: ", ",
+        rerouting: "Перестраиваю маршрут.",
+        arrived: "Вы прибыли в пункт назначения.",
+        speedCamera: "Внимание, камера контроля скорости.",
+        speedLimit: "Ограничение скорости",
+        ordinals: ["", "первый", "второй", "третий", "четвёртый", "пятый",
+                   "шестой", "седьмой", "восьмой", "девятый"],
+        roundabout: { e, o in
+            (e >= 1 && e <= 9) ? "на кольце \(o[e]) съезд"
+                               : "на кольце следуйте по стрелке"
+        },
+        actionFor: { k in
+            switch k {
+            case .straight:     return "продолжайте движение прямо"
+            case .slightLeft:   return "держитесь левее"
+            case .left:         return "поверните налево"
+            case .sharpLeft:    return "резко поверните налево"
+            case .slightRight:  return "держитесь правее"
+            case .right:        return "поверните направо"
+            case .sharpRight:   return "резко поверните направо"
+            case .uTurnLeft, .uTurnRight: return "развернитесь"
+            case .mergeLeft:    return "перестройтесь влево"
+            case .mergeRight:   return "перестройтесь вправо"
+            case .forkLeft:     return "на развилке держитесь левее"
+            case .forkRight:    return "на развилке держитесь правее"
+            case .forkStraight: return "на развилке продолжайте движение прямо"
+            case .exitLeft:     return "съезжайте налево"
+            case .exitRight:    return "съезжайте направо"
+            case .arrive, .arriveLeft, .arriveRight: return "вы на месте"
+            case .recalculating: return "перестраиваю маршрут"
+            case .ferry:        return "заезжайте на паром"
+            case .railroad:     return "внимание, железнодорожный переезд"
             case .roundabout:   return ""
             }
         }
