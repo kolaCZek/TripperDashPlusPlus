@@ -355,11 +355,16 @@ final class ActiveNavigator {
     /// polyline materialisation. The grey breadcrumb + this blue line
     /// together span the whole planned route start→finish.
     var routeAheadCoordinates: [CLLocationCoordinate2D] {
-        guard !activeRouteCoordsCache.isEmpty else { return subsequentLegsCoordsCache }
+        legAheadCoordinates + subsequentLegsCoordsCache
+    }
+
+    /// `routeAheadCoordinates` without the later legs: the current leg
+    /// only, up to the next stop (widget Fuel on an editable plan, where
+    /// the station becomes the next stop).
+    var legAheadCoordinates: [CLLocationCoordinate2D] {
+        guard !activeRouteCoordsCache.isEmpty else { return [] }
         let start = min(max(0, lastSegmentIndex), activeRouteCoordsCache.count - 1)
-        var ahead = Array(activeRouteCoordsCache[start...])
-        ahead.append(contentsOf: subsequentLegsCoordsCache)
-        return ahead
+        return Array(activeRouteCoordsCache[start...])
     }
 
     // MARK: - Multi-stop plan state (feat/route-waypoints)

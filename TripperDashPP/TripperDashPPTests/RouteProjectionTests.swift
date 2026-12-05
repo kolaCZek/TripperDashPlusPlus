@@ -135,6 +135,67 @@ struct RouteProjectionTests {
         #expect(ahead != nil)
         #expect(abs((ahead ?? 0) - 334) < 15)
     }
+
+    // MARK: - Along-route fuel pick
+
+    /// Due north, 50.000 → 50.100 (~11.1 km) at lon 14.0; rider at 50.020.
+    private let northLine = [
+        Point(latitude: 50.000, longitude: 14.0),
+        Point(latitude: 50.100, longitude: 14.0),
+    ]
+    private let rider = Point(latitude: 50.020, longitude: 14.0)
+
+    @Test func fuelPickSkipsStationBehind() {
+        let proj = RouteProjection(coords: northLine)
+        let behind = Point(latitude: 50.015, longitude: 14.0)   // on the road, ~560 m back
+        let ahead = Point(latitude: 50.050, longitude: 14.0)    // on the road, ~3.3 km on
+        #expect(proj.bestAhead(of: rider, among: [behind, ahead], maxLateralMeters: 500) == 1)
+        #expect(proj.bestAhead(of: rider, among: [behind], maxLateralMeters: 500) == nil)
+    }
+
+    @Test func fuelPickLateralGate() {
+        let proj = RouteProjection(coords: northLine)
+        let offRoad = Point(latitude: 50.025, longitude: 14.010)   // ~715 m off the route
+        let onRoad = Point(latitude: 50.060, longitude: 14.0)
+        #expect(proj.bestAhead(of: rider, among: [offRoad], maxLateralMeters: 500) == nil)
+        #expect(proj.bestAhead(of: rider, among: [offRoad, onRoad], maxLateralMeters: 500) == 1)
+    }
+
+    @Test func fuelPickDetourPenalty() {
+        let proj = RouteProjection(coords: northLine)
+        // A: ~560 m ahead, ~360 m off the road — 660 m in a straight line,
+        // the closest, but 560 + 2×360 ≈ 1280 m with the detour.
+        // B: on the road ~1.1 km ahead — 1110 m. B wins.
+        let sideRoad = Point(latitude: 50.025, longitude: 14.005)
+        let onRoad = Point(latitude: 50.030, longitude: 14.0)
+        #expect(proj.bestAhead(of: rider, among: [sideRoad, onRoad], maxLateralMeters: 500) == 1)
+        // Without the penalty the side-road station is nearer along the road.
+        #expect(proj.bestAhead(of: rider, among: [sideRoad, onRoad], maxLateralMeters: 500, detourFactor: 0) == 0)
+    }
+
+    @Test func fuelSearchCentresStepAlongRoute() {
+        let proj = RouteProjection(coords: northLine)
+        // ~2.2 km in, every 3 km: 2.2, 5.2, 8.2 km (11.2 km is past the end).
+        let centres = proj.pointsAhead(of: rider, every: 3_000, upTo: 30_000)
+        #expect(centres.count == 3)
+        #expect(abs((centres.first?.latitude ?? 0) - 50.020) < 0.0001)
+        for (a, b) in zip(centres, centres.dropFirst()) {
+            let d = RouteProjection.haversineMeters(lat1: a.latitude, lon1: a.longitude,
+                                                    lat2: b.latitude, lon2: b.longitude)
+            #expect(abs(d - 3_000) < 5)
+        }
+        // The horizon bounds the request count.
+        #expect(proj.pointsAhead(of: rider, every: 3_000, upTo: 4_000).count == 2)
+    }
+
+    @Test func fuelSearchFallsBackWithoutRoute() {
+        // No route (free ride): no circles and no pick, so `nearestFuel`
+        // falls back to the straight-line search.
+        let proj = RouteProjection(coords: [])
+        #expect(proj.pointsAhead(of: rider, every: 3_000, upTo: 30_000).isEmpty)
+        #expect(proj.bestAhead(of: rider, among: [Point(latitude: 50.03, longitude: 14.0)],
+                               maxLateralMeters: 500) == nil)
+    }
 }
 
 /// Map matching and reroute-heading statics behind the wrong-way U-turn

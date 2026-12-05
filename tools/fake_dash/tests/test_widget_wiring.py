@@ -73,6 +73,22 @@ class WidgetWiringTests(unittest.TestCase):
         # Carried legs aren't routed again.
         self.assertIn("dirtyLegIndices: Set(plan.legs.indices.filter { !plan.legs[$0].isComputed })", redirect)
 
+    def test_fuel_searches_along_the_route_ahead(self):
+        body = decl_body(STATUS, "func runWidgetAction(")
+        # While navigating the search gets the route ahead; on an editable
+        # plan (station becomes the next stop) only the current leg.
+        self.assertIn("LocalSearchService.nearestFuel(to: fix.coordinate, along: route)", body)
+        self.assertRegex(body, r"!activeNavigator\.isNavigating \? \[\]\s*"
+                               r": running\?\.isEditableMidRide == true \? activeNavigator\.legAheadCoordinates\s*"
+                               r": activeNavigator\.routeAheadCoordinates")
+        search = strip_comments((ROOT / "Navigation/LocalSearchService.swift").read_text())
+        fuel = decl_body(search, "static func nearestFuel(")
+        # Circles along the route first, then the straight-line fallback.
+        self.assertIn("projection.pointsAhead(of: rider, every: 3_000, upTo: 30_000)", fuel)
+        self.assertIn("radius: 2_000)", fuel)
+        self.assertIn("projection.bestAhead(of: rider, among: points, maxLateralMeters: 500)", fuel)
+        self.assertLess(fuel.index("bestAhead("), fuel.index("gasStations(around: here, radius: 20_000)"))
+
     def test_rider_facing_choices(self):
         body = decl_body(STATUS, "func runWidgetAction(")
         # The hand-plan refusal is decided before any await (the fuel search).

@@ -177,6 +177,46 @@ struct RouteProjection {
         return ahead
     }
 
+    // MARK: - Along-route stop pick (Fuel)
+
+    /// Points every `step` metres along the polyline, from `rider`'s
+    /// projection out to `horizon` metres ahead (or the polyline's end).
+    /// Empty when the polyline is unusable. The Fuel search centres its
+    /// POI circles on these.
+    func pointsAhead(of rider: Point, every step: Double, upTo horizon: Double) -> [Point] {
+        guard let start = project(rider)?.alongMeters, step > 0 else { return [] }
+        var out: [Point] = []
+        var i = 0
+        for s in stride(from: start, through: min(start + horizon, totalMeters), by: step) {
+            while i < coords.count - 2, cumulative[i + 1] < s { i += 1 }
+            let a = coords[i], b = coords[i + 1]
+            let seg = cumulative[i + 1] - cumulative[i]
+            let t = seg > 0 ? (s - cumulative[i]) / seg : 0
+            out.append(Point(latitude: a.latitude + t * (b.latitude - a.latitude),
+                             longitude: a.longitude + t * (b.longitude - a.longitude)))
+        }
+        return out
+    }
+
+    /// Index of the candidate nearest AHEAD of `rider` along the route, or
+    /// nil when none is ahead within `maxLateralMeters` of it. Cost = along-
+    /// route distance + `detourFactor` × lateral offset (there and back).
+    /// ponytail: the lateral offset is a straight-line proxy for the detour —
+    /// it can't see a station on the opposite motorway carriageway or behind
+    /// a river; an MKDirections ETA per candidate if riders hit that.
+    func bestAhead(of rider: Point, among candidates: [Point],
+                   maxLateralMeters: Double, detourFactor: Double = 2) -> Int? {
+        guard let r = project(rider) else { return nil }
+        var best: (index: Int, cost: Double)?
+        for (i, c) in candidates.enumerated() {
+            guard let p = project(c), p.lateralMeters <= maxLateralMeters,
+                  p.alongMeters > r.alongMeters else { continue }
+            let cost = p.alongMeters - r.alongMeters + detourFactor * p.lateralMeters
+            if cost < best?.cost ?? .infinity { best = (i, cost) }
+        }
+        return best?.index
+    }
+
     // MARK: - Geometry (pure)
 
     /// Great-circle distance in metres. Same formula as
