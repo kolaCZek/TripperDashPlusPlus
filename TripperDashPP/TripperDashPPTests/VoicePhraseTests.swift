@@ -182,6 +182,40 @@ struct VoicePhraseTests {
         }
     }
 
+    @Test func chainedPromptsCompose() {
+        #expect(VoicePhrase.maneuver(.right, tier: .near, language: .english, then: .left)
+                == "In 300 metres, turn right, then turn left")
+        #expect(VoicePhrase.maneuver(.right, tier: .now, language: .czech, then: .left)
+                == "odbočte vpravo, pak odbočte vlevo")
+        #expect(VoicePhrase.maneuver(.left, tier: .near, language: .russian, then: .right)
+                == "Через триста метров, поверните налево, затем поверните направо")
+    }
+
+    @Test func everyLanguageChainsWithItsConnector() {
+        let connectors: [VoiceLanguage: String] = [
+            .czech: ", pak ", .slovak: ", potom ", .english: ", then ",
+            .german: ", dann ", .polish: ", a potem ", .french: ", puis ",
+            .spanish: " y luego ", .italian: " e poi ", .portuguese: " e depois ",
+            .hindi: ", फिर ", .ukrainian: ", потім ", .russian: ", затем ",
+        ]
+        for lang in VoiceLanguage.allCases {
+            let lex = lang.lexicon
+            #expect(lex.then == connectors[lang], "\(lang.rawValue)")
+            let plain = VoicePhrase.maneuver(.right, tier: .near, language: lang)
+            #expect(VoicePhrase.maneuver(.right, tier: .near, language: lang, then: .sharpLeft)
+                    == (plain ?? "") + lex.then + lex.action(.sharpLeft))
+        }
+    }
+
+    @Test func onlyTurnsChain() {
+        #expect(VoicePhrase.chainable(.right) && VoicePhrase.chainable(.forkLeft)
+                && VoicePhrase.chainable(.exitRight))
+        for k: ManeuverKind in [.straight, .roundabout(exit: 2, clockwise: false), .arrive,
+                                .arriveLeft, .arriveRight, .recalculating, .ferry, .railroad] {
+            #expect(!VoicePhrase.chainable(k))
+        }
+    }
+
     // MARK: - Device-language default resolution
 
     @Test func matchingResolvesSupportedLanguagesRegionAgnostic() {

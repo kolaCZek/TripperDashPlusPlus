@@ -9,7 +9,7 @@
 <link rel="canonical" href="https://tripperdash.kolaczek.cz/changelog">
 <meta name="apple-itunes-app" content="app-id=6801485851">
 <meta property="og:site_name" content="TripperDash++">
-<meta property="og:image" content="https://tripperdash.kolaczek.cz/og-image.jpg">
+<meta property="og:image" content="https://tripperdash.kolaczek.cz/og-image.jpg?v=1.1.0">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="TripperDash++ navigation on a Royal Enfield Tripper dash">
@@ -56,21 +56,24 @@
 <div class="page">
   <div class="col">
     <nav class="jump" aria-label="Sections">
-      <a href="#in-progress">In progress</a><a href="#in-testing">In testing</a><a href="#released">Released</a>
+      <a href="#in-testing">In testing</a><a href="#released">Released</a>
     </nav>
-    <section class="rel" aria-labelledby="in-progress">
-      <h2 id="in-progress">In progress</h2>
-      <p class="rel-intro">Finished and merged for the next version, but not in any build yet.</p>
+    <section class="rel" aria-labelledby="in-testing">
+      <h2 id="in-testing">In testing</h2>
+      <p class="rel-intro">In the TestFlight beta, not on the App Store yet. <a href="https://testflight.apple.com/join/QxnDKhMT">Join the beta</a>.</p>
       <article class="ver" aria-labelledby="v1-2-0">
         <h3 id="v1-2-0">1.2.0</h3>
-        <p class="when">Next version</p>
+        <p class="when">TestFlight 5 Dec 2026 (build 1)</p>
       <h4>✨ New</h4>
       <ul>
         <li><strong>Voice guidance in Ukrainian 🇺🇦 and Russian.</strong> Two new languages in Settings → Navigation → Voice, twelve in all. A new install on a phone set to Ukrainian or Russian picks it automatically; the voices come with iOS, nothing to download.</li>
+        <li><strong>Fewer voice prompts.</strong> New setting in Settings → Navigation → Voice. It skips the prompt about 1 km before a turn and keeps the ones at about 300 m and at the turn. Speed-camera and speed-limit alerts stay.</li>
+        <li><strong>Two close turns in one prompt.</strong> When the next turn follows within 150 m, voice guidance says both at once (“In 300 metres, turn right, then turn left”) instead of two prompts a few seconds apart. In all 12 languages.</li>
         <li><strong>What’s new.</strong> After an update, a short summary of the new version shows once on the home screen, never during a ride. It’s also in Settings → About.</li>
       </ul>
       <h4>🧭 Navigation</h4>
       <ul>
+        <li><strong>Fuel along your route.</strong> While navigating, the Quick Ride widget’s Fuel button now picks the nearest fuel station ahead on your route (up to 30 km ahead and 500 m off the road), not the nearest one as the crow flies, which could be behind you. On a route with stops it looks up to the next stop. If there is none ahead, or you are not navigating, it takes the nearest station around you as before.</li>
         <li><strong>No more roads closed to motorcycles.</strong> Routes avoid the expressways closed to two-wheelers in India, like the Delhi–Mumbai, Mumbai–Pune and Eastern Peripheral expressways. If every route Apple Maps offers uses one, the app asks again avoiding highways, and if there is still no way around, it says so instead of sending you onto it. The list of roads is updated from the TripperDash++ website, without an app update. Thanks to DEVPARMAR06 for the report.</li>
         <li><strong>Fixed:</strong> searching for a place before the phone had found your location suggested places around the Czech Republic first. Without a location, search now looks worldwide. Thanks to Jayesh3087 for the report.</li>
       </ul>
@@ -86,12 +89,12 @@
       </ul>
       </article>
     </section>
-    <section class="rel" aria-labelledby="in-testing">
-      <h2 id="in-testing">In testing</h2>
-      <p class="rel-intro">In the TestFlight beta, not on the App Store yet. <a href="https://testflight.apple.com/join/QxnDKhMT">Join the beta</a>.</p>
+    <section class="rel" aria-labelledby="released">
+      <h2 id="released">Released</h2>
+      <p class="rel-intro">Live on the App Store.</p>
       <article class="ver" aria-labelledby="v1-1-0">
         <h3 id="v1-1-0">1.1.0</h3>
-        <p class="when">TestFlight builds 1–3, 29 Nov – 1 Dec 2026</p>
+        <p class="when">TestFlight 29 Nov 2026 · App Store 5 Dec 2026</p>
       <h4>✨ New</h4>
       <ul>
         <li><strong>3D map.</strong> The dash map now tilts 55° towards the road ahead, so you see about twice as far, with a blue sky over the horizon (dark at night). Your position marker lies on the map with it. Zoom out and the map flattens, like in Google Maps. On by default; turn it off in Settings → Map → <em>3D map</em>.</li>
@@ -127,10 +130,6 @@
         <li><strong>Fixed:</strong> the app now ignores packets from other devices on the bike’s Wi-Fi (a basic check). Thanks to Eduardo for spotting it.</li>
       </ul>
       </article>
-    </section>
-    <section class="rel" aria-labelledby="released">
-      <h2 id="released">Released</h2>
-      <p class="rel-intro">Live on the App Store.</p>
       <article class="ver" aria-labelledby="v1-0-5">
         <h3 id="v1-0-5">1.0.5</h3>
         <p class="when">TestFlight 21 Nov 2026 · App Store 29 Nov 2026</p>

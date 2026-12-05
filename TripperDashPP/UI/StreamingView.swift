@@ -327,6 +327,13 @@ private struct NavigationSettings: View {
                             Text(l.label).tag(l)
                         }
                     }
+                    // Waze's "less chatty": drop the ~1 km prompt.
+                    Toggle(isOn: Binding(
+                        get: { status.dashNavSettings.voiceFewerPrompts },
+                        set: { status.dashNavSettings.voiceFewerPrompts = $0 }
+                    )) {
+                        Text("Fewer voice prompts")
+                    }
                 }
             }
 
@@ -704,6 +711,10 @@ struct WhatsNewView: View {
          "Routes now avoid expressways closed to two-wheelers, starting with India."),
         ("speaker.wave.2", "Voice guidance in Ukrainian 🇺🇦 and Russian",
          "12 languages in all. Pick yours in Settings → Navigation → Voice."),
+        ("arrow.triangle.turn.up.right.diamond", "Two close turns in one prompt",
+         "When the next turn follows within 150 m, you hear both at once: “turn right, then turn left”."),
+        ("speaker.wave.1", "Fewer voice prompts",
+         "Skip the prompt about 1 km before a turn: Settings → Navigation → Voice."),
         ("gearshape", "Settings, reorganised",
          "Map, Dash display, Navigation and About each have their own page."),
         ("battery.25", "Low Power Mode check",

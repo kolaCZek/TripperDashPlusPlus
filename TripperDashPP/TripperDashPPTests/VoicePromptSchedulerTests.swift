@@ -9,6 +9,7 @@
 //
 
 import Testing
+import Foundation
 @testable import TripperDashPP
 
 struct VoicePromptSchedulerTests {
@@ -63,9 +64,72 @@ struct VoicePromptSchedulerTests {
         #expect(s.onTick(token: 5, distanceMeters: 300) == .near)
     }
 
+    @Test func fewerPromptsSkipsFarKeepsNearAndNow() {
+        var s = VoicePromptScheduler()
+        #expect(s.onTick(token: 4, distanceMeters: 1500, skipFar: true) == nil)
+        #expect(s.onTick(token: 4, distanceMeters: 1000, skipFar: true) == nil)
+        #expect(s.onTick(token: 4, distanceMeters: 900, skipFar: true) == nil)
+        #expect(s.onTick(token: 4, distanceMeters: 300, skipFar: true) == .near)
+        #expect(s.onTick(token: 4, distanceMeters: 30, skipFar: true) == .now)
+    }
+
+    /// A blob saved before the toggle existed decodes with it OFF.
+    @MainActor @Test func fewerPromptsDecodesOffFromOlderSettings() throws {
+        let key = "dashNavSettings.v11"
+        let saved = UserDefaults.standard.data(forKey: key)
+        defer {
+            if let saved { UserDefaults.standard.set(saved, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        let a = DashNavSettings()
+        a.voiceFewerPrompts = true                 // persists
+        #expect(DashNavSettings().voiceFewerPrompts)
+        let raw = try #require(UserDefaults.standard.data(forKey: key))
+        var blob = try #require(try JSONSerialization.jsonObject(with: raw) as? [String: Any])
+        blob["voiceFewerPrompts"] = nil
+        UserDefaults.standard.set(try JSONSerialization.data(withJSONObject: blob), forKey: key)
+        #expect(DashNavSettings().voiceFewerPrompts == false)
+    }
+
     @Test func ignoresNonFiniteAndNegative() {
         var s = VoicePromptScheduler()
         #expect(s.onTick(token: 9, distanceMeters: .infinity) == nil)
         #expect(s.onTick(token: 9, distanceMeters: -1) == nil)
+    }
+
+    @Test func chainsNearAndNowOnlyUpToTheThreshold() {
+        var s = VoicePromptScheduler()
+        let below = s.chains(.near, nextToken: 2, gap: VoicePromptScheduler.chainMeters - 0.1)
+        let above = s.chains(.now, nextToken: 2, gap: VoicePromptScheduler.chainMeters + 0.1)
+        let far = s.chains(.far, nextToken: 2, gap: 50)
+        let exact = s.chains(.near, nextToken: 2, gap: VoicePromptScheduler.chainMeters)
+        #expect(below)
+        #expect(!above)
+        #expect(!far)
+        #expect(exact)
+    }
+
+    @Test func chainedManeuverSkipsItsNearButKeepsNow() {
+        var s = VoicePromptScheduler()
+        #expect(s.onTick(token: 1, distanceMeters: 300) == .near)
+        let chained = s.chains(.near, nextToken: 2, gap: 120)
+        #expect(chained)
+        #expect(s.onTick(token: 1, distanceMeters: 30) == .now)
+        // Past maneuver 1: maneuver 2 is 110 m away — already announced.
+        #expect(s.onTick(token: 2, distanceMeters: 110) == nil)
+        #expect(s.onTick(token: 2, distanceMeters: 30) == .now)
+        // A different maneuver (e.g. after a reroute) keeps its near prompt.
+        #expect(s.onTick(token: 3, distanceMeters: 300) == .near)
+    }
+
+    @Test func chainedTokenIsSingleUse() {
+        var s = VoicePromptScheduler()
+        #expect(s.onTick(token: 1, distanceMeters: 300) == .near)
+        let chained = s.chains(.near, nextToken: 2, gap: 120)
+        #expect(chained)
+        #expect(s.onTick(token: 2, distanceMeters: 110) == nil)  // announced already
+        #expect(s.onTick(token: 5, distanceMeters: 500) == nil)
+        // Back at the same node later (loop / out-and-back): announces itself.
+        #expect(s.onTick(token: 2, distanceMeters: 300) == .near)
     }
 }
