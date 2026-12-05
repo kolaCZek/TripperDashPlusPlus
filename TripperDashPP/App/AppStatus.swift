@@ -1902,7 +1902,8 @@ final class AppStatus {
     /// Home-screen widget tap (`tripperdash://quick?to=home|work|free|fuel`):
     /// the same start paths as the Shortcuts actions, the app already in
     /// the foreground. Only a refusal or failure is shown (`widgetNotice`).
-    /// `fuel` searches the nearest fuel station; mid-navigation (on an
+    /// `fuel` searches the nearest fuel station (along the route ahead while
+    /// navigating, `LocalSearchService.nearestFuel`); mid-navigation (on an
     /// editable plan) it becomes the next stop and the rest of the route
     /// stays, otherwise it starts a navigation there like Home / Work.
     func runWidgetAction(_ to: String) async {
@@ -1933,6 +1934,9 @@ final class AppStatus {
             reply = Self.planStagedReply
         } else {
             let running = activeNavigator.isNavigating ? activeNavigator.plan : nil
+            // Before any await: a leg advance during the fuel search must
+            // fail the isLive check, not move the leg this is applied to.
+            let legIndex = activeNavigator.currentLegIndex
             var dest: Destination?
             let missing: String
             if let slot = QuickAccessSlot(rawValue: to) {
@@ -1942,7 +1946,15 @@ final class AppStatus {
                 await waitForFirstFix()
                 if let fix = locationService.lastFix, -fix.timestamp.timeIntervalSinceNow < 30 {
                     do {
-                        dest = try await LocalSearchService.nearestFuel(to: fix.coordinate)
+                        // Nearest along the route ahead while navigating. On an
+                        // editable plan the station becomes the next stop, so only
+                        // the current leg counts: one past the next stop would be
+                        // ridden to first. ponytail: insert it in route order if
+                        // riders want the whole plan searched.
+                        let route: [CLLocationCoordinate2D] = !activeNavigator.isNavigating ? []
+                            : running?.isEditableMidRide == true ? activeNavigator.legAheadCoordinates
+                            : activeNavigator.routeAheadCoordinates
+                        dest = try await LocalSearchService.nearestFuel(to: fix.coordinate, along: route)
                         missing = "No fuel station nearby."
                     } catch {
                         missing = "Couldn't search for fuel stations. Check your connection."
@@ -1953,7 +1965,6 @@ final class AppStatus {
             } else { return }
             if let dest {
                 let said: String
-                let legIndex = activeNavigator.currentLegIndex
                 let ahead = running.map { PlannedRoute.remainingStops(of: $0, fromLegIndex: legIndex) } ?? []
                 if to == "fuel", running?.isEditableMidRide == true,
                    let next = ahead.first, Self.isSameSpot(next.coordinate, dest.coordinate) {
