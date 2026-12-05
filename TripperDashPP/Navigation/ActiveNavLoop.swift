@@ -680,7 +680,8 @@ final class ActiveNavLoop {
 
         // Stable identity for the current maneuver so each tier fires once.
         let token = Self.maneuverToken(arrivingStep)
-        guard let tier = promptScheduler.onTick(token: token, distanceMeters: distNext) else {
+        guard let tier = promptScheduler.onTick(token: token, distanceMeters: distNext,
+                                                skipFar: settings.voiceFewerPrompts) else {
             return
         }
         // A maneuver close after this one rides along ("turn right, then

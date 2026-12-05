@@ -327,6 +327,13 @@ private struct NavigationSettings: View {
                             Text(l.label).tag(l)
                         }
                     }
+                    // Waze's "less chatty": drop the ~1 km prompt.
+                    Toggle(isOn: Binding(
+                        get: { status.dashNavSettings.voiceFewerPrompts },
+                        set: { status.dashNavSettings.voiceFewerPrompts = $0 }
+                    )) {
+                        Text("Fewer voice prompts")
+                    }
                 }
             }
 
