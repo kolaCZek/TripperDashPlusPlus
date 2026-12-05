@@ -51,5 +51,9 @@ def test_decided_at_launch_and_shown_only_on_a_calm_home_screen():
         "a widget/share launch must defer the sheet (async work stages nothing at first)"
     intents = _src("App/RideIntents.swift")
     # Every Siri/Shortcuts hand-off to the foreground opens without a URL.
-    assert intents.count("needsToContinueInForegroundError(") == intents.count("WhatsNew.pending = false") == 2
+    # ...and the deferral runs before the hand-off, not in the continuation.
+    n = intents.count("needsToContinueInForegroundError(")
+    assert n == 2 and len(re.findall(
+        r"WhatsNew\.pending = false[^\n]*\n\s*throw (?:intent\.)?needsToContinueInForegroundError\(",
+        intents)) == n
     assert "|| showEditRoute || showWhatsNew" in picker, "the sheet must close the share gate"

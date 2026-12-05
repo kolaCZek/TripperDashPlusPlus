@@ -440,6 +440,7 @@ private struct AboutSettings: View {
                     Label("Check permissions", systemImage: "checkmark.shield")
                 }
                 Button {
+                    WhatsNew.markSeen()   // read here: don't show it again at launch
                     showWhatsNew = true
                 } label: {
                     Label("What's new in \(WhatsNew.version)", systemImage: "sparkles")
@@ -647,7 +648,8 @@ enum WhatsNew {
     nonisolated static let version = "1.2"
     private static let seenKey = "whatsNew.lastSeen"
     /// Set once in `App.init` (before this launch can save a bike or a
-    /// setting), cleared when the sheet is shown.
+    /// setting), cleared when the sheet is shown, or deferred to the next
+    /// launch (not marked seen) by a URL or Siri/Shortcuts launch.
     static var pending = false
 
     nonisolated static func minor(_ v: String) -> String {
