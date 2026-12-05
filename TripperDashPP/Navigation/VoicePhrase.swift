@@ -107,22 +107,41 @@ enum VoicePhrase {
     /// Build the spoken sentence for an upcoming maneuver at a given tier.
     /// Pure — no side effects, no actor state. Returns nil for maneuvers we
     /// deliberately don't voice at a tier (e.g. `.straight` far out is noise).
+    /// `next` chains the maneuver right after this one: "turn right, then
+    /// turn left" (the caller decides when, see `chainable`).
     static func maneuver(_ kind: ManeuverKind,
                          tier: VoicePromptTier,
                          language: VoiceLanguage,
-                         imperial: Bool = false) -> String? {
+                         imperial: Bool = false,
+                         then next: ManeuverKind? = nil) -> String? {
         let lex = language.lexicon
         // "Continue straight" is only worth saying if it's a fork/keep
         // decision, not on every long straight leg. Suppress plain straight.
         if case .straight = kind, tier != .now { return nil }
 
-        let action = lex.action(kind)
+        var action = lex.action(kind)
+        if let next { action += lex.then + lex.action(next) }
         switch tier {
         case .now:
             return action
         case .near, .far:
             guard let dist = lex.distance(tier, imperial: imperial) else { return action }
             return lex.compose(distance: dist, action: action)
+        }
+    }
+
+    /// Kinds that read cleanly in "…, then …", on either side. Not straight
+    /// (never voiced before the turn), not roundabouts (a long ordinal
+    /// phrase, and the gap is measured to the roundabout, not to its exit),
+    /// not arrival (spoken on its own when the rider arrives), not
+    /// recalculating / ferry / railroad (not turns).
+    static func chainable(_ kind: ManeuverKind) -> Bool {
+        switch kind {
+        case .straight, .roundabout, .arrive, .arriveLeft, .arriveRight,
+             .recalculating, .ferry, .railroad:
+            return false
+        default:
+            return true
         }
     }
 
@@ -165,6 +184,8 @@ struct Lexicon {
     var nearImperial: String? = nil
     /// "{distance}{join}{action}" — join is ", " for EN/DE/…, " " for CS/SK.
     let join: String
+    /// "{action}{then}{next action}" for two close maneuvers.
+    let then: String
     let rerouting: String
     let arrived: String
     let speedCamera: String
@@ -222,7 +243,7 @@ extension VoiceLanguage {
 extension Lexicon {
 
     static let czech = Lexicon(
-        far: "Za jeden kilometr", near: "Za tři sta metrů", join: " ",
+        far: "Za jeden kilometr", near: "Za tři sta metrů", join: " ", then: ", pak ",
         rerouting: "Přepočítávám trasu.", arrived: "Dojeli jste do cíle.",
         speedCamera: "Pozor, rychlostní radar.",
         speedLimit: "Omezení rychlosti",
@@ -259,7 +280,7 @@ extension Lexicon {
     )
 
     static let slovak = Lexicon(
-        far: "O jeden kilometer", near: "O tristo metrov", join: " ",
+        far: "O jeden kilometer", near: "O tristo metrov", join: " ", then: ", potom ",
         rerouting: "Prepočítavam trasu.", arrived: "Dorazili ste do cieľa.",
         speedCamera: "Pozor, rýchlostný radar.",
         speedLimit: "Obmedzenie rýchlosti",
@@ -297,7 +318,7 @@ extension Lexicon {
 
     static let english = Lexicon(
         far: "In one kilometre", near: "In 300 metres",
-        farImperial: "In half a mile", nearImperial: "In 1000 feet", join: ", ",
+        farImperial: "In half a mile", nearImperial: "In 1000 feet", join: ", ", then: ", then ",
         rerouting: "Recalculating route.",
         arrived: "You have arrived at your destination.",
         speedCamera: "Caution, speed camera ahead.",
@@ -335,7 +356,7 @@ extension Lexicon {
     )
 
     static let german = Lexicon(
-        far: "In einem Kilometer", near: "In 300 Metern", join: ", ",
+        far: "In einem Kilometer", near: "In 300 Metern", join: ", ", then: ", dann ",
         rerouting: "Route wird neu berechnet.",
         arrived: "Sie haben Ihr Ziel erreicht.",
         speedCamera: "Achtung, Radarkontrolle.",
@@ -373,7 +394,7 @@ extension Lexicon {
     )
 
     static let polish = Lexicon(
-        far: "Za jeden kilometr", near: "Za trzysta metrów", join: ", ",
+        far: "Za jeden kilometr", near: "Za trzysta metrów", join: ", ", then: ", a potem ",
         rerouting: "Przeliczam trasę.", arrived: "Dotarłeś do celu.",
         speedCamera: "Uwaga, fotoradar.",
         speedLimit: "Ograniczenie prędkości",
@@ -410,7 +431,7 @@ extension Lexicon {
     )
 
     static let french = Lexicon(
-        far: "Dans un kilomètre", near: "Dans 300 mètres", join: ", ",
+        far: "Dans un kilomètre", near: "Dans 300 mètres", join: ", ", then: ", puis ",
         rerouting: "Recalcul de l'itinéraire.",
         arrived: "Vous êtes arrivé à destination.",
         speedCamera: "Attention, radar.",
@@ -448,7 +469,7 @@ extension Lexicon {
     )
 
     static let spanish = Lexicon(
-        far: "En un kilómetro", near: "En 300 metros", join: ", ",
+        far: "En un kilómetro", near: "En 300 metros", join: ", ", then: " y luego ",
         rerouting: "Recalculando la ruta.",
         arrived: "Ha llegado a su destino.",
         speedCamera: "Atención, radar de velocidad.",
@@ -486,7 +507,7 @@ extension Lexicon {
     )
 
     static let italian = Lexicon(
-        far: "Tra un chilometro", near: "Tra 300 metri", join: ", ",
+        far: "Tra un chilometro", near: "Tra 300 metri", join: ", ", then: " e poi ",
         rerouting: "Ricalcolo del percorso.",
         arrived: "È arrivato a destinazione.",
         speedCamera: "Attenzione, autovelox.",
@@ -524,7 +545,7 @@ extension Lexicon {
     )
 
     static let portuguese = Lexicon(
-        far: "Em um quilômetro", near: "Em 300 metros", join: ", ",
+        far: "Em um quilômetro", near: "Em 300 metros", join: ", ", then: " e depois ",
         rerouting: "Recalculando a rota.",
         arrived: "Você chegou ao seu destino.",
         speedCamera: "Atenção, radar à frente.",
@@ -562,7 +583,7 @@ extension Lexicon {
     )
 
     static let hindi = Lexicon(
-        far: "एक किलोमीटर बाद", near: "तीन सौ मीटर बाद", join: ", ",
+        far: "एक किलोमीटर बाद", near: "तीन सौ मीटर बाद", join: ", ", then: ", फिर ",
         rerouting: "रास्ता दोबारा तय किया जा रहा है।",
         arrived: "आप अपनी मंज़िल पर पहुँच गए हैं।",
         speedCamera: "सावधान, आगे स्पीड कैमरा है।",
@@ -600,7 +621,7 @@ extension Lexicon {
     )
 
     static let ukrainian = Lexicon(
-        far: "Через кілометр", near: "Через триста метрів", join: ", ",
+        far: "Через кілометр", near: "Через триста метрів", join: ", ", then: ", потім ",
         rerouting: "Перебудовую маршрут.",
         arrived: "Ви прибули до місця призначення.",
         speedCamera: "Увага, камера контролю швидкості.",
@@ -638,7 +659,7 @@ extension Lexicon {
     )
 
     static let russian = Lexicon(
-        far: "Через километр", near: "Через триста метров", join: ", ",
+        far: "Через километр", near: "Через триста метров", join: ", ", then: ", затем ",
         rerouting: "Перестраиваю маршрут.",
         arrived: "Вы прибыли в пункт назначения.",
         speedCamera: "Внимание, камера контроля скорости.",

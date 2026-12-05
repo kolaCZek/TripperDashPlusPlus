@@ -51,6 +51,16 @@ struct VoicePromptScheduler {
     static let nearUpperMeters: Double = 350    // announce ~300 m, with slack
     static let nowMeters: Double = 40           // "now" — at the turn
 
+    /// Chain the next maneuver into this one's near/now prompt ("…, then
+    /// turn left") when it is at most this far past this one. Once the rider
+    /// passes this maneuver, the next one is already inside `nearUpperMeters`,
+    /// so its near prompt would fire at once and its now prompt only
+    /// gap − 40 m later: at 150 m that is 110 m, ~8 s at 50 km/h, two prompts
+    /// almost back to back (a prompt itself takes 2–3 s). Further apart there
+    /// is room for both. ponytail: fixed distance, not speed-scaled; scale it
+    /// by speed if fast-road riders find it too eager.
+    static let chainMeters: Double = 150
+
     /// Identity of the maneuver the fired-set currently belongs to. When the
     /// incoming token differs, we've advanced → reset fired tiers.
     private var currentToken: Int?
@@ -62,6 +72,10 @@ struct VoicePromptScheduler {
     /// when the rider is CLOSING (distance decreasing across the bound), not
     /// when a reroute momentarily inflates the distance.
     private var lastDistance: Double = .infinity
+
+    /// The maneuver a chained prompt already named: its own near prompt is
+    /// skipped (it would come seconds later), its now prompt still fires.
+    private var chainedToken: Int?
 
     init() {}
 
@@ -76,7 +90,8 @@ struct VoicePromptScheduler {
                          skipFar: Bool = false) -> VoicePromptTier? {
         if token != currentToken {
             currentToken = token
-            fired.removeAll(keepingCapacity: true)
+            fired = token == chainedToken ? [tierKey(.far), tierKey(.near)] : []
+            chainedToken = nil  // single use: a later visit to this node announces itself
             lastDistance = .infinity
         }
         defer { lastDistance = d }
@@ -107,8 +122,19 @@ struct VoicePromptScheduler {
         return nil
     }
 
+    /// Whether the `tier` prompt `onTick` just returned should also name the
+    /// next maneuver, `gap` metres past this one. Far never chains (a
+    /// kilometre is too long to keep a second turn in mind). A chain
+    /// remembers `nextToken` so that maneuver skips its own near prompt.
+    mutating func chains(_ tier: VoicePromptTier, nextToken: Int, gap: Double) -> Bool {
+        guard tier != .far, gap <= Self.chainMeters else { return false }
+        chainedToken = nextToken
+        return true
+    }
+
     /// Forget all state (e.g. nav stopped). Next tick starts fresh.
     mutating func reset() {
+        chainedToken = nil
         currentToken = nil
         fired.removeAll(keepingCapacity: true)
         lastDistance = .infinity
