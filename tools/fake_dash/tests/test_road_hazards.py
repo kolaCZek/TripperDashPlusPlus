@@ -34,10 +34,10 @@ BUMP_VALUES = {"bump", "hump", "table", "cushion", "mini_bumps", "dip", "double_
 MAX_LATERAL = 15.0
 BUMP_WARN, WARN, CLUSTER, BUMP_QUIET, FORGET = 200.0, 400.0, 150.0, 500.0, 700.0
 HAZARD_MAX_BOX_KM2 = 5_000.0
-ROCK_SIGNS = {"falling_rocks", "landslide", "rockfall"}
-SLIPPERY_SIGNS = {"slippery", "ice", "loose_gravel"}
-ANIMAL_SIGNS = {"animal_crossing", "deer", "cattle", "sheep", "wild_animals"}
-OTHER_SIGNS = {"dangerous_junction", "road_narrows", "uneven", "damaged_road", "frost_heave", "side_winds"}
+ROCK_SIGNS = {"falling_rocks", "landslide", "rock_slide"}
+SLIPPERY_SIGNS = {"slippery", "slippery_road", "ice", "loose_gravel"}
+ANIMAL_SIGNS = {"animal_crossing", "wild_animals", "deer"}
+OTHER_SIGNS = {"dangerous_junction", "road_narrows", "damaged_road", "side_winds"}
 WARNING_SIGNS = ROCK_SIGNS | SLIPPERY_SIGNS | ANIMAL_SIGNS | OTHER_SIGNS
 
 
@@ -178,7 +178,7 @@ def test_tags_to_kind():
     assert kind({"ford": "stepping_stones"}) is None
     for v in WARNING_SIGNS:
         assert kind({"hazard": v}) == "warning"
-    for v in ("curve", "curves", "turn", "children", "pedestrians", "school_zone"):
+    for v in ("curve", "curves", "turn", "children", "pedestrians", "school_zone", "cattle", "rockfall"):
         assert kind({"hazard": v}) is None
     assert kind({"barrier": "toll_booth"}) == "toll"
     assert kind({"barrier": "border_control"}) == "border"
@@ -297,14 +297,16 @@ def test_hazards_ride_in_the_camera_query_and_cache():
     along = decl_body(svc, "func camerasAlong(route coords:")
     retry = along[along.index("} catch {"):]
     assert "try? await fetch(box: box, hazards: [])" in retry and "saveCache" not in retry
-    # Free ride: crossings and fords around the rider, no bumps (a town's
-    # every side street), under a key of its own.
+    # Free ride: crossings, fords, toll booths and borders around the rider;
+    # no bumps (a town's every side street) and no warning signs (no route to
+    # gate them on); under a key of its own.
     around = decl_body(svc, "func camerasAround(center:")
     assert "fetch(box: box, hazards: Self.aroundHazardKinds)" in around
-    assert "static let aroundHazardKinds: Set<RoadHazard.Kind> = Set(RoadHazard.Kind.allCases).subtracting([.bump])" in svc
+    assert "static let aroundHazardKinds: Set<RoadHazard.Kind> = [.levelCrossing, .ford, .toll, .border]" in svc
+    assert 'box.cacheKey + "-around"' in around
     for needle in ('(.warning, #"node["hazard"~"^("# + signs + #")$"]"#)', '(.toll, #"node["barrier"="toll_booth"]"#)',
                    '(.border, #"node["barrier"="border_control"]"#)', 'RoadHazard.warningSigns.sorted().joined(separator: "|")'):
-        assert needle in fetch, needle and 'box.cacheKey + "-around"' in around
+        assert needle in fetch, needle
     assert "private static let cacheSchema = 4" in svc
     assert "hazards: env.hazards ?? []" in svc and "hazards: data.hazards" in svc
     assert "hazards: hazards + other.hazards.filter" in svc
@@ -323,14 +325,15 @@ def test_settings_default_on_and_decode_old_blobs():
 def test_last_kind_off_turns_the_layer_off_and_back_on_ticks_all():
     s = strip_comments(_src("Navigation/Models/DashNavSettings.swift"))
     master = decl_body(s, "var roadHazardsEnabled: Bool = true")
-    assert "if roadHazardsEnabled && !oldValue {" in master
+    assert "if roadHazardsEnabled && !oldValue && !anyHazardKind {" in master
     for k in ("hazardBumpsEnabled", "hazardCrossingsEnabled", "hazardFordsEnabled",
               "hazardWarningsEnabled", "hazardTollsEnabled"):
         assert f"{k} = true" in master, k
         assert "allHazardKindsOff(); persist()" in decl_body(s, f"var {k}: Bool = true"), k
     off = decl_body(s, "private func allHazardKindsOff()")
-    assert ("!hazardBumpsEnabled && !hazardCrossingsEnabled && !hazardFordsEnabled\n"
-            "            && !hazardWarningsEnabled && !hazardTollsEnabled { roadHazardsEnabled = false }") in off
+    assert "if !anyHazardKind { roadHazardsEnabled = false }" in off
+    assert ("hazardBumpsEnabled || hazardCrossingsEnabled || hazardFordsEnabled || hazardWarningsEnabled"
+            " || hazardTollsEnabled") in s
 
 
 def test_toggles_sit_with_the_camera_toggles():

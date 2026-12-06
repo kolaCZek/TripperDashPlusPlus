@@ -859,7 +859,7 @@ final class AppStatus {
         let emptyCache = RouteTileCache(style: mapViewSource.currentStyle)
         mapViewSource.setRoutePolyline(nil)
         // The route's hazards (bumps included) go; the free-ride fetch draws
-        // the crossings and fords around the rider.
+        // the crossings, fords, toll booths and borders around the rider.
         mapViewSource.setRoadHazards([])
         mapViewSource.setFullRoute(coords: [], waypoints: [])
         mapViewSource.setAlternativeRoutes([])

@@ -111,14 +111,17 @@ nonisolated struct RoadHazard: Equatable, Sendable, Codable {
     static let bumpValues: Set<String> = ["bump", "hump", "table", "cushion",
                                           "mini_bumps", "dip", "double_dip"]
 
-    /// `hazard=*` values announced, grouped by phrase. Left out: curve /
-    /// turn signs (every mountain bend has one; the route shows the bends)
-    /// and the town ones (children, pedestrians, school zone).
-    static let rockSigns: Set<String> = ["falling_rocks", "landslide", "rockfall"]
-    static let slipperySigns: Set<String> = ["slippery", "ice", "loose_gravel"]
-    static let animalSigns: Set<String> = ["animal_crossing", "deer", "cattle", "sheep", "wild_animals"]
-    static let otherSigns: Set<String> = ["dangerous_junction", "road_narrows", "uneven",
-                                          "damaged_road", "frost_heave", "side_winds"]
+    /// `hazard=*` values announced, grouped by phrase: the ones with real
+    /// node counts on taginfo (Dec 2026). Left out: curve / turn signs (every
+    /// mountain bend has one; the route shows the bends), the town ones
+    /// (children, pedestrians, school zone) and farm animals (the phrase
+    /// says wild animals). ponytail: nodes only, while ~85% of `hazard=*`
+    /// is on ways (animal_crossing 3.7k nodes vs 19k ways); fetch ways'
+    /// first node if riders miss them.
+    static let rockSigns: Set<String> = ["falling_rocks", "landslide", "rock_slide"]
+    static let slipperySigns: Set<String> = ["slippery", "slippery_road", "ice", "loose_gravel"]
+    static let animalSigns: Set<String> = ["animal_crossing", "wild_animals", "deer"]
+    static let otherSigns: Set<String> = ["dangerous_junction", "road_narrows", "damaged_road", "side_winds"]
     static var warningSigns: Set<String> { rockSigns.union(slipperySigns).union(animalSigns).union(otherSigns) }
 
     /// OSM tags → kind, nil when not a hazard we announce.
@@ -287,10 +290,12 @@ actor SpeedCameraService {
 
     // MARK: - Network
 
-    /// The kinds free ride fetches and draws: all but speed bumps.
-    static let aroundHazardKinds: Set<RoadHazard.Kind> = Set(RoadHazard.Kind.allCases).subtracting([.bump])
+    /// The kinds free ride fetches and draws. No speed bumps (every side
+    /// street in town) and no warning signs: free ride has no route to gate
+    /// them on, and `hazard=*` nodes often mark an area beside the road.
+    static let aroundHazardKinds: Set<RoadHazard.Kind> = [.levelCrossing, .ford, .toll, .border]
 
-    /// Fetch every speed camera and every hazard but speed bumps within a
+    /// Fetch every speed camera and the `aroundHazardKinds` hazards within a
     /// square bbox of `radiusMeters` around `center`. Used by FREE-RIDE
     /// (`AppStatus.refreshFreeRideAlerts`), which has no route corridor to
     /// query along — instead it shows them all in the rider's vicinity on

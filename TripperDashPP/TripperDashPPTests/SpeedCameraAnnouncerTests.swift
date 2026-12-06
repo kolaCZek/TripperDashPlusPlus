@@ -431,6 +431,9 @@ struct RoadHazardTests {
     @Test func signsTollsAndBordersFromTags() {
         #expect(RoadHazard.kind(tags: ["hazard": "falling_rocks"]) == .warning)
         #expect(RoadHazard.kind(tags: ["hazard": "curves"]) == nil)
+        #expect(RoadHazard.kind(tags: ["hazard": "slippery_road"]) == .warning)
+        #expect(RoadHazard.kind(tags: ["hazard": "cattle"]) == nil)
+        #expect(!SpeedCameraService.aroundHazardKinds.contains(.warning))
         #expect(RoadHazard.kind(tags: ["barrier": "toll_booth"]) == .toll)
         #expect(RoadHazard.kind(tags: ["barrier": "border_control"]) == .border)
         #expect(RoadHazard.kind(tags: ["barrier": "gate"]) == nil)
@@ -592,6 +595,11 @@ struct RoadHazardTests {
         #expect(s.hazardBumpsEnabled && s.hazardCrossingsEnabled && s.hazardFordsEnabled
                 && s.hazardWarningsEnabled && s.hazardTollsEnabled)
         #expect(DashNavSettings(defaults: d).roadHazardsEnabled && DashNavSettings(defaults: d).hazardBumpsEnabled)
+        // A kind unticked before the layer went off stays off when it's back on.
+        s.hazardBumpsEnabled = false
+        s.roadHazardsEnabled = false
+        s.roadHazardsEnabled = true
+        #expect(!s.hazardBumpsEnabled && s.hazardFordsEnabled)
         s.voiceRoadHazardsEnabled = false
         #expect(DashNavSettings(defaults: d).voiceRoadHazardsEnabled == false)
         #expect(DashNavSettings(defaults: d).roadHazardsEnabled)

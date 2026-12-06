@@ -434,7 +434,7 @@ private struct NavigationSettings: View {
             } header: {
                 Text("Alerts")
             } footer: {
-                Text("Speed cameras, road hazards (speed bumps, railway crossings, fords, warning signs such as falling rocks, toll booths, border crossings) and limits come from OpenStreetMap data. Road hazards: pick the kinds; on routes up to about 70 km across; in free ride, all but speed bumps around you, on the map only. Coverage varies and untagged roads show no sign, so treat a missing sign as unknown, not zero."
+                Text("Speed cameras, road hazards (speed bumps, railway crossings, fords, warning signs such as falling rocks, toll booths, border crossings) and limits come from OpenStreetMap data. Road hazards: pick the kinds; on routes up to about 70 km across; in free ride, the railway crossings, fords, toll booths and borders around you, on the map only. Coverage varies and untagged roads show no sign, so treat a missing sign as unknown, not zero."
                      + (status.dashNavSettings.voiceEnabled ? "" : " Turn on spoken turn-by-turn to hear them too."))
             }
 
@@ -740,7 +740,7 @@ struct WhatsNewView: View {
 
     private let items: [(icon: String, title: String, text: String)] = [
         ("exclamationmark.triangle", "Road hazards",
-         "Speed bumps, railway crossings, fords, warning signs (falling rocks, slippery road, animals), toll booths and border crossings on routes up to about 70 km across, on the dash map and, with voice guidance on, spoken. In free ride, all but speed bumps around you. Settings → Navigation → Alerts."),
+         "Speed bumps, railway crossings, fords, warning signs (falling rocks, slippery road, animals), toll booths and border crossings on routes up to about 70 km across, on the dash map and, with voice guidance on, spoken. In free ride, railway crossings, fords, toll booths and borders around you. Settings → Navigation → Alerts."),
     ]
 
     var body: some View {

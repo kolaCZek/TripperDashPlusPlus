@@ -774,7 +774,7 @@ final class ActiveNavLoop {
                     language: lang.rawValue, priority: .maneuver)
     }
 
-    /// Speak a speed bump / level crossing / ford ahead; `RoadHazardAnnouncer`
+    /// Speak a road hazard ahead (any `RoadHazard.Kind`); `RoadHazardAnnouncer`
     /// decides when. `.advisory`: a turn prompt cuts it off instead of being
     /// dropped behind it, and a hazard dropped as busy is retried next tick.
     private func emitHazardVoice(kind: ManeuverKind, arrivingStep: MKRoute.Step?) {

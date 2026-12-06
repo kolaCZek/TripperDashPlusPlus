@@ -3711,8 +3711,9 @@ nonisolated extension MapFrame {
     /// sign (white triangle, red rim, white outline like the camera disc)
     /// with a black glyph: a hump for a speed bump, a St Andrew's cross for
     /// a level crossing, two waves for a ford, "!" for a warning sign; a blue
-    /// sign with a boom gate for a toll booth or a border crossing. 40 px wide, the camera disc's
-    /// size, so both read at the same glance after H.264.
+    /// sign with a boom gate for a toll booth or a border crossing (34 px, the
+    /// camera disc's size). The triangle is 40 px wide; both read at the same
+    /// glance after H.264.
     private func drawHazardMarker(into ctx: CGContext, at p: CGPoint, kind: RoadHazard.Kind) {
         ctx.saveGState()
         ctx.translateBy(x: p.x, y: p.y)
@@ -3731,11 +3732,12 @@ nonisolated extension MapFrame {
                                cornerWidth: 5, cornerHeight: 5, transform: nil))
             ctx.fillPath()
             ctx.setFillColor(white)
-            ctx.fill(CGRect(x: -10, y: -7, width: 4, height: 17))     // post
-            ctx.fill(CGRect(x: -8, y: -6, width: 19, height: 4))      // arm
-            ctx.setFillColor(blue)                                    // stripes
-            ctx.fill(CGRect(x: -1, y: -6, width: 3, height: 4))
-            ctx.fill(CGRect(x: 6, y: -6, width: 3, height: 4))
+            ctx.fill(CGRect(x: -12, y: 7, width: 10, height: 4))      // foot
+            ctx.fill(CGRect(x: -9, y: -10, width: 4, height: 18))     // post
+            ctx.fill(CGRect(x: -9, y: -6, width: 22, height: 6))      // arm
+            ctx.setFillColor(CGColor(red: 0.90, green: 0.16, blue: 0.16, alpha: 1))
+            ctx.fill(CGRect(x: -1, y: -6, width: 4, height: 6))       // red bands
+            ctx.fill(CGRect(x: 7, y: -6, width: 4, height: 6))
             ctx.restoreGState()
             return
         }
