@@ -1,6 +1,6 @@
 # TripperDash++
 
-> Stream live, full-color turn-by-turn navigation from your iPhone to the **Royal Enfield Tripper Dash** TFT (Himalayan 450 / Guerrilla 450 / Bear 650) — even with your phone's screen off.
+> Stream live, full-color turn-by-turn navigation from your iPhone to the **Royal Enfield Tripper Dash** TFT (Himalayan 450/750 / Guerrilla 450 / Bear 650) — even with your phone's screen off.
 
 [![License: PolyForm NC](https://img.shields.io/badge/License-PolyForm%20Noncommercial-blue.svg)](LICENSE)
 [![Platform: iOS 18.6+](https://img.shields.io/badge/platform-iOS%2018.6%2B-blue.svg)]()
@@ -15,7 +15,7 @@
 
 ## What is this?
 
-The factory **Royal Enfield Tripper Dash** — the round TFT fitted to the **Himalayan 450**, **Guerrilla 450**, and **Bear 650** — runs a full color, map-capable display. But the stock Royal Enfield app only pushes a low-bitrate, hard-to-read map-via-RTP to it, and the moment you lock your phone the stream dies.
+The factory **Royal Enfield Tripper Dash** — the round TFT fitted to the **Himalayan 450/750**, **Guerrilla 450**, and **Bear 650** — runs a full color, map-capable display. But the stock Royal Enfield app only pushes a low-bitrate, hard-to-read map-via-RTP to it, and the moment you lock your phone the stream dies.
 
 This project replaces that pipeline with a proper one. We render a real turn-by-turn navigation map on the iPhone, encode it as H.264 baseline @ **4 fps / 526×300** and stream it over the bike's Wi-Fi to the dash as RTP. Map tiles and route calculation flow over cellular in parallel, so the dash gets a full-color map with the route and a heading-up rider chevron, while the dash draws the next turn in its own turn card — without the bike ever touching the internet.
 
@@ -111,7 +111,7 @@ A navigation action during a running navigation replaces its route, like *Edit r
 The Tripper Dash (big round map-capable TFT) ships on:
 
 - ✅ **Royal Enfield Guerrilla 450** (2024+) — primary dev bike (@kolaCZek), field-validated
-- ✅ **Royal Enfield Himalayan 450** (2023+) — same Tripper Dash hardware, confirmed working
+- ✅ **Royal Enfield Himalayan 450** (2023+) and **Himalayan 750** — same Tripper Dash hardware, confirmed working
 - ✅ **Royal Enfield Bear 650** (2024+) — same Tripper Dash hardware, confirmed working by beta testers
 
 **Not compatible:** the small arrow-only Tripper Navigation Pod on Meteor 350 / Classic 350 / Hunter 350 / Shotgun 650 / Super Meteor 650. Different display, different protocol — this app won't talk to it.

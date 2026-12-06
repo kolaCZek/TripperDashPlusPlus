@@ -9,7 +9,7 @@ motorcycle, and the background-location justification is what clears Guideline 2
 ## REVIEW NOTES (paste this), as of 1.1.0 build 1
 
 ```
-TripperDash++ streams a live turn-by-turn navigation map to the round TFT dash (Tripper) of Royal Enfield Himalayan 450, Guerrilla 450 and Bear 650 motorcycles, over the bike's own Wi-Fi.
+TripperDash++ streams a live turn-by-turn navigation map to the round TFT dash (Tripper) of Royal Enfield Himalayan 450/750, Guerrilla 450 and Bear 650 motorcycles, over the bike's own Wi-Fi.
 
 Short video of the app connecting to the bike: https://youtu.be/wqzyT9107rk
 

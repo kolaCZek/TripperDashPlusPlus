@@ -6,7 +6,7 @@ Thanks for your interest! This project is small but ambitious, and **any kind of
 
 ### 🏍️ I have a non-Guerrilla Royal Enfield with a Tripper Dash
 
-This is the **most valuable** contribution right now. The Guerrilla 450, Himalayan 450 and Bear 650 are confirmed; reports for other bikes, model years and firmware versions are what's still missing before we can claim broader compatibility.
+This is the **most valuable** contribution right now. The Guerrilla 450, Himalayan 450/750 and Bear 650 are confirmed; reports for other bikes, model years and firmware versions are what's still missing before we can claim broader compatibility.
 
 1. Try [better-dash](https://github.com/kolaCZek/better-dash) (Python reference impl) against your bike.
 2. If the handshake completes and you see frames on the dash, [open an issue](../../issues/new?template=tested-bike.md) with:
