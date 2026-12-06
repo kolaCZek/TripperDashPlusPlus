@@ -169,5 +169,10 @@ struct DashMusicTests {
         #expect(!DashMediaControl.shouldPause(.paused))
         #expect(!DashMediaControl.shouldPause(.stopped))
         #expect(!DashMediaControl.shouldPause(.interrupted))
+        // Another app playing while the Music app isn't: leave it alone.
+        #expect(DashMediaControl.ownsMusic(.playing, otherAudioPlaying: true))
+        #expect(DashMediaControl.ownsMusic(.paused, otherAudioPlaying: false))
+        #expect(!DashMediaControl.ownsMusic(.paused, otherAudioPlaying: true))
+        #expect(!DashMediaControl.ownsMusic(.stopped, otherAudioPlaying: true))
     }
 }

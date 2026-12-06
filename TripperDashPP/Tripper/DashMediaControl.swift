@@ -18,8 +18,10 @@
 //  It drives and reads the SYSTEM music player — Apple Music / the built-in
 //  Music app queue. It does NOT control or read third-party players
 //  (Spotify, YouTube Music, etc.); Apple exposes no public API for an
-//  arbitrary now-playing app. If the rider streams from a third-party app,
-//  presses are a safe no-op and the dash shows no song. Reading the song
+//  arbitrary now-playing app. While another app plays (Spotify…) and the
+//  Music app isn't playing, play/pause is ignored (`play()` would resume a
+//  stale Music item and stop the other app) and the dash shows no song;
+//  next/previous still go to the Music app queue as before. Reading the song
 //  needs the Media & Apple Music permission (NSAppleMusicUsageDescription);
 //  this file only checks it and never prompts (PermissionsView asks).
 //  Matches the app's keyless stance elsewhere (CLAUDE.md).
@@ -29,6 +31,7 @@
 //  runs on the main actor.
 //
 
+import AVFoundation
 import Foundation
 import MediaPlayer
 import os.log
@@ -75,6 +78,11 @@ final class DashMediaControl {
     /// Dash "play/pause" (button 0x05): pause when playing, otherwise play.
     func togglePlayPause() {
         let pause = Self.shouldPause(player.playbackState)
+        guard Self.ownsMusic(player.playbackState,
+                             otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying) else {
+            log.info("Dash → play/pause ignored: another app is playing audio")
+            return
+        }
         log.info("Dash → \(pause ? "PAUSE" : "PLAY", privacy: .public) (system music player)")
         if pause { player.pause() } else { player.play() }
     }
@@ -83,6 +91,13 @@ final class DashMediaControl {
     /// resume playback.
     nonisolated static func shouldPause(_ state: MPMusicPlaybackState) -> Bool {
         state == .playing
+    }
+
+    /// The Music app is the rider's music unless it isn't playing while
+    /// another app is (`isOtherAudioPlaying` is also true for the Music app
+    /// itself, hence the `.playing` check first).
+    nonisolated static func ownsMusic(_ state: MPMusicPlaybackState, otherAudioPlaying: Bool) -> Bool {
+        state == .playing || !otherAudioPlaying
     }
 
     /// The Music app's current song for the dash, or `nil` (no music source)
@@ -94,7 +109,10 @@ final class DashMediaControl {
             player.beginGeneratingPlaybackNotifications()
             generatingNotifications = true
         }
-        guard let item = player.nowPlayingItem else { return nil }
+        guard let item = player.nowPlayingItem,
+              Self.ownsMusic(player.playbackState,
+                             otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying)
+        else { return nil }
         return K1GPacket.NowPlaying(
             title: item.title ?? "",
             artist: item.artist ?? "",

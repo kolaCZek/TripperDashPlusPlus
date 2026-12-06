@@ -164,3 +164,21 @@ def test_swift_music_source_never_prompts_and_rides_heartbeat():
     assert "await self?.syncDashMusic()" in tele
     assert "dashMediaControl.onChange = { [weak self] in self?.syncDashMusic() }" in app
     assert "wireDashMusic()" in app.split("wireDashButtons()\n", 1)[1][:40]
+
+
+def test_swift_leaves_other_apps_audio_alone_and_retries_failed_sends():
+    # PR #280 review round 1: (1) play/pause must not resume a stale Music
+    # item over Spotify & co., (3) nor show it on the dash, (2) a send that
+    # failed rolls the dedupe back so the next heartbeat tick re-sends it.
+    media = _src("Tripper/DashMediaControl.swift")
+    toggle = media.split("func togglePlayPause()", 1)[1].split("\n    }\n", 1)[0]
+    assert "otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying" in toggle
+    assert toggle.index("guard Self.ownsMusic(") < toggle.index("player.play()")
+    owns = media.split("static func ownsMusic(", 1)[1].split("\n    }\n", 1)[0]
+    assert "state == .playing || !otherAudioPlaying" in owns
+    now = media.split("func nowPlaying()", 1)[1].split("\n    }\n", 1)[0]
+    assert "Self.ownsMusic(" in now
+    send = _src("Tripper/BikeLink.swift").split("func sendMusic(", 1)[1].split("\n    }\n", 1)[0]
+    catch = send[send.index("} catch {"):]
+    assert "if lastMusic == now { lastMusic = previous }" in catch
+    assert send.index("let previous = lastMusic") < send.index("lastMusic = now")
