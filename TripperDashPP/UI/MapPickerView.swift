@@ -188,8 +188,7 @@ struct MapPickerView: View {
                 case .transitioning: transitioningBody
                 }
 
-                if let err = status.bikeLink.state == .error ? status.lastError
-                    : (status.bikeLink.state == .reconnecting ? status.rejoinFailure : nil) {
+                if let err = linkErrorText {
                     VStack {
                         Spacer()
                         Text(err)
@@ -1153,6 +1152,16 @@ struct MapPickerView: View {
         switch state {
         case .idle, .error, .reconnecting: true
         case .connecting, .handshaking, .connected: false
+        }
+    }
+
+    /// The red pill: the link error, or why a mid-reconnect join failed
+    /// (only while still reconnecting).
+    private var linkErrorText: String? {
+        switch status.bikeLink.state {
+        case .error: status.lastError
+        case .reconnecting: status.rejoinFailure
+        default: nil
         }
     }
 

@@ -266,4 +266,6 @@ def test_swift_hand_rejoin_review_fixes():
     assert ride.index("status.rejoinInFlight") < ride.index("Self.offersConnectMidRide")
     assert "connectingControl" in ride
     # The failure text is shown only while still reconnecting.
-    assert "status.bikeLink.state == .reconnecting ? status.rejoinFailure : nil" in _picker()
+    pill = decl_body(_picker(), "private var linkErrorText")
+    assert "case .reconnecting: status.rejoinFailure" in pill
+    assert "case .error: status.lastError" in pill
