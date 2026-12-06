@@ -229,7 +229,16 @@ final class DashNavSettings {
     /// `RoadHazard`). Defaults ON. Independent of the camera layer, which
     /// riders in countries that ban camera warnings switch off.
     var roadHazardsEnabled: Bool = true {
-        didSet { persist() }
+        didSet {
+            // Back on: all three kinds again (turning the last one off
+            // turned the layer off, see `allHazardKindsOff`).
+            if roadHazardsEnabled && !oldValue {
+                hazardBumpsEnabled = true
+                hazardCrossingsEnabled = true
+                hazardFordsEnabled = true
+            }
+            persist()
+        }
     }
 
     /// Also speak "caution, speed bump" etc. Needs `voiceEnabled` and
@@ -239,15 +248,19 @@ final class DashNavSettings {
     }
 
     /// Which hazard kinds to show and speak (`roadHazardsEnabled` gates all
-    /// three). All default ON.
+    /// three). All default ON. Unticking the last one turns the layer off,
+    /// so Settings never shows "Road hazards" on with nothing to show.
     var hazardBumpsEnabled: Bool = true {
-        didSet { persist() }
+        didSet { allHazardKindsOff(); persist() }
     }
     var hazardCrossingsEnabled: Bool = true {
-        didSet { persist() }
+        didSet { allHazardKindsOff(); persist() }
     }
     var hazardFordsEnabled: Bool = true {
-        didSet { persist() }
+        didSet { allHazardKindsOff(); persist() }
+    }
+    private func allHazardKindsOff() {
+        if !hazardBumpsEnabled && !hazardCrossingsEnabled && !hazardFordsEnabled { roadHazardsEnabled = false }
     }
 
     /// Also speak "Speed limit N" once when the rider goes over the posted

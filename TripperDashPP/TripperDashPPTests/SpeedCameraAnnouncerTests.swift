@@ -568,6 +568,14 @@ struct RoadHazardTests {
         s.hazardBumpsEnabled = false
         #expect(DashNavSettings(defaults: d).hazardBumpsEnabled == false)
         #expect(DashNavSettings(defaults: d).hazardFordsEnabled)
+        // The last kind off turns the layer off; the layer back on ticks all three.
+        s.hazardCrossingsEnabled = false
+        #expect(s.roadHazardsEnabled)
+        s.hazardFordsEnabled = false
+        #expect(!s.roadHazardsEnabled)
+        s.roadHazardsEnabled = true
+        #expect(s.hazardBumpsEnabled && s.hazardCrossingsEnabled && s.hazardFordsEnabled)
+        #expect(DashNavSettings(defaults: d).roadHazardsEnabled && DashNavSettings(defaults: d).hazardBumpsEnabled)
         s.voiceRoadHazardsEnabled = false
         #expect(DashNavSettings(defaults: d).voiceRoadHazardsEnabled == false)
         #expect(DashNavSettings(defaults: d).roadHazardsEnabled)

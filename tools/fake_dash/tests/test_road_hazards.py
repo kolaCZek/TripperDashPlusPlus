@@ -293,6 +293,17 @@ def test_settings_default_on_and_decode_old_blobs():
         assert f"{name}: {name}," in s
 
 
+def test_last_kind_off_turns_the_layer_off_and_back_on_ticks_all():
+    s = strip_comments(_src("Navigation/Models/DashNavSettings.swift"))
+    master = decl_body(s, "var roadHazardsEnabled: Bool = true")
+    assert "if roadHazardsEnabled && !oldValue {" in master
+    for k in ("hazardBumpsEnabled", "hazardCrossingsEnabled", "hazardFordsEnabled"):
+        assert f"{k} = true" in master, k
+        assert "allHazardKindsOff(); persist()" in decl_body(s, f"var {k}: Bool = true"), k
+    off = decl_body(s, "private func allHazardKindsOff()")
+    assert "!hazardBumpsEnabled && !hazardCrossingsEnabled && !hazardFordsEnabled { roadHazardsEnabled = false }" in off
+
+
 def test_toggles_sit_with_the_camera_toggles():
     ui = strip_comments(_src("UI/StreamingView.swift"))
     nav = decl_body(ui, "private struct NavigationSettings: View")
