@@ -277,6 +277,8 @@ actor SpeedCameraService {
     /// Same fetch / disk-cache / `makeCameras` path as `camerasAlong`; only
     /// the bbox construction differs (a square around a point vs. a route
     /// corridor). Returns `.empty` on total failure.
+    static let aroundHazardKinds: Set<RoadHazard.Kind> = [.levelCrossing, .ford]
+
     func camerasAround(center: CLLocationCoordinate2D,
                        radiusMeters: Double) async -> SpeedCameraData {
         guard center.latitude.isFinite, center.longitude.isFinite else { return .empty }
@@ -293,7 +295,7 @@ actor SpeedCameraService {
         }
 
         do {
-            let data = try await fetch(box: box, hazards: [.levelCrossing, .ford])
+            let data = try await fetch(box: box, hazards: Self.aroundHazardKinds)
             saveCache(key: key, data: data)
             log.info("Speed cameras (around): fetched \(data.cameras.count, privacy: .public) + \(data.hazards.count, privacy: .public) hazards for \(key, privacy: .private)")
             return data

@@ -1153,8 +1153,8 @@ def test_nav_camera_fetch_retries_after_total_failure():
     back = loop.index("retryDelay = min(retryDelay * 2, AppStatus.speedLimitRetryMaxSeconds)")
     stop = loop.index("self.activeNavigator.isNavigating,")
     assert fetch < gen < ok < sleep < back < stop
-    # Same fetch for the hazards: retry while either layer is on.
-    assert ("self.dashNavSettings.speedCamerasEnabled || self.dashNavSettings.roadHazardsEnabled else { return }"
+    # Same fetch for the hazards: retry while cameras or a hazard kind is on.
+    assert ("self.dashNavSettings.speedCamerasEnabled || !self.shownHazardKinds.isEmpty else { return }"
             in loop[stop:])
     assert "guard !Task.isCancelled, generation == self.speedCameraGeneration," in loop[back:]
     # Success returns; the claim is no longer released on failure.

@@ -986,7 +986,10 @@ final class AppStatus {
         activeNavLoop?.setRoadHazards([])
         if !dashNavSettings.speedCamerasEnabled { mapViewSource.setSpeedCameras([]) }
         if !dashNavSettings.roadHazardsEnabled { mapViewSource.setRoadHazards([]) }
-        guard dashNavSettings.speedCamerasEnabled || dashNavSettings.roadHazardsEnabled else { return }
+        // Free ride draws only crossings and fords: nothing to fetch for a
+        // rider who ticked just the bumps (or no kind) with cameras off.
+        guard dashNavSettings.speedCamerasEnabled
+              || !shownHazardKinds.isDisjoint(with: SpeedCameraService.aroundHazardKinds) else { return }
         speedCameraPrefetchTask = Task { @MainActor [weak self] in
             guard let self else { return }
             let data = await SpeedCameraService.shared.camerasAround(
@@ -2520,7 +2523,7 @@ final class AppStatus {
         // Re-match to the new route now, not only when a fetch lands (it may
         // never): no triangles of the last ride or of the old route.
         installRoadHazards()
-        guard dashNavSettings.speedCamerasEnabled || dashNavSettings.roadHazardsEnabled else {
+        guard dashNavSettings.speedCamerasEnabled || !shownHazardKinds.isEmpty else {
             speedCameraGeneration += 1
             speedCameraData = .empty
             speedCameraCoverage = []
@@ -2572,7 +2575,7 @@ final class AppStatus {
                 retryDelay = min(retryDelay * 2, AppStatus.speedLimitRetryMaxSeconds)
                 guard !Task.isCancelled, generation == self.speedCameraGeneration,
                       self.activeNavigator.isNavigating,
-                      self.dashNavSettings.speedCamerasEnabled || self.dashNavSettings.roadHazardsEnabled else { return }
+                      self.dashNavSettings.speedCamerasEnabled || !self.shownHazardKinds.isEmpty else { return }
             }
         }
         if !extending { speedCameraPrefetchTask = task }
@@ -2793,13 +2796,25 @@ final class AppStatus {
             Task { @MainActor in
                 if self.activeNavigator.isNavigating,
                    let route = self.activeNavigator.activeRoute {
-                    self.prefetchSpeedCameras(for: route)
+                    // The fetch has every layer and kind: inside the covered
+                    // area a flip only re-filters. A refetch would re-arm the
+                    // camera voice (a camera just announced, again) and empty
+                    // the section panel until it lands.
+                    let box = SpeedCameraService.boundingBox(of: route.polyline.coordinateList(), bufferMeters: 0)
+                    if self.speedCameraCoverage.contains(where: { $0.contains(box) }) {
+                        self.mapViewSource.setSpeedCameras(
+                            self.dashNavSettings.speedCamerasEnabled ? self.speedCameraData.cameras : [])
+                        self.installRoadHazards()
+                    } else {
+                        self.prefetchSpeedCameras(for: route)
+                    }
                 } else if self.isFreeRiding {
                     // A layer turned off goes at once; the next fix refetches
                     // around the rider through the one gated path (link
                     // state, retry clock) for the ones still on.
                     if !self.dashNavSettings.speedCamerasEnabled { self.mapViewSource.setSpeedCameras([]) }
                     if !self.dashNavSettings.roadHazardsEnabled { self.mapViewSource.setRoadHazards([]) }
+                    // A kind turned off (master still on) goes with that refetch.
                     self.freeRideAlertCenter = nil
                 } else if self.dashNavSettings.speedCamerasEnabled == false {
                     self.speedCameraPrefetchTask?.cancel()

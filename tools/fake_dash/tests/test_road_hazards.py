@@ -276,7 +276,8 @@ def test_hazards_ride_in_the_camera_query_and_cache():
     # Free ride: crossings and fords around the rider, no bumps (a town's
     # every side street), under a key of its own.
     around = decl_body(svc, "func camerasAround(center:")
-    assert "fetch(box: box, hazards: [.levelCrossing, .ford])" in around and 'box.cacheKey + "-around"' in around
+    assert "fetch(box: box, hazards: Self.aroundHazardKinds)" in around
+    assert "static let aroundHazardKinds: Set<RoadHazard.Kind> = [.levelCrossing, .ford]" in svc and 'box.cacheKey + "-around"' in around
     assert "private static let cacheSchema = 3" in svc
     assert "hazards: env.hazards ?? []" in svc and "hazards: data.hazards" in svc
     assert "hazards: hazards + other.hazards.filter" in svc
@@ -320,7 +321,9 @@ def test_voice_and_map_wiring():
     assert "hazardRoute = coords" in pf
     covered = pf[pf.index("if extending, speedCameraCoverage.contains"):]
     assert covered.index("installRoadHazards()") < covered.index("return")
-    assert "dashNavSettings.speedCamerasEnabled || dashNavSettings.roadHazardsEnabled" in pf
+    # Fetch only for a layer that shows something: cameras, or a ticked kind.
+    assert "guard dashNavSettings.speedCamerasEnabled || !shownHazardKinds.isEmpty else {" in pf
+    assert "self.dashNavSettings.speedCamerasEnabled || !self.shownHazardKinds.isEmpty else { return }" in pf
     # Re-matched to the new route before any fetch (old triangles gone).
     fresh = pf[pf.index("if !extending {"):]
     assert fresh.index("speedCameraCoverage = []") < fresh.index("installRoadHazards()") < fresh.index("guard dashNavSettings")
@@ -344,6 +347,21 @@ def test_voice_and_map_wiring():
         assert f"if s.{flag} {{ kinds.insert({kind}) }}" in kinds, flag
     free = decl_body(app, "private func prefetchFreeRideCameras(around center: CLLocationCoordinate2D)")
     assert "setRoadHazards(data.hazards.filter { kinds.contains($0.kind) })" in free
+    # Free ride: no route set for the loop's voice; fetch only what it draws.
+    assert "roadHazardsOnRoute = []" in free and "activeNavLoop?.setRoadHazards([])" in free
+    assert "!shownHazardKinds.isDisjoint(with: SpeedCameraService.aroundHazardKinds)" in free
+    # Route bumps never reach free ride; free-ride crossings never reach nav.
+    assert "mapViewSource.setRoadHazards([])" in decl_body(app, "private func installFreeRideContent()")
+    assert "mapViewSource.setRoadHazards([])" in decl_body(app, "func stopFreeRide()")
+    obs = decl_body(app, "private func observeSpeedCameraToggle()")
+    for flag in ("speedCamerasEnabled", "roadHazardsEnabled", "hazardBumpsEnabled",
+                 "hazardCrossingsEnabled", "hazardFordsEnabled"):
+        assert f"_ = dashNavSettings.{flag}" in obs, flag
+    # Mid-ride flip inside the covered area: re-filter, no refetch (that
+    # re-armed the camera voice and emptied the section panel).
+    nav = obs[obs.index("if self.activeNavigator.isNavigating"):obs.index("} else if self.isFreeRiding")]
+    covered = nav[nav.index("if self.speedCameraCoverage.contains"):]
+    assert covered.index("self.installRoadHazards()") < covered.index("} else {") < covered.index("self.prefetchSpeedCameras(for: route)")
     obs = decl_body(app, "private func observeSpeedCameraToggle()")
     assert "_ = dashNavSettings.roadHazardsEnabled" in obs
 
