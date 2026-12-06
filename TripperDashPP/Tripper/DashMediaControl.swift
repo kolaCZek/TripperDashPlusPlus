@@ -6,8 +6,9 @@
 //
 //  Buttons: while the now-playing screen is up the Tripper's joystick emits
 //  CONTEXT-DEPENDENT codes (see `K1GPacket.DashButton`): `prevTrack` (0x0a) /
-//  `nextTrack` (0x09), captured on the bike, and `playPause` (0x05), not
-//  captured yet. `AppStatus.wireDashButtons()` routes them here.
+//  `nextTrack` (0x09), `playPause` (0x05) and `volumeUp` / `volumeDown`
+//  (0x06 / 0x07), all seen on the bike. `AppStatus.wireDashButtons()`
+//  routes them here.
 //
 //  Song details: `nowPlaying()` snapshots title / artist / album / playing
 //  for `BikeLink.sendMusic`, and `onChange` fires on the Music app's
@@ -45,6 +46,13 @@ final class DashMediaControl {
     private let player = MPMusicPlayerController.systemMusicPlayer
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "DashMediaControl")
     private var generatingNotifications = false
+    /// When the Music app was last seen playing. After a pause it fades out
+    /// and iOS still reports it as other audio for under a second (bike log
+    /// 2026-12-06: every dash pause sent "no source", then the card ~0.8 s
+    /// later), so it stays the rider's music for `fadeGrace` after playing.
+    private var lastPlayingAt = Date.distantPast
+    private var lastState = MPMusicPlaybackState.stopped
+    nonisolated static let fadeGrace: TimeInterval = 2
 
     /// Called on the main actor when the Music app changes song or playback
     /// state (only after `nowPlaying()` has seen the permission granted).
@@ -79,13 +87,34 @@ final class DashMediaControl {
     /// Dash "play/pause" (button 0x05): pause when playing, otherwise play.
     func togglePlayPause() {
         let pause = Self.shouldPause(player.playbackState)
-        guard Self.ownsMusic(player.playbackState,
-                             otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying) else {
+        guard ownsMusicNow() else {
             log.info("Dash → play/pause ignored: another app is playing audio")
             return
         }
         log.info("Dash → \(pause ? "PAUSE" : "PLAY", privacy: .public) (system music player)")
         if pause { player.pause() } else { player.play() }
+    }
+
+    /// Dash volume up / down (0x06 / 0x07): system volume in 1/16 steps,
+    /// like the phone's buttons. The player's `volume` is marked unavailable
+    /// to Swift (deprecated since iOS 7; the only replacement is an on-screen
+    /// `MPVolumeView`, useless with the phone locked), so it is set through
+    /// KVC on the Objective-C property, guarded so a missing property is a
+    /// logged no-op, not a crash. Works on the bike, also with the screen
+    /// off (iOS 27.2.1, 2026-12-06). `AVAudioSession.outputVolume` stayed at
+    /// 0.4 throughout that test, so it is not logged: it doesn't track this.
+    func changeVolume(up: Bool) {
+        let dir = up ? "UP" : "DOWN"
+        guard player.responds(to: NSSelectorFromString("volume")),
+              player.responds(to: NSSelectorFromString("setVolume:")),
+              let before = (player.value(forKey: "volume") as? NSNumber)?.floatValue else {
+            log.info("Dash → volume \(dir, privacy: .public) ignored: player has no volume property")
+            return
+        }
+        let target = min(1, max(0, before + Float(up ? 1 : -1) / 16))
+        player.setValue(target, forKey: "volume")
+        let after = (player.value(forKey: "volume") as? NSNumber)?.floatValue ?? -1
+        log.info("Dash → volume \(dir, privacy: .public): player \(before, privacy: .public) → \(target, privacy: .public) (reads \(after, privacy: .public))")
     }
 
     /// Only `.playing` pauses; paused, stopped, interrupted and seeking all
@@ -94,11 +123,29 @@ final class DashMediaControl {
         state == .playing
     }
 
-    /// The Music app is the rider's music unless it isn't playing while
-    /// another app is (`isOtherAudioPlaying` is also true for the Music app
-    /// itself, hence the `.playing` check first).
-    nonisolated static func ownsMusic(_ state: MPMusicPlaybackState, otherAudioPlaying: Bool) -> Bool {
-        state == .playing || !otherAudioPlaying
+    /// The Music app is the rider's music unless it isn't playing (and
+    /// didn't just play: the pause fade) while another app is
+    /// (`isOtherAudioPlaying` is also true for the Music app itself, hence
+    /// the `.playing` check first).
+    nonisolated static func ownsMusic(_ state: MPMusicPlaybackState, otherAudioPlaying: Bool,
+                                      playedRecently: Bool = false) -> Bool {
+        state == .playing || playedRecently || !otherAudioPlaying
+    }
+
+    private func ownsMusicNow() -> Bool {
+        let state = player.playbackState
+        // Stamp while playing and on the first sighting after it, so a pause
+        // from Control Center / AirPods counts from when it was seen.
+        // Only a recent `.playing` sighting: one from before a suspension
+        // (hours old) must not fake ownership over another app.
+        if state == .playing
+            || (lastState == .playing && Date().timeIntervalSince(lastPlayingAt) < Self.fadeGrace) {
+            lastPlayingAt = Date()
+        }
+        lastState = state
+        return Self.ownsMusic(state,
+                              otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying,
+                              playedRecently: Date().timeIntervalSince(lastPlayingAt) < Self.fadeGrace)
     }
 
     /// The Music app's current song for the dash, or `nil` (no music source)
@@ -110,10 +157,7 @@ final class DashMediaControl {
             player.beginGeneratingPlaybackNotifications()
             generatingNotifications = true
         }
-        guard let item = player.nowPlayingItem,
-              Self.ownsMusic(player.playbackState,
-                             otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying)
-        else { return nil }
+        guard let item = player.nowPlayingItem, ownsMusicNow() else { return nil }
         return K1GPacket.NowPlaying(
             title: item.title ?? "",
             artist: item.artist ?? "",

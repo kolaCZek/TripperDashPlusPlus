@@ -135,9 +135,30 @@ def test_play_pause_code_and_swift_routing():
     # Toggle: only .playing pauses, everything else plays.
     assert "state == .playing" in media
     assert "if pause { player.pause() } else { player.play() }" in media
-    # Volume codes stay ack-only (no setter for system volume).
-    assert "= 0x06" not in pkt.split("enum DashButton", 1)[1].split("}", 1)[0]
-    assert "= 0x07" not in pkt.split("enum DashButton", 1)[1].split("}", 1)[0]
+
+
+def test_volume_codes_and_swift_routing():
+    """0x06 / 0x07 = volume up / down on the now-playing screen, seen in a
+    bike log (TestFlight 1.2.0 build 2, 2026-12-06), where they were acked
+    as unmapped. Routed to the (deprecated) system-player volume."""
+    import pathlib
+    assert build_button_segment(Button.VOLUME_UP).hex == "0900000106"
+    assert build_button_segment(Button.VOLUME_DOWN).hex == "0900000107"
+    root = pathlib.Path(__file__).resolve().parents[3]
+    pkt = (root / "TripperDashPP" / "Tripper" / "K1GPacket.swift").read_text()
+    enum = pkt.split("enum DashButton", 1)[1].split("init?(code:", 1)[0]
+    assert "case volumeUp      = 0x06" in enum and "case volumeDown    = 0x07" in enum
+    app = (root / "TripperDashPP" / "App" / "AppStatus.swift").read_text()
+    assert "case .volumeUp:\n                self.dashMediaControl.changeVolume(up: true)" in app
+    assert "case .volumeDown:\n                self.dashMediaControl.changeVolume(up: false)" in app
+    media = (root / "TripperDashPP" / "Tripper" / "DashMediaControl.swift").read_text()
+    change = media.split("func changeVolume(up: Bool)", 1)[1].split("\n    }\n", 1)[0]
+    assert "let target = min(1, max(0, before + Float(up ? 1 : -1) / 16))" in change
+    # `volume` is unavailable to Swift (CI: "'volume' is unavailable in iOS"):
+    # KVC only, guarded so a missing property can't raise an ObjC exception.
+    assert "player.volume" not in change
+    assert change.index('player.responds(to: NSSelectorFromString("setVolume:"))') < change.index('player.setValue(target, forKey: "volume")')
+    assert change.index('player.responds(to: NSSelectorFromString("volume"))') < change.index('player.value(forKey: "volume")')
 
 
 def test_swift_dashbutton_enum_has_context_cases():

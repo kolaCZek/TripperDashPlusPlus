@@ -163,8 +163,9 @@ struct DashMusicTests {
 
     @Test func playPauseButtonMapping() {
         #expect(K1GPacket.DashButton(code: 0x05) == .playPause)
-        #expect(K1GPacket.DashButton(code: 0x06) == nil)
-        #expect(K1GPacket.DashButton(code: 0x07) == nil)
+        #expect(K1GPacket.DashButton(code: 0x06) == .volumeUp)
+        #expect(K1GPacket.DashButton(code: 0x07) == .volumeDown)
+        #expect(K1GPacket.DashButton(code: 0x0B) == nil)
         #expect(DashMediaControl.shouldPause(.playing))
         #expect(!DashMediaControl.shouldPause(.paused))
         #expect(!DashMediaControl.shouldPause(.stopped))
@@ -174,5 +175,8 @@ struct DashMusicTests {
         #expect(DashMediaControl.ownsMusic(.paused, otherAudioPlaying: false))
         #expect(!DashMediaControl.ownsMusic(.paused, otherAudioPlaying: true))
         #expect(!DashMediaControl.ownsMusic(.stopped, otherAudioPlaying: true))
+        // Just paused from the dash: the Music app's fade still reads as
+        // other audio, but it stays the rider's music.
+        #expect(DashMediaControl.ownsMusic(.paused, otherAudioPlaying: true, playedRecently: true))
     }
 }

@@ -2378,7 +2378,7 @@ final class AppStatus {
     ///     DOWN  → reserved    CLICK → reserved (Phase 3 on-map menu)
     ///   Now-playing screen (same stick, different codes):
     ///     nextTrack → skip forward   prevTrack → skip back
-    ///     playPause → toggle (code 0x05, not captured yet; see DashButton)
+    ///     playPause → toggle (0x05)   volumeUp / volumeDown → ±1/16 (0x06 / 0x07)
     ///   In-menu:
     ///     removeWaypoint → skip the upcoming intermediate stop
     ///     exitNav        → end the whole ride (same as the app's hold-to-stop)
@@ -2402,6 +2402,10 @@ final class AppStatus {
                 self.dashMediaControl.skipToPrevious()
             case .playPause:
                 self.dashMediaControl.togglePlayPause()
+            case .volumeUp:
+                self.dashMediaControl.changeVolume(up: true)
+            case .volumeDown:
+                self.dashMediaControl.changeVolume(up: false)
             case .removeWaypoint:
                 Task { await self.activeNavigator.skipCurrentLeg() }
             case .exitNav:
