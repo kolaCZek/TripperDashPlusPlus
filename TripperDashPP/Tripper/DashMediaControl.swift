@@ -54,7 +54,8 @@ final class DashMediaControl {
         for name in [Notification.Name.MPMusicPlayerControllerNowPlayingItemDidChange,
                      .MPMusicPlayerControllerPlaybackStateDidChange] {
             _ = NotificationCenter.default.addObserver(forName: name, object: player, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.onChange?() }
+                // `queue: .main`: already on the main actor (same as DeviceTelemetry).
+                MainActor.assumeIsolated { self?.onChange?() }
             }
         }
     }
