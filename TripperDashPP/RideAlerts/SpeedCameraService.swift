@@ -299,7 +299,7 @@ actor SpeedCameraService {
             return data
         } catch {
             log.warning("Speed cameras (around) fetch failed: \(String(describing: error), privacy: .public)")
-            return cached?.data.cameras ?? []
+            return cached?.data ?? .empty
         }
     }
 
