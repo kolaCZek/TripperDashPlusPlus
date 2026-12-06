@@ -174,6 +174,10 @@ final class MapViewSource: NSObject, FrameSource {
     /// constant-size, like a proper POI marker).
     var speedCameras: [SpeedCamera] = []
 
+    /// Road hazards on the route (`AppStatus.installRoadHazards`), drawn as
+    /// upright warning triangles like the cameras. Empty → nothing drawn.
+    var roadHazards: [RoadHazard] = []
+
     /// Speed-limit ways map-matched against the rider's position to derive
     /// the posted limit for the current road. Fed by `AppStatus` after a
     /// route install (same prefetch lifecycle as the cameras). Empty → no
@@ -1271,6 +1275,7 @@ extension MapViewSource {
         f.weatherImperial = weatherImperial
         f.activeNotice = activeNotice
         f.speedCameras = speedCameras
+        f.roadHazards = roadHazards
         f.currentLimitKmh = currentLimitKmh
         f.isOverSpeedLimit = isOverSpeedLimit
         f.speedLimitMode = speedLimitMode
@@ -1381,6 +1386,7 @@ nonisolated final class MapFrame: @unchecked Sendable {
     var weatherImperial = false
     var activeNotice: (notice: DashNotice, expiresAt: Date)?
     var speedCameras: [SpeedCamera] = []
+    var roadHazards: [RoadHazard] = []
     var currentLimitKmh: Int?
     var isOverSpeedLimit = false
     var speedLimitMode = ""
@@ -2989,6 +2995,12 @@ extension MapViewSource {
         self.speedCameras = cameras
     }
 
+    /// Install the road hazards to plot. Pass `[]` to clear.
+    func setRoadHazards(_ hazards: [RoadHazard]) {
+        frameDirty = true
+        self.roadHazards = hazards
+    }
+
     // MARK: Speed-limit sign
 
     /// Install the speed-limit layer to map-match against (prefetched along
@@ -3647,7 +3659,7 @@ nonisolated extension MapFrame {
                                       centerLat: Double, centerLon: Double,
                                       pxPerDegLon: Double, pxPerDegLat: Double,
                                       zoom: CGFloat) {
-        guard !speedCameras.isEmpty else { return }
+        guard !speedCameras.isEmpty || !roadHazards.isEmpty else { return }
 
         let theta = -lastHeading * .pi / 180.0
         let cosT = cos(theta), sinT = sin(theta)
@@ -3660,10 +3672,11 @@ nonisolated extension MapFrame {
         let z = Double(zoom)
         let w = Double(frameSize.width), h = Double(frameSize.height)
 
-        for cam in speedCameras {
+        // Geo point → screen point of the marker, nil when off-frame.
+        func marker(_ lat: Double, _ lon: Double) -> CGPoint? {
             // Geo-delta in unrotated pixels (same formula as the polyline).
-            let dx = (cam.coordinate.longitude - centerLon) * pxPerDegLon
-            let dy = -(cam.coordinate.latitude - centerLat) * pxPerDegLat  // Y-DOWN: north = -y
+            let dx = (lon - centerLon) * pxPerDegLon
+            let dy = -(lat - centerLat) * pxPerDegLat  // Y-DOWN: north = -y
             // Apply zoom, then the heading rotation (CGAffineTransform
             // rotation matrix), then the anchor translate. This reproduces
             // ctx.translate(anchor) · rotate(theta) · scale(z) acting on
@@ -3672,17 +3685,109 @@ nonisolated extension MapFrame {
             let rx = zx * cosT - zy * sinT
             let ry = zx * sinT + zy * cosT
             // Puck + offset when flat; through the camera when tilted.
-            guard let p = screenPoint(flatX: rx, flatY: ry) else { continue }
+            guard let p = screenPoint(flatX: rx, flatY: ry) else { return nil }
             let sx = Double(p.x), sy = Double(p.y)
 
             // Cull off-frame markers. The margin must clear the enlarged
             // disc (r=15); the extra horizontal slack is left over from the
             // since-removed speed pill to its right.
             guard sx > -72, sx < w + 72,
-                  sy > -28, sy < h + 28 else { continue }
-
-            drawCameraMarker(into: ctx, at: CGPoint(x: sx, y: sy), camera: cam)
+                  sy > -28, sy < h + 28 else { return nil }
+            return CGPoint(x: sx, y: sy)
         }
+
+        // Hazards first, so a camera on top of a bump stays whole.
+        for hazard in roadHazards {
+            if let p = marker(hazard.lat, hazard.lon) { drawHazardMarker(into: ctx, at: p, kind: hazard.kind) }
+        }
+        for cam in speedCameras {
+            if let p = marker(cam.coordinate.latitude, cam.coordinate.longitude) {
+                drawCameraMarker(into: ctx, at: p, camera: cam)
+            }
+        }
+    }
+
+    /// One upright road-hazard marker centred at `p`: the European warning
+    /// sign (white triangle, red rim, white outline like the camera disc)
+    /// with a black glyph: a hump for a speed bump, a St Andrew's cross for
+    /// a level crossing, two waves for a ford, "!" for a warning sign; a blue
+    /// sign with a boom gate for a toll booth or a border crossing (34 px, the
+    /// camera disc's size). The triangle is 40 px wide; both read at the same
+    /// glance after H.264.
+    private func drawHazardMarker(into ctx: CGContext, at p: CGPoint, kind: RoadHazard.Kind) {
+        ctx.saveGState()
+        ctx.translateBy(x: p.x, y: p.y)
+        let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+        if kind == .toll || kind == .border {
+            // Not a danger: a blue information sign (camera-disc size, white
+            // outline) with a white boom gate. ponytail: one glyph for both,
+            // the voice tells them apart; own glyphs if riders mix them up.
+            let blue = CGColor(red: 0.0, green: 0.36, blue: 0.70, alpha: 1)
+            ctx.setFillColor(white)
+            ctx.addPath(CGPath(roundedRect: CGRect(x: -17, y: -17, width: 34, height: 34),
+                               cornerWidth: 6, cornerHeight: 6, transform: nil))
+            ctx.fillPath()
+            ctx.setFillColor(blue)
+            ctx.addPath(CGPath(roundedRect: CGRect(x: -15, y: -15, width: 30, height: 30),
+                               cornerWidth: 5, cornerHeight: 5, transform: nil))
+            ctx.fillPath()
+            ctx.setFillColor(white)
+            ctx.fill(CGRect(x: -12, y: 7, width: 10, height: 4))      // foot
+            ctx.fill(CGRect(x: -9, y: -10, width: 4, height: 18))     // post
+            ctx.fill(CGRect(x: -9, y: -6, width: 22, height: 6))      // arm
+            ctx.setFillColor(CGColor(red: 0.90, green: 0.16, blue: 0.16, alpha: 1))
+            ctx.fill(CGRect(x: -1, y: -6, width: 4, height: 6))       // red bands
+            ctx.fill(CGRect(x: 7, y: -6, width: 4, height: 6))
+            ctx.restoreGState()
+            return
+        }
+        // Apex up, circumradius `r`, centroid on `p`.
+        func triangle(_ r: CGFloat, _ color: CGColor) {
+            ctx.setFillColor(color)
+            ctx.move(to: CGPoint(x: 0, y: -r))
+            ctx.addLine(to: CGPoint(x: r * 0.866, y: r * 0.5))
+            ctx.addLine(to: CGPoint(x: -r * 0.866, y: r * 0.5))
+            ctx.closePath()
+            ctx.fillPath()
+        }
+        triangle(23, white)
+        triangle(20, CGColor(red: 0.90, green: 0.16, blue: 0.16, alpha: 1))
+        triangle(14.5, white)
+
+        // Glyph in the wide lower part of the white field (y −4…7).
+        let ink = CGColor(red: 0, green: 0, blue: 0, alpha: 1)
+        ctx.setFillColor(ink)
+        ctx.setStrokeColor(ink)
+        ctx.setLineCap(.round)
+        switch kind {
+        case .bump:
+            ctx.fill(CGRect(x: -9, y: 4.5, width: 18, height: 2))       // road
+            ctx.saveGState()
+            ctx.clip(to: CGRect(x: -10, y: -10, width: 20, height: 14.5))
+            ctx.fillEllipse(in: CGRect(x: -6, y: -1.5, width: 12, height: 12))   // hump
+            ctx.restoreGState()
+        case .levelCrossing:
+            ctx.setLineWidth(2.6)
+            ctx.move(to: CGPoint(x: -6, y: -3)); ctx.addLine(to: CGPoint(x: 6, y: 6))
+            ctx.move(to: CGPoint(x: 6, y: -3)); ctx.addLine(to: CGPoint(x: -6, y: 6))
+            ctx.strokePath()
+        case .warning:
+            ctx.addPath(CGPath(roundedRect: CGRect(x: -1.6, y: -6.5, width: 3.2, height: 8),
+                               cornerWidth: 1.4, cornerHeight: 1.4, transform: nil))
+            ctx.fillPath()
+            ctx.fillEllipse(in: CGRect(x: -1.7, y: 3, width: 3.4, height: 3.4))
+        case .toll, .border:
+            break   // drawn above
+        case .ford:
+            ctx.setLineWidth(2.2)
+            for (y, half) in [(CGFloat(0), CGFloat(6.5)), (CGFloat(4.5), CGFloat(8.5))] {
+                ctx.move(to: CGPoint(x: -half, y: y))
+                ctx.addQuadCurve(to: CGPoint(x: 0, y: y), control: CGPoint(x: -half / 2, y: y - 3))
+                ctx.addQuadCurve(to: CGPoint(x: half, y: y), control: CGPoint(x: half / 2, y: y + 3))
+            }
+            ctx.strokePath()
+        }
+        ctx.restoreGState()
     }
 
     /// One upright camera marker centred at screen point `p` (Y-DOWN outer

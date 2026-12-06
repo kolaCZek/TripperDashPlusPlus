@@ -33,6 +33,10 @@
 //                                 maxspeed?, direction?, note? } }, … ] }
 //      The live query (`fetch`) also pulls average-speed relations and
 //      their from/to/device nodes; see `makeCameras` / `makeSections`.
+//    - Road hazards ride in the SAME query (no extra request): speed bumps
+//      (`traffic_calming` nodes), road–rail level crossings
+//      (`railway=level_crossing`) and fords (`ford=yes` nodes); see
+//      `RoadHazard`. Only for boxes up to `hazardMaxBoxKm2`.
 //
 
 import CoreLocation
@@ -77,19 +81,119 @@ nonisolated struct SpeedSection: Equatable, Sendable {
     let maxspeedKmh: Int?
 }
 
+/// One OSM road hazard node: a speed bump, a road–rail level crossing, a
+/// ford, a warning sign (`hazard=*`: falling rocks, slippery road, animals,
+/// …), a toll booth or a border crossing. Announced along the route
+/// (`RoadHazardAnnouncer`) and drawn on the dash map: a warning triangle,
+/// or a blue sign for a toll booth / border crossing.
+nonisolated struct RoadHazard: Equatable, Sendable, Codable {
+    enum Kind: String, Codable, Sendable, CaseIterable {
+        case bump, levelCrossing, ford, warning, toll, border
+    }
+    let id: Int64
+    let lat: Double, lon: Double
+    let kind: Kind
+    /// The OSM `hazard` value of a `.warning` (picks the spoken phrase).
+    var sign: String? = nil
+
+    /// Max distance (m) of a hazard node from the route line to count as
+    /// on it. The node sits on the OSM centreline, the MapKit line within a
+    /// few metres of it; 15 m (not the cameras' 60 m, which sit on poles and
+    /// across dual carriageways) keeps out the bumps of a parallel street,
+    /// of the other carriageway, and the side-street crossings of a railway
+    /// running beside the road. ponytail: not tuned on a ride yet.
+    static let maxLateralMeters: Double = 15
+
+    /// `traffic_calming` values that lift or drop the wheel: what a rider
+    /// feels. Left out: horizontal calming (chicane, choker, island), only
+    /// painted (painted_table), rumble_strip (felt, not a hazard) and the
+    /// untyped `yes` (as often a chicane as a bump).
+    static let bumpValues: Set<String> = ["bump", "hump", "table", "cushion",
+                                          "mini_bumps", "dip", "double_dip"]
+
+    /// `hazard=*` values announced, grouped by phrase: the ones with real
+    /// node counts on taginfo (Dec 2026). Left out: curve / turn signs (every
+    /// mountain bend has one; the route shows the bends), the town ones
+    /// (children, pedestrians, school zone) and farm animals (the phrase
+    /// says wild animals). ponytail: nodes only, while ~85% of `hazard=*`
+    /// is on ways (animal_crossing 3.7k nodes vs 19k ways); fetch ways'
+    /// first node if riders miss them.
+    static let rockSigns: Set<String> = ["falling_rocks", "landslide", "rock_slide"]
+    static let slipperySigns: Set<String> = ["slippery", "slippery_road", "ice", "loose_gravel"]
+    static let animalSigns: Set<String> = ["animal_crossing", "wild_animals", "deer"]
+    static let otherSigns: Set<String> = ["dangerous_junction", "road_narrows", "damaged_road", "pothole", "side_winds"]
+    static var warningSigns: Set<String> { rockSigns.union(slipperySigns).union(animalSigns).union(otherSigns) }
+
+    /// OSM tags → kind, nil when not a hazard we announce.
+    /// `railway=level_crossing` is road–rail by definition (path–rail is
+    /// `railway=crossing`, road–tram `railway=tram_level_crossing`, neither
+    /// is fetched); `ford=stepping_stones` is a footpath.
+    static func kind(tags: [String: String]) -> Kind? {
+        if tags["railway"] == "level_crossing" { return .levelCrossing }
+        if tags["ford"] == "yes" { return .ford }
+        if let t = tags["traffic_calming"], bumpValues.contains(t) { return .bump }
+        if let h = tags["hazard"], warningSigns.contains(h) { return .warning }
+        if tags["barrier"] == "toll_booth" { return .toll }
+        if tags["barrier"] == "border_control" { return .border }
+        return nil
+    }
+
+    /// Hazards within `maxMeters` of the route polyline. The fetch box holds
+    /// every bump in every town it covers (6.7k nodes for the Praha–Plzeň box), so
+    /// the map and the announcer only get the ones on this route. Grid of
+    /// 0.001° cells (≥ 38 m up to 70° N, more than `maxMeters`) over the route
+    /// densified to ≤ 10 m steps; a hazard checks its own and the 8 adjacent
+    /// cells, so it is O(route + hazards), not O(route × hazards).
+    static func along(route: [(lat: Double, lon: Double)], _ hazards: [RoadHazard],
+                      maxMeters: Double = RoadHazard.maxLateralMeters) -> [RoadHazard] {
+        guard route.count >= 2, !hazards.isEmpty else { return [] }
+        func idx(_ deg: Double) -> Int { Int((deg * 1000).rounded(.down)) }
+        // Distinct cells may share a key; that only adds candidates.
+        func key(_ y: Int, _ x: Int) -> Int { y &* 1_000_003 &+ x }
+        // Equirectangular metres: exact enough at tens of metres, and
+        // `RouteProjection` is main-actor isolated.
+        func meters(_ aLat: Double, _ aLon: Double, _ bLat: Double, _ bLon: Double) -> Double {
+            let x = (bLon - aLon) * cos(aLat * .pi / 180), y = bLat - aLat
+            return (x * x + y * y).squareRoot() * 111_320
+        }
+        var grid: [Int: [(Double, Double)]] = [:]
+        for (a, b) in zip(route, route.dropFirst()) {
+            let n = max(1, Int(meters(a.lat, a.lon, b.lat, b.lon) / 10))
+            for i in 0...n {
+                let t = Double(i) / Double(n)
+                let p = (a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t)
+                grid[key(idx(p.0), idx(p.1)), default: []].append(p)
+            }
+        }
+        return hazards.filter { h in
+            for dy in -1...1 {
+                for dx in -1...1 {
+                    if grid[key(idx(h.lat) + dy, idx(h.lon) + dx)]?.contains(where: { meters(h.lat, h.lon, $0.0, $0.1) <= maxMeters }) == true {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+    }
+}
+
 /// Everything one Overpass query returns for a region.
 nonisolated struct SpeedCameraData: Sendable {
     let cameras: [SpeedCamera]
     let sections: [SpeedSection]
+    var hazards: [RoadHazard] = []
     static let empty = SpeedCameraData(cameras: [], sections: [])
 
     /// Union by OSM id (a reroute/leg fetch overlaps the earlier one).
     func merged(with other: SpeedCameraData) -> SpeedCameraData {
         let camIds = Set(cameras.map(\.id))
         let secIds = Set(sections.map(\.id))
+        let hazIds = Set(hazards.map(\.id))
         return SpeedCameraData(
             cameras: cameras + other.cameras.filter { !camIds.contains($0.id) },
-            sections: sections + other.sections.filter { !secIds.contains($0.id) })
+            sections: sections + other.sections.filter { !secIds.contains($0.id) },
+            hazards: hazards + other.hazards.filter { !hazIds.contains($0.id) })
     }
 }
 
@@ -129,8 +233,12 @@ actor SpeedCameraService {
         return dir
     }()
     private static let cacheTTL: TimeInterval = 30 * 24 * 3600
-    /// Bump when `fetch`'s query shape changes (2: section `device` nodes).
-    private static let cacheSchema = 2
+    /// Bump when `fetch`'s query shape changes (2: section `device` nodes,
+    /// 3: road hazards — older caches have none, so they count as a miss).
+    /// Also bump it when raising `hazardMaxBoxKm2`: a box over the old cap is
+    /// cached as complete with no hazards. 4: warning signs, toll booths,
+    /// border crossings.
+    private static let cacheSchema = 4
 
     private lazy var session: URLSession = {
         let cfg = URLSessionConfiguration.default
@@ -167,42 +275,59 @@ actor SpeedCameraService {
             return data
         } catch {
             log.warning("Speed cameras fetch failed: \(String(describing: error), privacy: .public)")
+            // The hazard block can push a dense box (a whole conurbation)
+            // past the server timeout, cameras and all: ask for the cameras
+            // alone, not cached, so the next ride asks for the hazards again.
+            // ponytail: this ride then has no hazards; return a `complete`
+            // flag and keep retrying them if a log shows this happening.
+            if box.areaKm2 <= Self.hazardMaxBoxKm2, let data = try? await fetch(box: box, hazards: []) {
+                log.info("Speed cameras: fetched \(data.cameras.count, privacy: .public) without hazards for \(key, privacy: .private)")
+                return data
+            }
             return cached?.data
         }
     }
 
     // MARK: - Network
 
-    /// Fetch every speed camera within a square bbox of `radiusMeters`
-    /// around `center`. Used by FREE-RIDE (`AppStatus.refreshFreeRideAlerts`),
-    /// which has no route corridor to query along — instead it shows all
-    /// cameras in the rider's vicinity on the map (map overlay only, NO
-    /// voice: free-ride has no turn-by-turn, so the announcer is never
-    /// fed this set). Same fetch / disk-cache / `makeCameras` path as
-    /// `camerasAlong`; only the bbox construction differs (a square around
-    /// a point vs. a route corridor). Returns `[]` on total failure.
+    /// The kinds free ride fetches and draws. No speed bumps (every side
+    /// street in town) and no warning signs: free ride has no route to gate
+    /// them on, and `hazard=*` nodes often mark an area beside the road.
+    static let aroundHazardKinds: Set<RoadHazard.Kind> = [.levelCrossing, .ford, .toll, .border]
+
+    /// Fetch every speed camera and the `aroundHazardKinds` hazards within a
+    /// square bbox of `radiusMeters` around `center`. Used by FREE-RIDE
+    /// (`AppStatus.refreshFreeRideAlerts`), which has no route corridor to
+    /// query along — instead it shows them all in the rider's vicinity on
+    /// the map (map overlay only, NO voice: free-ride has no turn-by-turn,
+    /// so the announcer is never fed this set). No speed bumps: without a
+    /// route every side street's bumps would be drawn (thousands in a town).
+    /// Same fetch / disk-cache / `makeCameras` path as `camerasAlong`; only
+    /// the bbox construction differs (a square around a point vs. a route
+    /// corridor). Returns `.empty` on total failure.
     func camerasAround(center: CLLocationCoordinate2D,
-                       radiusMeters: Double) async -> [SpeedCamera] {
-        guard center.latitude.isFinite, center.longitude.isFinite else { return [] }
+                       radiusMeters: Double) async -> SpeedCameraData {
+        guard center.latitude.isFinite, center.longitude.isFinite else { return .empty }
         let box = Self.boundingBox(around: center, radiusMeters: radiusMeters)
-        let key = box.cacheKey
+        // Its own key: this answer has no bumps, a route's must.
+        let key = box.cacheKey + "-around"
 
         // Section devices are cameras too, so an older-schema cache is
         // re-fetched here as well; it still serves as the offline fallback.
         let cached = loadCache(key: key)
         if let cached, cached.complete {
-            log.info("Speed cameras (around): disk-cache hit \(key, privacy: .private) (\(cached.data.cameras.count, privacy: .public))")
-            return cached.data.cameras
+            log.info("Speed cameras (around): disk-cache hit \(key, privacy: .private) (\(cached.data.cameras.count, privacy: .public) + \(cached.data.hazards.count, privacy: .public) hazards)")
+            return cached.data
         }
 
         do {
-            let data = try await fetch(box: box)
+            let data = try await fetch(box: box, hazards: Self.aroundHazardKinds)
             saveCache(key: key, data: data)
-            log.info("Speed cameras (around): fetched \(data.cameras.count, privacy: .public) for \(key, privacy: .private)")
-            return data.cameras
+            log.info("Speed cameras (around): fetched \(data.cameras.count, privacy: .public) + \(data.hazards.count, privacy: .public) hazards for \(key, privacy: .private)")
+            return data
         } catch {
             log.warning("Speed cameras (around) fetch failed: \(String(describing: error), privacy: .public)")
-            return cached?.data.cameras ?? []
+            return cached?.data ?? .empty
         }
     }
 
@@ -232,12 +357,39 @@ actor SpeedCameraService {
         let remark: String?
     }
 
-    /// ONE query for both layers: camera nodes, plus the average-speed
+    /// Road hazards are fetched only for boxes up to this area (km²).
+    /// Measured on overpass-api.de (12/2026), cameras + hazards in one query:
+    /// a Praha–Plzeň box (4,700 km², all of Prague) returned 6,666 nodes,
+    /// 1.16 MB of JSON (183 KB gzipped), within a 10 s server timeout; a
+    /// Praha–Brno box (17,000 km², 8,191 hazard nodes, 1.33 MB) and a
+    /// Praha–München box (46,000 km², 11,197 nodes, 1.9 MB) ran out of time
+    /// at 10 s and at the 25 s the app asks for, and a runtime-error
+    /// remark fails the whole answer, cameras included.
+    /// ponytail: a longer route (bigger box) gets no hazards at all; fetch
+    /// them per ~20 km piece with the speed-limit chunks if riders ask.
+    static let hazardMaxBoxKm2: Double = 5_000
+
+    /// ONE query for all layers: camera nodes, plus the average-speed
     /// section relations and (as bare `skel` nodes) their `from` / `to` /
-    /// `device` members. `makeCameras` keeps tagged camera nodes and the
-    /// relations' `device` nodes; bare `from` / `to` nodes are not cameras.
-    private func fetch(box: BBox) async throws -> SpeedCameraData {
+    /// `device` members, plus the road-hazard nodes when the box is small
+    /// enough. `makeCameras` keeps tagged camera nodes and the relations'
+    /// `device` nodes; bare `from` / `to` nodes are not cameras.
+    /// `traffic_calming` is fetched by key and its value filtered here
+    /// (`RoadHazard.kind`): that is the query shape measured above.
+    private func fetch(box: BBox, hazards kinds: Set<RoadHazard.Kind> = Set(RoadHazard.Kind.allCases)) async throws -> SpeedCameraData {
         let bbox = "(\(box.south),\(box.west),\(box.north),\(box.east))"
+        let signs = RoadHazard.warningSigns.sorted().joined(separator: "|")
+        let filters: [(RoadHazard.Kind, String)] = [(.bump, #"node["traffic_calming"]"#),
+                                                    (.levelCrossing, #"node["railway"="level_crossing"]"#),
+                                                    (.ford, #"node["ford"="yes"]"#),
+                                                    (.warning, #"node["hazard"~"^("# + signs + #")$"]"#),
+                                                    (.toll, #"node["barrier"="toll_booth"]"#),
+                                                    (.border, #"node["barrier"="border_control"]"#)]
+        let union = filters.filter { kinds.contains($0.0) }.map { $0.1 + bbox + ";" }.joined(separator: " ")
+        let hazards = !union.isEmpty && box.areaKm2 <= Self.hazardMaxBoxKm2 ? """
+        (\(union));
+        out body;
+        """ : ""
         let query = """
         [out:json][timeout:25];
         node["highway"="speed_camera"]\(bbox);
@@ -246,10 +398,12 @@ actor SpeedCameraService {
         .sec out body;
         (node(r.sec:"from"); node(r.sec:"to"); node(r.sec:"device"););
         out skel;
+        \(hazards)
         """
         let elements = try await overpass(query).elements
         return SpeedCameraData(cameras: Self.makeCameras(elements),
-                               sections: Self.makeSections(elements))
+                               sections: Self.makeSections(elements),
+                               hazards: Self.makeHazards(elements))
     }
 
     /// POST one Overpass query, trying each endpoint in turn.
@@ -355,6 +509,18 @@ actor SpeedCameraService {
         return out
     }
 
+    /// Hazard nodes (`RoadHazard.kind`), once each.
+    nonisolated static func makeHazards(_ elements: [OverpassResponse.Element]) -> [RoadHazard] {
+        var seen = Set<Int64>()
+        return elements.compactMap { e in
+            guard e.type == "node", let lat = e.lat, let lon = e.lon,
+                  let kind = RoadHazard.kind(tags: e.tags ?? [:]),
+                  seen.insert(e.id).inserted else { return nil }
+            return RoadHazard(id: e.id, lat: lat, lon: lon, kind: kind,
+                              sign: kind == .warning ? e.tags?["hazard"] : nil)
+        }
+    }
+
     /// Average-speed relations → `SpeedSection`s. A relation needs a `from`
     /// AND a `to` node with known coordinates; the ~15% mapped with
     /// role-less members can't be oriented and are skipped. A missing
@@ -388,6 +554,9 @@ actor SpeedCameraService {
         }
         func contains(_ o: BBox) -> Bool {
             o.south >= south && o.north <= north && o.west >= west && o.east <= east
+        }
+        var areaKm2: Double {
+            (north - south) * 111.32 * (east - west) * 111.32 * cos((north + south) / 2 * .pi / 180)
         }
 
     }
@@ -431,6 +600,8 @@ actor SpeedCameraService {
         /// Query shape the cache was written with; older caches (nil) lack
         /// section `device` nodes, so they count as incomplete too.
         let schema: Int?
+        /// Since schema 3; nil (or empty, for a box over `hazardMaxBoxKm2`) before.
+        let hazards: [RoadHazard]?
         struct Cam: Codable {
             let id: Int64, lat: Double, lon: Double
             let maxspeed: Int?, section: Bool
@@ -465,7 +636,7 @@ actor SpeedCameraService {
             SpeedSection(id: $0.id, fromLat: $0.fromLat, fromLon: $0.fromLon,
                          toLat: $0.toLat, toLon: $0.toLon, maxspeedKmh: $0.maxspeed)
         }
-        return (SpeedCameraData(cameras: cameras, sections: sections),
+        return (SpeedCameraData(cameras: cameras, sections: sections, hazards: env.hazards ?? []),
                 env.sections != nil && env.schema == Self.cacheSchema)
     }
 
@@ -480,7 +651,8 @@ actor SpeedCameraService {
                 .init(id: $0.id, fromLat: $0.fromLat, fromLon: $0.fromLon,
                       toLat: $0.toLat, toLon: $0.toLon, maxspeed: $0.maxspeedKmh)
             },
-            schema: Self.cacheSchema
+            schema: Self.cacheSchema,
+            hazards: data.hazards
         )
         if let data = try? JSONEncoder().encode(env) {
             try? data.write(to: cacheURL(key: key), options: .atomic)

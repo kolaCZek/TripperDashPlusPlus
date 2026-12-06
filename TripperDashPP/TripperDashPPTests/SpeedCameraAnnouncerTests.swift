@@ -383,6 +383,250 @@ struct SpeedCameraAnnouncerTests {
     }
 }
 
+/// Road hazards: OSM tags → kind, Overpass decode, matching to the route,
+/// and when `RoadHazardAnnouncer` speaks (distances, cluster, town rule,
+/// MapKit railroad step). Route: straight north from (50.0, 14.0), so
+/// 0.001° lat ≈ 111 m ahead and 0.0001° lon ≈ 7.2 m sideways.
+struct RoadHazardTests {
+
+    private let route: [(lat: Double, lon: Double)] = [(50.0, 14.0), (50.02, 14.0)]
+    private func bump(_ id: Int64, _ dLat: Double, _ dLon: Double = 0) -> RoadHazard {
+        RoadHazard(id: id, lat: 50.0 + dLat, lon: 14.0 + dLon, kind: .bump)
+    }
+
+    @Test func tagsToKind() {
+        for v in ["bump", "hump", "table", "cushion", "mini_bumps", "dip", "double_dip"] {
+            #expect(RoadHazard.kind(tags: ["traffic_calming": v]) == .bump, "\(v)")
+        }
+        for v in ["chicane", "choker", "island", "rumble_strip", "painted_table", "yes"] {
+            #expect(RoadHazard.kind(tags: ["traffic_calming": v]) == nil, "\(v)")
+        }
+        #expect(RoadHazard.kind(tags: ["railway": "level_crossing"]) == .levelCrossing)
+        #expect(RoadHazard.kind(tags: ["railway": "crossing"]) == nil)              // path–rail
+        #expect(RoadHazard.kind(tags: ["railway": "tram_level_crossing"]) == nil)
+        #expect(RoadHazard.kind(tags: ["ford": "yes"]) == .ford)
+        #expect(RoadHazard.kind(tags: ["ford": "stepping_stones"]) == nil)
+        #expect(RoadHazard.kind(tags: ["highway": "speed_camera"]) == nil)
+    }
+
+    @Test func overpassAnswerSplitsIntoCamerasAndHazards() throws {
+        let json = """
+        {"elements":[
+          {"type":"node","id":1,"lat":50.0,"lon":14.0,"tags":{"highway":"speed_camera"}},
+          {"type":"node","id":2,"lat":50.1,"lon":14.0,"tags":{"traffic_calming":"hump"}},
+          {"type":"node","id":3,"lat":50.2,"lon":14.0,"tags":{"traffic_calming":"chicane"}},
+          {"type":"node","id":4,"lat":50.3,"lon":14.0,"tags":{"railway":"level_crossing"}},
+          {"type":"node","id":5,"lat":50.4,"lon":14.0,"tags":{"ford":"yes","highway":"ford"}},
+          {"type":"node","id":2,"lat":50.1,"lon":14.0,"tags":{"traffic_calming":"hump"}}
+        ]}
+        """
+        let elements = try JSONDecoder()
+            .decode(SpeedCameraService.OverpassResponse.self, from: Data(json.utf8)).elements
+        let hazards = SpeedCameraService.makeHazards(elements)
+        #expect(hazards.map(\.id) == [2, 4, 5])
+        #expect(hazards.map(\.kind) == [.bump, .levelCrossing, .ford])
+        #expect(SpeedCameraService.makeCameras(elements).map(\.id) == [1])
+    }
+
+    @Test func signsTollsAndBordersFromTags() {
+        #expect(RoadHazard.kind(tags: ["hazard": "falling_rocks"]) == .warning)
+        #expect(RoadHazard.kind(tags: ["hazard": "curves"]) == nil)
+        #expect(RoadHazard.kind(tags: ["hazard": "slippery_road"]) == .warning)
+        #expect(RoadHazard.kind(tags: ["hazard": "cattle"]) == nil)
+        #expect(RoadHazard.kind(tags: ["hazard": "pothole"]) == .warning)
+        #expect(!SpeedCameraService.aroundHazardKinds.contains(.warning))
+        #expect(RoadHazard.kind(tags: ["barrier": "toll_booth"]) == .toll)
+        #expect(RoadHazard.kind(tags: ["barrier": "border_control"]) == .border)
+        #expect(RoadHazard.kind(tags: ["barrier": "gate"]) == nil)
+        let rocks = SpeedCameraService.OverpassResponse.Element(
+            type: "node", id: 9, lat: 50, lon: 14, tags: ["hazard": "landslide"], members: nil)
+        #expect(SpeedCameraService.makeHazards([rocks]).first?.sign == "landslide")
+    }
+
+    @Test func onlyHazardsOnTheRouteAreKept() {
+        let kept = RoadHazard.along(route: route, [
+            bump(1, 0.005),             // on the line
+            bump(2, 0.005, 0.00014),    // ~10 m off: same road, other lane
+            bump(5, 0.005, 0.00028),    // ~20 m off: the other carriageway
+            bump(3, 0.005, 0.00084),    // ~60 m off: the parallel street
+            bump(4, 0.03),              // past the route's end
+        ])
+        #expect(kept.map(\.id) == [1, 2])
+        #expect(RoadHazard.along(route: [], [bump(1, 0)]).isEmpty)
+    }
+
+    @Test func mergeKeepsHazardsOnce() {
+        let a = SpeedCameraData(cameras: [], sections: [], hazards: [bump(1, 0)])
+        let b = SpeedCameraData(cameras: [], sections: [], hazards: [bump(1, 0), bump(2, 0.001)])
+        #expect(a.merged(with: b).hazards.map(\.id) == [1, 2])
+    }
+
+    @Test func warnDistancesPerKind() {
+        var a = RoadHazardAnnouncer()
+        let farBump = a.onTick(riderLat: 50.0, riderLon: 14.0, routeAhead: route,
+                               hazards: [bump(1, 0.0020)])                // ~222 m
+        #expect(farBump == nil)
+        let nearBump = a.onTick(riderLat: 50.0, riderLon: 14.0, routeAhead: route,
+                                hazards: [bump(1, 0.0017)])               // ~189 m
+        #expect(nearBump?.id == 1)
+        let crossing = RoadHazard(id: 2, lat: 50.0035, lon: 14.0, kind: .levelCrossing)   // ~389 m
+        let farCrossing = RoadHazard(id: 3, lat: 50.0038, lon: 14.0, kind: .ford)          // ~423 m
+        let hit = a.onTick(riderLat: 50.0, riderLon: 14.0, routeAhead: route,
+                           hazards: [farCrossing, crossing])
+        #expect(hit?.id == 2)
+    }
+
+    @Test func parallelStreetBumpIsSilent() {
+        var a = RoadHazardAnnouncer()
+        let hit = a.onTick(riderLat: 50.0, riderLon: 14.0, routeAhead: route,
+                           hazards: [bump(1, 0.001, 0.00056)])            // ~40 m off
+        #expect(hit == nil)
+    }
+
+    /// Ride the route in 20 m steps, speaking whatever the announcer offers.
+    private func ride(_ hazards: [RoadHazard], skip: (lat: Double, lon: Double)? = nil) -> [Int64] {
+        var a = RoadHazardAnnouncer()
+        var spoken: [Int64] = []
+        for step in 0..<90 {
+            let lat = 50.0 + Double(step) * 0.00018
+            if let h = a.onTick(riderLat: lat, riderLon: 14.0, routeAhead: route,
+                                hazards: hazards, skipCrossingNear: skip) {
+                a.didSpeak(h)
+                spoken.append(h.id)
+            }
+        }
+        return spoken
+    }
+
+    @Test func seriesOfBumpsIsOneCallout() {
+        // Bumps every ~110 m: one callout for the series.
+        #expect(ride([bump(1, 0.003), bump(2, 0.004), bump(3, 0.005), bump(4, 0.006)]) == [1])
+    }
+
+    @Test func townBumpsStayQuietWithin500m() {
+        // ~250 m apart (no cluster) but inside 500 m of the last spoken one:
+        // silent; ~640 m after it: spoken again.
+        #expect(ride([bump(1, 0.001), bump(2, 0.00325), bump(3, 0.00675)]) == [1, 3])
+    }
+
+    @Test func crossingsIgnoreTheTownRuleButCluster() {
+        func crossing(_ id: Int64, _ dLat: Double) -> RoadHazard {
+            RoadHazard(id: id, lat: 50.0 + dLat, lon: 14.0, kind: .levelCrossing)
+        }
+        // ~310 m apart: two bumps would be one callout, two crossings are two.
+        #expect(ride([crossing(2, 0.003), crossing(3, 0.0058)]) == [2, 3])
+        #expect(ride([bump(2, 0.003), bump(3, 0.0058)]) == [2])
+        // A double-track crossing mapped as two nodes ~20 m apart: one.
+        #expect(ride([crossing(2, 0.003), crossing(4, 0.0032)]) == [2])
+        // A bump doesn't silence a ford (cluster is per kind).
+        let ford = RoadHazard(id: 5, lat: 50.0031, lon: 14.0, kind: .ford)
+        #expect(Set(ride([bump(1, 0.003), ford])) == [1, 5])
+    }
+
+    @Test func mapKitRailroadStepSpeaksTheCrossing() {
+        let crossing = RoadHazard(id: 2, lat: 50.003, lon: 14.0, kind: .levelCrossing)
+        #expect(ride([crossing], skip: (50.0034, 14.0)) == [])   // step node ~45 m off the OSM node
+        #expect(ride([crossing]) == [2])
+    }
+
+    @Test func busyVoiceRetriesTheSameHazard() {
+        var a = RoadHazardAnnouncer()
+        let first = a.onTick(riderLat: 50.0, riderLon: 14.0, routeAhead: route, hazards: [bump(1, 0.001)])
+        let again = a.onTick(riderLat: 50.0002, riderLon: 14.0, routeAhead: route, hazards: [bump(1, 0.001)])
+        #expect(first?.id == 1 && again?.id == 1)
+        a.didSpeak(bump(1, 0.001))
+        let after = a.onTick(riderLat: 50.0004, riderLon: 14.0, routeAhead: route, hazards: [bump(1, 0.001)])
+        #expect(after == nil)
+    }
+
+    @Test func announcedHazardStaysQuietUntilLeftBehind() {
+        var a = RoadHazardAnnouncer()
+        let b = bump(1, 0.0017)
+        #expect(a.onTick(riderLat: 50.0, riderLon: 14.0, routeAhead: route, hazards: [b])?.id == 1)
+        a.didSpeak(b)
+        // A reroute hands the same hazard again, the rider still near it: quiet.
+        #expect(a.onTick(riderLat: 50.0001, riderLon: 14.0, routeAhead: route, hazards: [b]) == nil)
+        // ~800 m past it it is forgotten; a later ride towards it warns again.
+        _ = a.onTick(riderLat: 50.009, riderLon: 14.0, routeAhead: route, hazards: [b])
+        #expect(a.onTick(riderLat: 50.0, riderLon: 14.0, routeAhead: route, hazards: [b])?.id == 1)
+    }
+
+    @Test func outAndBackLegDoesNotHideTheWayOut() {
+        // Out ~700 m and back, the return line ~1.4 m east (MapKit draws
+        // the two directions apart): the bump on the way out sits exactly on
+        // the return line, and must not be projected onto it (~1.2 km ahead).
+        let outAndBack = [(lat: 50.0, lon: 14.0), (lat: 50.0063, lon: 14.0), (lat: 50.0, lon: 14.00002)]
+        var a = RoadHazardAnnouncer()
+        #expect(a.onTick(riderLat: 50.0, riderLon: 14.0, routeAhead: outAndBack,
+                         hazards: [bump(1, 0.0015, 0.00002)])?.id == 1)
+    }
+
+    @Test func longStraightSegmentStillWarnsPastItsEnd() {
+        // A 1 km straight, then a bend east; a crossing 65 m past the bend.
+        // `routeAhead` starts at the straight's start, the rider 900 m in:
+        // the crossing (~165 m ahead) must not fall off the trimmed line.
+        let bend = [(lat: 50.0, lon: 14.0), (lat: 50.009, lon: 14.0), (lat: 50.009, lon: 14.01)]
+        let crossing = RoadHazard(id: 7, lat: 50.009, lon: 14.00091, kind: .levelCrossing)
+        var a = RoadHazardAnnouncer()
+        #expect(a.onTick(riderLat: 50.0081, riderLon: 14.0, routeAhead: bend, hazards: [crossing])?.id == 7)
+    }
+
+    @Test func hazardTogglesDefaultOnForOlderSettings() {
+        let d = UserDefaults(suiteName: "test.hazards.\(UUID().uuidString)")!
+        // A blob written before the hazard toggles existed (imperial proves it decoded).
+        d.set(Data(#"{"units":"imperial","decimalSeparator":"period","clockFormat":"h24"}"#.utf8),
+              forKey: "dashNavSettings.v11")
+        let s = DashNavSettings(defaults: d)
+        #expect(s.units == .imperial)
+        #expect(s.roadHazardsEnabled && s.voiceRoadHazardsEnabled)
+        #expect(s.hazardBumpsEnabled && s.hazardCrossingsEnabled && s.hazardFordsEnabled)
+        #expect(s.hazardWarningsEnabled && s.hazardTollsEnabled)
+        s.hazardBumpsEnabled = false
+        #expect(DashNavSettings(defaults: d).hazardBumpsEnabled == false)
+        #expect(DashNavSettings(defaults: d).hazardFordsEnabled)
+        // The last kind off turns the layer off; the layer back on ticks all five.
+        s.hazardCrossingsEnabled = false
+        #expect(s.roadHazardsEnabled)
+        s.hazardFordsEnabled = false
+        s.hazardWarningsEnabled = false
+        #expect(s.roadHazardsEnabled)
+        s.hazardTollsEnabled = false
+        #expect(!s.roadHazardsEnabled)
+        s.roadHazardsEnabled = true
+        #expect(s.hazardBumpsEnabled && s.hazardCrossingsEnabled && s.hazardFordsEnabled
+                && s.hazardWarningsEnabled && s.hazardTollsEnabled)
+        #expect(DashNavSettings(defaults: d).roadHazardsEnabled && DashNavSettings(defaults: d).hazardBumpsEnabled)
+        // A kind unticked before the layer went off stays off when it's back on.
+        s.hazardBumpsEnabled = false
+        s.roadHazardsEnabled = false
+        s.roadHazardsEnabled = true
+        #expect(!s.hazardBumpsEnabled && s.hazardFordsEnabled)
+        s.voiceRoadHazardsEnabled = false
+        #expect(DashNavSettings(defaults: d).voiceRoadHazardsEnabled == false)
+        #expect(DashNavSettings(defaults: d).roadHazardsEnabled)
+    }
+
+    @Test func hazardPhrases() {
+        #expect(VoicePhrase.roadHazard(.bump, language: .english) == "Caution, speed bump ahead.")
+        #expect(VoicePhrase.roadHazard(.levelCrossing, language: .english) == "Caution, railway crossing.")
+        #expect(VoicePhrase.roadHazard(.levelCrossing, language: .czech) == "Pozor, železniční přejezd.")
+        #expect(VoicePhrase.roadHazard(.ford, language: .czech) == "Pozor, brod.")
+        #expect(VoicePhrase.roadHazard(.levelCrossing, language: .hindi).hasSuffix("।"))
+        #expect(VoicePhrase.roadHazard(.warning, sign: "falling_rocks", language: .czech) == "Pozor, padající kamení.")
+        #expect(VoicePhrase.roadHazard(.warning, sign: "deer", language: .english) == "Caution, animals crossing.")
+        #expect(VoicePhrase.roadHazard(.warning, sign: "side_winds", language: .english) == "Caution, danger ahead.")
+        #expect(VoicePhrase.roadHazard(.toll, language: .english) == "Toll booth ahead.")
+        for lang in VoiceLanguage.allCases {
+            for kind in RoadHazard.Kind.allCases {
+                #expect(VoicePhrase.roadHazard(kind, language: lang).count > 4, "\(lang.rawValue) \(kind)")
+            }
+            for sign in RoadHazard.warningSigns {
+                #expect(VoicePhrase.roadHazard(.warning, sign: sign, language: lang).count > 4, "\(lang.rawValue) \(sign)")
+            }
+        }
+    }
+}
+
 /// "Speak the speed limit now?" — once per over-limit episode (after two
 /// over ticks in a row), re-armed by time back under the limit or a new
 /// limit, with a global cooldown; only a spoken warning counts.

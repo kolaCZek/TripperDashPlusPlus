@@ -224,6 +224,59 @@ final class DashNavSettings {
         didSet { persist() }
     }
 
+    /// Ride-alerts: draw ROAD HAZARDS on the route (speed bumps, level
+    /// crossings, fords from OSM; fetched in the camera query, see
+    /// `RoadHazard`). Defaults ON. Independent of the camera layer, which
+    /// riders in countries that ban camera warnings switch off.
+    var roadHazardsEnabled: Bool = true {
+        didSet {
+            // Back on with no kind ticked (turning the last one off turned
+            // the layer off, see `allHazardKindsOff`): all five again. Kinds
+            // the rider unticked before switching the layer off stay off.
+            if roadHazardsEnabled && !oldValue && !anyHazardKind {
+                hazardBumpsEnabled = true
+                hazardCrossingsEnabled = true
+                hazardFordsEnabled = true
+                hazardWarningsEnabled = true
+                hazardTollsEnabled = true
+            }
+            persist()
+        }
+    }
+
+    /// Also speak "caution, speed bump" etc. Needs `voiceEnabled` and
+    /// `roadHazardsEnabled`. Defaults ON, like the camera callout.
+    var voiceRoadHazardsEnabled: Bool = true {
+        didSet { persist() }
+    }
+
+    /// Which hazard kinds to show and speak (`roadHazardsEnabled` gates all
+    /// five). All default ON. Unticking the last one turns the layer off,
+    /// so Settings never shows "Road hazards" on with nothing to show.
+    var hazardBumpsEnabled: Bool = true {
+        didSet { allHazardKindsOff(); persist() }
+    }
+    var hazardCrossingsEnabled: Bool = true {
+        didSet { allHazardKindsOff(); persist() }
+    }
+    var hazardFordsEnabled: Bool = true {
+        didSet { allHazardKindsOff(); persist() }
+    }
+    /// Warning signs (`hazard=*`: falling rocks, slippery road, animals …).
+    var hazardWarningsEnabled: Bool = true {
+        didSet { allHazardKindsOff(); persist() }
+    }
+    /// Toll booths and border crossings.
+    var hazardTollsEnabled: Bool = true {
+        didSet { allHazardKindsOff(); persist() }
+    }
+    private var anyHazardKind: Bool {
+        hazardBumpsEnabled || hazardCrossingsEnabled || hazardFordsEnabled || hazardWarningsEnabled || hazardTollsEnabled
+    }
+    private func allHazardKindsOff() {
+        if !anyHazardKind { roadHazardsEnabled = false }
+    }
+
     /// Also speak "Speed limit N" once when the rider goes over the posted
     /// limit (same over-limit state as the dash sign, see
     /// `SpeedLimitWarner`). Needs `voiceEnabled` and a speed-limit sign that
@@ -521,18 +574,29 @@ final class DashNavSettings {
         var voiceSpeedCameraEnabled: Bool?
         var voiceSpeedLimitEnabled: Bool?
         var voiceFewerPrompts: Bool?
+        var roadHazardsEnabled: Bool?
+        var voiceRoadHazardsEnabled: Bool?
+        var hazardBumpsEnabled: Bool?
+        var hazardCrossingsEnabled: Bool?
+        var hazardFordsEnabled: Bool?
+        var hazardWarningsEnabled: Bool?
+        var hazardTollsEnabled: Bool?
         var trafficRerouteEnabled: Bool?
         var trafficRerouteSavingSeconds: TimeInterval?
         var progressBarEnabled: Bool?
         var bottomRow: BottomRow?
     }
 
-    init() {
+    /// Store the settings live in; tests pass their own suite.
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         load()
     }
 
     private func load() {
-        guard let raw = UserDefaults.standard.data(forKey: Self.storeKey),
+        guard let raw = defaults.data(forKey: Self.storeKey),
               let p = try? JSONDecoder().decode(Persisted.self, from: raw)
         else { return }
         self.units = p.units
@@ -550,6 +614,13 @@ final class DashNavSettings {
         self.voiceSpeedCameraEnabled = p.voiceSpeedCameraEnabled ?? true
         self.voiceSpeedLimitEnabled = p.voiceSpeedLimitEnabled ?? false
         self.voiceFewerPrompts = p.voiceFewerPrompts ?? false
+        self.roadHazardsEnabled = p.roadHazardsEnabled ?? true
+        self.voiceRoadHazardsEnabled = p.voiceRoadHazardsEnabled ?? true
+        self.hazardBumpsEnabled = p.hazardBumpsEnabled ?? true
+        self.hazardCrossingsEnabled = p.hazardCrossingsEnabled ?? true
+        self.hazardFordsEnabled = p.hazardFordsEnabled ?? true
+        self.hazardWarningsEnabled = p.hazardWarningsEnabled ?? true
+        self.hazardTollsEnabled = p.hazardTollsEnabled ?? true
         self.trafficRerouteEnabled = p.trafficRerouteEnabled ?? false
         self.trafficRerouteSavingSeconds = p.trafficRerouteSavingSeconds ?? 300
         self.bottomRow = BottomRow.resolve(p.bottomRow, legacyProgressBar: p.progressBarEnabled)
@@ -572,6 +643,13 @@ final class DashNavSettings {
             voiceSpeedCameraEnabled: voiceSpeedCameraEnabled,
             voiceSpeedLimitEnabled: voiceSpeedLimitEnabled,
             voiceFewerPrompts: voiceFewerPrompts,
+            roadHazardsEnabled: roadHazardsEnabled,
+            voiceRoadHazardsEnabled: voiceRoadHazardsEnabled,
+            hazardBumpsEnabled: hazardBumpsEnabled,
+            hazardCrossingsEnabled: hazardCrossingsEnabled,
+            hazardFordsEnabled: hazardFordsEnabled,
+            hazardWarningsEnabled: hazardWarningsEnabled,
+            hazardTollsEnabled: hazardTollsEnabled,
             trafficRerouteEnabled: trafficRerouteEnabled,
             trafficRerouteSavingSeconds: trafficRerouteSavingSeconds,
             // Still written so a downgrade to 1.0.5 keeps the bar choice.
@@ -579,7 +657,7 @@ final class DashNavSettings {
             bottomRow: bottomRow
         )
         if let raw = try? JSONEncoder().encode(p) {
-            UserDefaults.standard.set(raw, forKey: Self.storeKey)
+            defaults.set(raw, forKey: Self.storeKey)
         }
     }
 }

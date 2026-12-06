@@ -159,6 +159,27 @@ enum VoicePhrase {
         language.lexicon.speedCamera
     }
 
+    /// "Caution, speed bump ahead." etc. A level crossing reuses the MapKit
+    /// railroad step's phrase, as a sentence.
+    static func roadHazard(_ kind: RoadHazard.Kind, sign: String? = nil, language: VoiceLanguage) -> String {
+        let lex = language.lexicon
+        switch kind {
+        case .bump: return lex.speedBump
+        case .ford: return lex.ford
+        case .toll: return lex.tollBooth
+        case .border: return lex.borderCrossing
+        case .warning:
+            guard let sign else { return lex.danger }
+            if RoadHazard.rockSigns.contains(sign) { return lex.fallingRocks }
+            if RoadHazard.slipperySigns.contains(sign) { return lex.slippery }
+            if RoadHazard.animalSigns.contains(sign) { return lex.animals }
+            return lex.danger
+        case .levelCrossing:
+            let s = lex.action(.railroad)
+            return s.prefix(1).uppercased() + String(s.dropFirst()) + (language == .hindi ? "।" : ".")
+        }
+    }
+
     /// "Speed limit 50." — `value` is the number on the dash sign (already
     /// in the rider's unit).
     static func speedLimit(_ value: Int, language: VoiceLanguage) -> String {
@@ -189,6 +210,17 @@ struct Lexicon {
     let rerouting: String
     let arrived: String
     let speedCamera: String
+    /// Road-hazard callouts; a level crossing reuses `action(.railroad)`.
+    let speedBump: String
+    let ford: String
+    /// Toll booth / border crossing, and the `hazard=*` warning-sign groups
+    /// (`RoadHazard.rockSigns` …; `danger` for the rest).
+    let tollBooth: String
+    let borderCrossing: String
+    let fallingRocks: String
+    let slippery: String
+    let animals: String
+    let danger: String
     /// Prefix of the over-limit warning; the number follows ("Speed limit 50.").
     let speedLimit: String
     /// Ordinals 1…9 for roundabout exits (index 0 unused).
@@ -246,6 +278,9 @@ extension Lexicon {
         far: "Za jeden kilometr", near: "Za tři sta metrů", join: " ", then: ", pak ",
         rerouting: "Přepočítávám trasu.", arrived: "Dojeli jste do cíle.",
         speedCamera: "Pozor, rychlostní radar.",
+        speedBump: "Pozor, zpomalovací práh.", ford: "Pozor, brod.",
+        tollBooth: "Pozor, mýtnice.", borderCrossing: "Pozor, hraniční přechod.",
+        fallingRocks: "Pozor, padající kamení.", slippery: "Pozor, kluzká vozovka.", animals: "Pozor, zvěř.", danger: "Pozor, nebezpečí.",
         speedLimit: "Omezení rychlosti",
         ordinals: ["", "první", "druhý", "třetí", "čtvrtý", "pátý",
                    "šestý", "sedmý", "osmý", "devátý"],
@@ -283,6 +318,9 @@ extension Lexicon {
         far: "O jeden kilometer", near: "O tristo metrov", join: " ", then: ", potom ",
         rerouting: "Prepočítavam trasu.", arrived: "Dorazili ste do cieľa.",
         speedCamera: "Pozor, rýchlostný radar.",
+        speedBump: "Pozor, spomaľovací prah.", ford: "Pozor, brod.",
+        tollBooth: "Pozor, mýtnica.", borderCrossing: "Pozor, hraničný priechod.",
+        fallingRocks: "Pozor, padajúce kamene.", slippery: "Pozor, šmykľavá vozovka.", animals: "Pozor, zver.", danger: "Pozor, nebezpečenstvo.",
         speedLimit: "Obmedzenie rýchlosti",
         ordinals: ["", "prvý", "druhý", "tretí", "štvrtý", "piaty",
                    "šiesty", "siedmy", "ôsmy", "deviaty"],
@@ -322,6 +360,9 @@ extension Lexicon {
         rerouting: "Recalculating route.",
         arrived: "You have arrived at your destination.",
         speedCamera: "Caution, speed camera ahead.",
+        speedBump: "Caution, speed bump ahead.", ford: "Caution, ford ahead.",
+        tollBooth: "Toll booth ahead.", borderCrossing: "Border crossing ahead.",
+        fallingRocks: "Caution, falling rocks.", slippery: "Caution, slippery road.", animals: "Caution, animals crossing.", danger: "Caution, danger ahead.",
         speedLimit: "Speed limit",
         ordinals: ["", "first", "second", "third", "fourth", "fifth",
                    "sixth", "seventh", "eighth", "ninth"],
@@ -360,6 +401,9 @@ extension Lexicon {
         rerouting: "Route wird neu berechnet.",
         arrived: "Sie haben Ihr Ziel erreicht.",
         speedCamera: "Achtung, Radarkontrolle.",
+        speedBump: "Achtung, Bodenschwelle.", ford: "Achtung, Furt.",
+        tollBooth: "Mautstelle voraus.", borderCrossing: "Grenzübergang voraus.",
+        fallingRocks: "Achtung, Steinschlag.", slippery: "Achtung, Schleudergefahr.", animals: "Achtung, Wildwechsel.", danger: "Achtung, Gefahrstelle.",
         speedLimit: "Tempolimit",
         ordinals: ["", "erste", "zweite", "dritte", "vierte", "fünfte",
                    "sechste", "siebte", "achte", "neunte"],
@@ -397,6 +441,9 @@ extension Lexicon {
         far: "Za jeden kilometr", near: "Za trzysta metrów", join: ", ", then: ", a potem ",
         rerouting: "Przeliczam trasę.", arrived: "Dotarłeś do celu.",
         speedCamera: "Uwaga, fotoradar.",
+        speedBump: "Uwaga, próg zwalniający.", ford: "Uwaga, bród.",
+        tollBooth: "Uwaga, punkt poboru opłat.", borderCrossing: "Uwaga, przejście graniczne.",
+        fallingRocks: "Uwaga, spadające kamienie.", slippery: "Uwaga, śliska nawierzchnia.", animals: "Uwaga, dzikie zwierzęta.", danger: "Uwaga, niebezpieczeństwo.",
         speedLimit: "Ograniczenie prędkości",
         ordinals: ["", "pierwszy", "drugi", "trzeci", "czwarty", "piąty",
                    "szósty", "siódmy", "ósmy", "dziewiąty"],
@@ -435,6 +482,9 @@ extension Lexicon {
         rerouting: "Recalcul de l'itinéraire.",
         arrived: "Vous êtes arrivé à destination.",
         speedCamera: "Attention, radar.",
+        speedBump: "Attention, ralentisseur.", ford: "Attention, gué.",
+        tollBooth: "Péage à l'approche.", borderCrossing: "Poste frontière à l'approche.",
+        fallingRocks: "Attention, chute de pierres.", slippery: "Attention, chaussée glissante.", animals: "Attention, passage d'animaux.", danger: "Attention, danger.",
         speedLimit: "Vitesse limitée à",
         ordinals: ["", "première", "deuxième", "troisième", "quatrième",
                    "cinquième", "sixième", "septième", "huitième", "neuvième"],
@@ -473,6 +523,9 @@ extension Lexicon {
         rerouting: "Recalculando la ruta.",
         arrived: "Ha llegado a su destino.",
         speedCamera: "Atención, radar de velocidad.",
+        speedBump: "Atención, resalto.", ford: "Atención, vado.",
+        tollBooth: "Atención, peaje.", borderCrossing: "Atención, paso fronterizo.",
+        fallingRocks: "Atención, desprendimientos.", slippery: "Atención, calzada deslizante.", animals: "Atención, paso de animales.", danger: "Atención, peligro.",
         speedLimit: "Límite de velocidad",
         ordinals: ["", "primera", "segunda", "tercera", "cuarta", "quinta",
                    "sexta", "séptima", "octava", "novena"],
@@ -511,6 +564,9 @@ extension Lexicon {
         rerouting: "Ricalcolo del percorso.",
         arrived: "È arrivato a destinazione.",
         speedCamera: "Attenzione, autovelox.",
+        speedBump: "Attenzione, dosso.", ford: "Attenzione, guado.",
+        tollBooth: "Attenzione, casello.", borderCrossing: "Attenzione, valico di frontiera.",
+        fallingRocks: "Attenzione, caduta massi.", slippery: "Attenzione, strada sdrucciolevole.", animals: "Attenzione, animali vaganti.", danger: "Attenzione, pericolo.",
         speedLimit: "Limite di velocità",
         ordinals: ["", "prima", "seconda", "terza", "quarta", "quinta",
                    "sesta", "settima", "ottava", "nona"],
@@ -549,6 +605,9 @@ extension Lexicon {
         rerouting: "Recalculando a rota.",
         arrived: "Você chegou ao seu destino.",
         speedCamera: "Atenção, radar à frente.",
+        speedBump: "Atenção, lombada à frente.", ford: "Atenção, passagem molhada à frente.",
+        tollBooth: "Atenção, pedágio à frente.", borderCrossing: "Atenção, fronteira à frente.",
+        fallingRocks: "Atenção, queda de pedras.", slippery: "Atenção, pista escorregadia.", animals: "Atenção, animais na pista.", danger: "Atenção, perigo à frente.",
         speedLimit: "Limite de velocidade",
         ordinals: ["", "primeira", "segunda", "terceira", "quarta", "quinta",
                    "sexta", "sétima", "oitava", "nona"],
@@ -587,6 +646,9 @@ extension Lexicon {
         rerouting: "रास्ता दोबारा तय किया जा रहा है।",
         arrived: "आप अपनी मंज़िल पर पहुँच गए हैं।",
         speedCamera: "सावधान, आगे स्पीड कैमरा है।",
+        speedBump: "सावधान, आगे स्पीड ब्रेकर है।", ford: "सावधान, आगे सड़क पर पानी का बहाव है।",
+        tollBooth: "आगे टोल प्लाज़ा है।", borderCrossing: "आगे सीमा चौकी है।",
+        fallingRocks: "सावधान, आगे पत्थर गिर सकते हैं।", slippery: "सावधान, आगे फिसलन भरी सड़क है।", animals: "सावधान, आगे जानवर हो सकते हैं।", danger: "सावधान, आगे खतरा है।",
         speedLimit: "गति सीमा",
         ordinals: ["", "पहला", "दूसरा", "तीसरा", "चौथा", "पाँचवाँ",
                    "छठा", "सातवाँ", "आठवाँ", "नौवाँ"],
@@ -625,6 +687,9 @@ extension Lexicon {
         rerouting: "Перебудовую маршрут.",
         arrived: "Ви прибули до місця призначення.",
         speedCamera: "Увага, камера контролю швидкості.",
+        speedBump: "Увага, штучна нерівність.", ford: "Увага, брід.",
+        tollBooth: "Увага, пункт оплати проїзду.", borderCrossing: "Увага, кордон.",
+        fallingRocks: "Увага, падіння каміння.", slippery: "Увага, слизька дорога.", animals: "Увага, дикі тварини.", danger: "Увага, небезпека.",
         speedLimit: "Обмеження швидкості",
         ordinals: ["", "перший", "другий", "третій", "четвертий", "п'ятий",
                    "шостий", "сьомий", "восьмий", "дев'ятий"],
@@ -663,6 +728,9 @@ extension Lexicon {
         rerouting: "Перестраиваю маршрут.",
         arrived: "Вы прибыли в пункт назначения.",
         speedCamera: "Внимание, камера контроля скорости.",
+        speedBump: "Внимание, искусственная неровность.", ford: "Внимание, брод.",
+        tollBooth: "Внимание, пункт оплаты.", borderCrossing: "Внимание, граница.",
+        fallingRocks: "Внимание, камнепад.", slippery: "Внимание, скользкая дорога.", animals: "Внимание, дикие животные.", danger: "Внимание, опасность.",
         speedLimit: "Ограничение скорости",
         ordinals: ["", "первый", "второй", "третий", "четвёртый", "пятый",
                    "шестой", "седьмой", "восьмой", "девятый"],

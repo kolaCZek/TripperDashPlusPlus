@@ -14,6 +14,8 @@
 //      announcer which section-end cameras to skip).
 //    * `SpeedLimitWarner` — WHEN to speak "Speed limit N" once the rider
 //      goes over the posted limit.
+//    * `RoadHazardAnnouncer` — WHEN to speak a speed bump / level crossing /
+//      ford ahead (its own rules, see the type).
 //
 //  ── Speed-camera warning ──────────────────────────────────────────────
 //
@@ -273,6 +275,111 @@ struct SpeedCameraAnnouncer {
         var diff = abs(a - b).truncatingRemainder(dividingBy: 360)
         if diff > 180 { diff = 360 - diff }
         return diff
+    }
+}
+
+// MARK: - Road hazards
+
+/// Pure "speak a road-hazard warning now?" decision for every road hazard
+/// kind (`RoadHazard.Kind`). Fed once per nav tick with the rider
+/// fix, the route ahead and the hazards on the route; returns the hazard to
+/// announce, or nil. Rules:
+///   - Distance ALONG the route, like the cameras, and only hazards within
+///     `RoadHazard.maxLateralMeters` (15 m) of the line.
+///   - Bumps at `bumpWarnMeters` (200 m: ~14 s at 50 km/h, the town speed
+///     they sit at; earlier and the rider forgets it by the bump). The other
+///     kinds at `warnMeters` (400 m, the camera distance): they sit on
+///     90 km/h country roads, and a ford or a toll booth may need a stop.
+///   - Cluster: a hazard within `clusterMeters` (150 m) of one of the same
+///     kind already handled (spoken or silenced) is silent, so a series of
+///     bumps, or the two nodes of a double-track crossing, is one callout.
+///   - Towns: a bump within `bumpQuietMeters` (500 m) of the last SPOKEN bump
+///     is silent too. A traffic-calmed street has a bump every 100–300 m; the
+///     first callout says "bumps here", the dash triangles mark the rest.
+///     Crossings and fords are rare and always spoken.
+///   - `skipCrossingNear`: the node of a MapKit railroad step, whose own
+///     prompt already says "caution, railway crossing"; crossings within
+///     `clusterMeters` of it stay silent.
+///   - A hazard is announced once, also across reroutes and leg changes
+///     (the same set is handed again); it is forgotten once the rider is
+///     `forgetMeters` (700 m = town rule + bump distance) from it, or when
+///     the ride ends, so a later pass warns again.
+/// `onTick` handles the silent ones itself; the one it returns only counts
+/// once `didSpeak` is called, so a busy voice retries it on the next tick.
+struct RoadHazardAnnouncer {
+    static let bumpWarnMeters: Double = 200
+    static let warnMeters: Double = 400
+    static let clusterMeters: Double = 150
+    static let bumpQuietMeters: Double = 500
+    static let forgetMeters: Double = 700
+
+    /// Spoken or silenced since the last `reset()`.
+    private var handled: [RoadHazard] = []
+    private var handledIDs: Set<Int64> = []
+    private var lastSpokenBump: RoadHazard?
+
+    mutating func reset() {
+        handled = []
+        handledIDs = []
+        lastSpokenBump = nil
+    }
+
+    mutating func onTick(riderLat: Double, riderLon: Double,
+                         routeAhead: [(lat: Double, lon: Double)],
+                         hazards: [RoadHazard],
+                         skipCrossingNear: (lat: Double, lon: Double)? = nil) -> RoadHazard? {
+        // Only the first stretch: on a loop or out-and-back route the
+        // return leg would otherwise claim a hazard on the way out. Counted
+        // from the rider: `routeAhead` starts at the start of the rider's
+        // segment, which on a long straight can be far behind.
+        let intoSegment = routeAhead.first.map {
+            RouteProjection.haversineMeters(lat1: $0.lat, lon1: $0.lon, lat2: riderLat, lon2: riderLon)
+        } ?? 0
+        let projection = RouteProjection(coords: routeAhead.map {
+            RouteProjection.Point(latitude: $0.lat, longitude: $0.lon)
+        }, trimmedTo: Self.warnMeters + 200 + intoSegment)
+        guard projection.isUsable, riderLat.isFinite, riderLon.isFinite else { return nil }
+        let rider = RouteProjection.Point(latitude: riderLat, longitude: riderLon)
+        func meters(_ h: RoadHazard, _ lat: Double, _ lon: Double) -> Double {
+            RouteProjection.haversineMeters(lat1: h.lat, lon1: h.lon, lat2: lat, lon2: lon)
+        }
+        if !handled.isEmpty {
+            handled.removeAll { meters($0, riderLat, riderLon) > Self.forgetMeters }
+            handledIDs = Set(handled.map(\.id))
+        }
+        if let b = lastSpokenBump, meters(b, riderLat, riderLon) > Self.forgetMeters { lastSpokenBump = nil }
+        // The straight line is never longer than the road, so this cheap
+        // cut drops nothing in range before the O(route) projection.
+        let inRange = hazards.compactMap { h -> (RoadHazard, Double)? in
+            guard !handledIDs.contains(h.id),
+                  meters(h, riderLat, riderLon) <= Self.warnMeters,
+                  let ahead = projection.alongRouteDistanceAhead(
+                      rider: rider,
+                      target: .init(id: h.id, latitude: h.lat, longitude: h.lon),
+                      maxLateralMeters: RoadHazard.maxLateralMeters),
+                  ahead <= (h.kind == .bump ? Self.bumpWarnMeters : Self.warnMeters)
+            else { return nil }
+            return (h, ahead)
+        }.sorted { $0.1 < $1.1 }
+
+        for (h, _) in inRange {
+            let silent = handled.contains { $0.kind == h.kind && meters($0, h.lat, h.lon) <= Self.clusterMeters }
+                || (h.kind == .bump
+                    && lastSpokenBump.map { meters($0, h.lat, h.lon) <= Self.bumpQuietMeters } == true)
+                || (h.kind == .levelCrossing
+                    && skipCrossingNear.map { meters(h, $0.lat, $0.lon) <= Self.clusterMeters } == true)
+            guard silent else { return h }
+            handled.append(h)
+            handledIDs.insert(h.id)
+        }
+        return nil
+    }
+
+    /// `h` (from `onTick`) was handed to the voice.
+    mutating func didSpeak(_ h: RoadHazard) {
+        handled.append(h)
+        handledIDs.insert(h.id)
+        if h.kind == .bump { lastSpokenBump = h }
     }
 }
 

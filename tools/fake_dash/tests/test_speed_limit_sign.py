@@ -576,7 +576,9 @@ def test_new_nav_loop_is_seeded_with_last_camera_prefetch():
     assert m, "activeNavLoop lost its seeding didSet"
     assert "activeNavLoop?.setSpeedSections(speedCameraData.sections)" in m.group(1)
     assert "activeNavLoop?.setSpeedCameras(speedCameraData.cameras)" in m.group(1)
-    assert "self.speedCameraData = effective" in src
+    assert "activeNavLoop?.setRoadHazards(roadHazardsOnRoute)" in m.group(1)
+    # The fetch result is kept whole; each layer is gated by its toggle on install.
+    assert "self.speedCameraData = self.speedCameraData.merged(with: fetched)" in src
 
 
 def test_section_panel_follows_camera_toggle():
@@ -1151,7 +1153,9 @@ def test_nav_camera_fetch_retries_after_total_failure():
     back = loop.index("retryDelay = min(retryDelay * 2, AppStatus.speedLimitRetryMaxSeconds)")
     stop = loop.index("self.activeNavigator.isNavigating,")
     assert fetch < gen < ok < sleep < back < stop
-    assert "self.dashNavSettings.speedCamerasEnabled else { return }" in loop[stop:]
+    # Same fetch for the hazards: retry while cameras or a hazard kind is on.
+    assert ("self.dashNavSettings.speedCamerasEnabled || !self.shownHazardKinds.isEmpty else { return }"
+            in loop[stop:])
     assert "guard !Task.isCancelled, generation == self.speedCameraGeneration," in loop[back:]
     # Success returns; the claim is no longer released on failure.
     assert "return" in loop[ok:sleep]
