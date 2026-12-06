@@ -169,7 +169,8 @@ def test_swift_music_source_never_prompts_and_rides_heartbeat():
 def test_swift_leaves_other_apps_audio_alone_and_retries_failed_sends():
     # PR #280 review round 1: (1) play/pause must not resume a stale Music
     # item over Spotify & co., (3) nor show it on the dash, (2) a send that
-    # failed rolls the dedupe back so the next heartbeat tick re-sends it.
+    # failed marks the dash state unknown, so the next heartbeat tick
+    # re-sends the full state, "no source" (05 17 AA) included.
     media = _src("Tripper/DashMediaControl.swift")
     toggle = media.split("func togglePlayPause()", 1)[1].split("\n    }\n", 1)[0]
     assert "otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying" in toggle
@@ -180,4 +181,9 @@ def test_swift_leaves_other_apps_audio_alone_and_retries_failed_sends():
     assert "Self.ownsMusic(" in now
     send = _src("Tripper/BikeLink.swift").split("func sendMusic(", 1)[1].split("\n    }\n", 1)[0]
     catch = send[send.index("} catch {"):]
-    assert "lastMusic = nil" in catch
+    assert "musicUnknown = true" in catch
+    assert "if musicUnknown && now == nil {" in send
+    assert "last: musicUnknown ? nil : lastMusic" in send
+    assert send.index("lastMusic = now") < send.index("musicUnknown = false")
+    flow = _src("Tripper/BikeLink.swift").split("private func runConnectFlow(", 1)[1].split("let s = DashSocket(", 1)[0]
+    assert "musicUnknown = false" in flow
