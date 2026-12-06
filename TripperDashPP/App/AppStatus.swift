@@ -111,16 +111,21 @@ final class AppStatus {
 
         // Connect tapped mid-ride while the link is still reconnecting: join
         // the Wi-Fi (the reconnect loop only waits for iOS to auto-join), then
-        // retry now. The loop, its state and its budget stay; no second flow.
+        // retry now. The loop and its state stay (no second flow); a joined
+        // tap renews the budget like the shortcut wake does.
         let rejoin = bikeLink.state == .reconnecting
         let joining: BikeLink.LinkState = rejoin ? .reconnecting : .connecting
         if rejoin {
             connectLog.info("Hand Connect mid-reconnect — joining \(bike.ssid, privacy: .public), then retry now")
             rejoinFailure = nil
-            rejoinInFlight = true
         }
+        // Owned by this join only: a newer connect replaces it, and a
+        // cancelled older join's `defer` must not clear the newer one's.
+        joinGeneration &+= 1
+        let generation = joinGeneration
+        rejoinInFlight = rejoin
         joinTask = Task { @MainActor in
-            defer { if rejoin { rejoinInFlight = false } }
+            defer { if joinGeneration == generation { rejoinInFlight = false } }
             // Flip to "Connecting…" up front so the UI reflects the several-
             // second Wi-Fi join+verify instead of sitting on "Connect to…".
             if !rejoin { bikeLink.beginWifiJoin() }
@@ -154,6 +159,7 @@ final class AppStatus {
     /// The Wi-Fi join started by `connect(to:)`, so a newer connect can
     /// cancel a stale one.
     @ObservationIgnored private var joinTask: Task<Void, Never>?
+    @ObservationIgnored private var joinGeneration = 0
 
     /// A Connect tapped mid-reconnect is joining the Wi-Fi (the link stays
     /// `.reconnecting`, so the ride bar shows this instead of Connect again).
@@ -314,6 +320,8 @@ final class AppStatus {
             guard let self else { return }
             Task { @MainActor in
                 let state = self.bikeLink.state
+                // A hand-rejoin failure belongs to that outage only.
+                if state != .reconnecting { self.rejoinFailure = nil }
                 // Re-arm BEFORE any await below: a resume awaits
                 // `startStreaming()` for ~1.5 s, and a drop inside that window
                 // must still be seen (and torn down). Re-entrancy is safe —

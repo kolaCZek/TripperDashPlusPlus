@@ -255,8 +255,13 @@ def test_swift_hand_rejoin_review_fixes():
     arm = arm[:arm.index("case .failed(let reason):")]
     assert "rejoinFailure =" in arm and "reportJoinFailure" not in arm
     # 2: progress while the tap's join runs (link stays .reconnecting).
-    assert "rejoinInFlight = true" in body
-    assert "defer { if rejoin { rejoinInFlight = false } }" in body
+    assert "rejoinInFlight = rejoin" in body
+    assert "defer { if joinGeneration == generation { rejoinInFlight = false } }" in body
+    assert body.index("let generation = joinGeneration") < body.index("joinTask = Task")
+    # Round 2: a failure belongs to its outage; cleared once the link leaves
+    # .reconnecting, so a later drop doesn't show the old message.
+    obs = decl_body(src, "private func observeBikeLink")
+    assert "if state != .reconnecting { self.rejoinFailure = nil }" in obs
     # 3: a hand tap renews the reconnect budget before waking the loop.
     ok = body[body.index("case .alreadyJoined, .joined:"):]
     assert ok.index("if rejoin { bikeLink.renewReconnectBudget() }") < ok.index("bikeLink.connect()")
