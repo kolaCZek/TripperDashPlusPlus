@@ -236,6 +236,8 @@ final class DashNavSettings {
                 hazardBumpsEnabled = true
                 hazardCrossingsEnabled = true
                 hazardFordsEnabled = true
+                hazardWarningsEnabled = true
+                hazardTollsEnabled = true
             }
             persist()
         }
@@ -259,8 +261,17 @@ final class DashNavSettings {
     var hazardFordsEnabled: Bool = true {
         didSet { allHazardKindsOff(); persist() }
     }
+    /// Warning signs (`hazard=*`: falling rocks, slippery road, animals …).
+    var hazardWarningsEnabled: Bool = true {
+        didSet { allHazardKindsOff(); persist() }
+    }
+    /// Toll booths and border crossings.
+    var hazardTollsEnabled: Bool = true {
+        didSet { allHazardKindsOff(); persist() }
+    }
     private func allHazardKindsOff() {
-        if !hazardBumpsEnabled && !hazardCrossingsEnabled && !hazardFordsEnabled { roadHazardsEnabled = false }
+        if !hazardBumpsEnabled && !hazardCrossingsEnabled && !hazardFordsEnabled
+            && !hazardWarningsEnabled && !hazardTollsEnabled { roadHazardsEnabled = false }
     }
 
     /// Also speak "Speed limit N" once when the rider goes over the posted
@@ -565,6 +576,8 @@ final class DashNavSettings {
         var hazardBumpsEnabled: Bool?
         var hazardCrossingsEnabled: Bool?
         var hazardFordsEnabled: Bool?
+        var hazardWarningsEnabled: Bool?
+        var hazardTollsEnabled: Bool?
         var trafficRerouteEnabled: Bool?
         var trafficRerouteSavingSeconds: TimeInterval?
         var progressBarEnabled: Bool?
@@ -603,6 +616,8 @@ final class DashNavSettings {
         self.hazardBumpsEnabled = p.hazardBumpsEnabled ?? true
         self.hazardCrossingsEnabled = p.hazardCrossingsEnabled ?? true
         self.hazardFordsEnabled = p.hazardFordsEnabled ?? true
+        self.hazardWarningsEnabled = p.hazardWarningsEnabled ?? true
+        self.hazardTollsEnabled = p.hazardTollsEnabled ?? true
         self.trafficRerouteEnabled = p.trafficRerouteEnabled ?? false
         self.trafficRerouteSavingSeconds = p.trafficRerouteSavingSeconds ?? 300
         self.bottomRow = BottomRow.resolve(p.bottomRow, legacyProgressBar: p.progressBarEnabled)
@@ -630,6 +645,8 @@ final class DashNavSettings {
             hazardBumpsEnabled: hazardBumpsEnabled,
             hazardCrossingsEnabled: hazardCrossingsEnabled,
             hazardFordsEnabled: hazardFordsEnabled,
+            hazardWarningsEnabled: hazardWarningsEnabled,
+            hazardTollsEnabled: hazardTollsEnabled,
             trafficRerouteEnabled: trafficRerouteEnabled,
             trafficRerouteSavingSeconds: trafficRerouteSavingSeconds,
             // Still written so a downgrade to 1.0.5 keeps the bar choice.

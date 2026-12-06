@@ -428,6 +428,17 @@ struct RoadHazardTests {
         #expect(SpeedCameraService.makeCameras(elements).map(\.id) == [1])
     }
 
+    @Test func signsTollsAndBordersFromTags() {
+        #expect(RoadHazard.kind(tags: ["hazard": "falling_rocks"]) == .warning)
+        #expect(RoadHazard.kind(tags: ["hazard": "curves"]) == nil)
+        #expect(RoadHazard.kind(tags: ["barrier": "toll_booth"]) == .toll)
+        #expect(RoadHazard.kind(tags: ["barrier": "border_control"]) == .border)
+        #expect(RoadHazard.kind(tags: ["barrier": "gate"]) == nil)
+        let rocks = SpeedCameraService.OverpassResponse.Element(
+            type: "node", id: 9, lat: 50, lon: 14, tags: ["hazard": "landslide"], members: nil)
+        #expect(SpeedCameraService.makeHazards([rocks]).first?.sign == "landslide")
+    }
+
     @Test func onlyHazardsOnTheRouteAreKept() {
         let kept = RoadHazard.along(route: route, [
             bump(1, 0.005),             // on the line
@@ -565,16 +576,21 @@ struct RoadHazardTests {
         #expect(s.units == .imperial)
         #expect(s.roadHazardsEnabled && s.voiceRoadHazardsEnabled)
         #expect(s.hazardBumpsEnabled && s.hazardCrossingsEnabled && s.hazardFordsEnabled)
+        #expect(s.hazardWarningsEnabled && s.hazardTollsEnabled)
         s.hazardBumpsEnabled = false
         #expect(DashNavSettings(defaults: d).hazardBumpsEnabled == false)
         #expect(DashNavSettings(defaults: d).hazardFordsEnabled)
-        // The last kind off turns the layer off; the layer back on ticks all three.
+        // The last kind off turns the layer off; the layer back on ticks all five.
         s.hazardCrossingsEnabled = false
         #expect(s.roadHazardsEnabled)
         s.hazardFordsEnabled = false
+        s.hazardWarningsEnabled = false
+        #expect(s.roadHazardsEnabled)
+        s.hazardTollsEnabled = false
         #expect(!s.roadHazardsEnabled)
         s.roadHazardsEnabled = true
-        #expect(s.hazardBumpsEnabled && s.hazardCrossingsEnabled && s.hazardFordsEnabled)
+        #expect(s.hazardBumpsEnabled && s.hazardCrossingsEnabled && s.hazardFordsEnabled
+                && s.hazardWarningsEnabled && s.hazardTollsEnabled)
         #expect(DashNavSettings(defaults: d).roadHazardsEnabled && DashNavSettings(defaults: d).hazardBumpsEnabled)
         s.voiceRoadHazardsEnabled = false
         #expect(DashNavSettings(defaults: d).voiceRoadHazardsEnabled == false)
@@ -587,9 +603,16 @@ struct RoadHazardTests {
         #expect(VoicePhrase.roadHazard(.levelCrossing, language: .czech) == "Pozor, železniční přejezd.")
         #expect(VoicePhrase.roadHazard(.ford, language: .czech) == "Pozor, brod.")
         #expect(VoicePhrase.roadHazard(.levelCrossing, language: .hindi).hasSuffix("।"))
+        #expect(VoicePhrase.roadHazard(.warning, sign: "falling_rocks", language: .czech) == "Pozor, padající kamení.")
+        #expect(VoicePhrase.roadHazard(.warning, sign: "deer", language: .english) == "Caution, animals crossing.")
+        #expect(VoicePhrase.roadHazard(.warning, sign: "side_winds", language: .english) == "Caution, danger ahead.")
+        #expect(VoicePhrase.roadHazard(.toll, language: .english) == "Toll booth ahead.")
         for lang in VoiceLanguage.allCases {
-            for kind in [RoadHazard.Kind.bump, .levelCrossing, .ford] {
+            for kind in RoadHazard.Kind.allCases {
                 #expect(VoicePhrase.roadHazard(kind, language: lang).count > 4, "\(lang.rawValue) \(kind)")
+            }
+            for sign in RoadHazard.warningSigns {
+                #expect(VoicePhrase.roadHazard(.warning, sign: sign, language: lang).count > 4, "\(lang.rawValue) \(sign)")
             }
         }
     }

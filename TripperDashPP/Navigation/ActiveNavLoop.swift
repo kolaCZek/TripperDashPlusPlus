@@ -798,7 +798,7 @@ final class ActiveNavLoop {
             skipCrossingNear: railroadNode.map { (lat: $0.latitude, lon: $0.longitude) })
         else { return }
         let lang = settings.voiceLanguage
-        if voice.speak(VoicePhrase.roadHazard(hazard.kind, language: lang),
+        if voice.speak(VoicePhrase.roadHazard(hazard.kind, sign: hazard.sign, language: lang),
                        language: lang.rawValue, priority: .advisory) {
             hazardAnnouncer.didSpeak(hazard)
         }

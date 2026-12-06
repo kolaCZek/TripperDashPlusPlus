@@ -34,6 +34,11 @@ BUMP_VALUES = {"bump", "hump", "table", "cushion", "mini_bumps", "dip", "double_
 MAX_LATERAL = 15.0
 BUMP_WARN, WARN, CLUSTER, BUMP_QUIET, FORGET = 200.0, 400.0, 150.0, 500.0, 700.0
 HAZARD_MAX_BOX_KM2 = 5_000.0
+ROCK_SIGNS = {"falling_rocks", "landslide", "rockfall"}
+SLIPPERY_SIGNS = {"slippery", "ice", "loose_gravel"}
+ANIMAL_SIGNS = {"animal_crossing", "deer", "cattle", "sheep", "wild_animals"}
+OTHER_SIGNS = {"dangerous_junction", "road_narrows", "uneven", "damaged_road", "frost_heave", "side_winds"}
+WARNING_SIGNS = ROCK_SIGNS | SLIPPERY_SIGNS | ANIMAL_SIGNS | OTHER_SIGNS
 
 
 def kind(tags: dict) -> str | None:
@@ -43,6 +48,12 @@ def kind(tags: dict) -> str | None:
         return "ford"
     if tags.get("traffic_calming") in BUMP_VALUES:
         return "bump"
+    if tags.get("hazard") in WARNING_SIGNS:
+        return "warning"
+    if tags.get("barrier") == "toll_booth":
+        return "toll"
+    if tags.get("barrier") == "border_control":
+        return "border"
     return None
 
 
@@ -165,6 +176,13 @@ def test_tags_to_kind():
     assert kind({"railway": "tram_level_crossing"}) is None
     assert kind({"ford": "yes"}) == "ford"
     assert kind({"ford": "stepping_stones"}) is None
+    for v in WARNING_SIGNS:
+        assert kind({"hazard": v}) == "warning"
+    for v in ("curve", "curves", "turn", "children", "pedestrians", "school_zone"):
+        assert kind({"hazard": v}) is None
+    assert kind({"barrier": "toll_booth"}) == "toll"
+    assert kind({"barrier": "border_control"}) == "border"
+    assert kind({"barrier": "gate"}) is None
 
 
 def test_only_route_hazards_are_kept():
@@ -256,9 +274,15 @@ def test_mirror_constants_match_swift():
     assert _num(decl_body(ann, "struct RoadHazardAnnouncer"), "forgetMeters") == FORGET
     vals = re.search(r"bumpValues: Set<String> = \[(.*?)\]", svc, re.S).group(1)
     assert set(re.findall(r'"(\w+)"', vals)) == BUMP_VALUES
+    for name, vals in (("rockSigns", ROCK_SIGNS), ("slipperySigns", SLIPPERY_SIGNS),
+                       ("animalSigns", ANIMAL_SIGNS), ("otherSigns", OTHER_SIGNS)):
+        got = re.search(rf"static let {name}: Set<String> = \[(.*?)\]", svc, re.S).group(1)
+        assert set(re.findall(r'"(\w+)"', got)) == vals, name
     kind_body = strip_comments(decl_body(svc, "static func kind(tags:"))
     for needle in ('tags["railway"] == "level_crossing"', 'tags["ford"] == "yes"',
-                   'tags["traffic_calming"], bumpValues.contains(t)'):
+                   'tags["traffic_calming"], bumpValues.contains(t)',
+                   'tags["hazard"], warningSigns.contains(h)', 'tags["barrier"] == "toll_booth"',
+                   'tags["barrier"] == "border_control"'):
         assert needle in kind_body, needle
 
 
@@ -277,16 +301,19 @@ def test_hazards_ride_in_the_camera_query_and_cache():
     # every side street), under a key of its own.
     around = decl_body(svc, "func camerasAround(center:")
     assert "fetch(box: box, hazards: Self.aroundHazardKinds)" in around
-    assert "static let aroundHazardKinds: Set<RoadHazard.Kind> = [.levelCrossing, .ford]" in svc and 'box.cacheKey + "-around"' in around
-    assert "private static let cacheSchema = 3" in svc
+    assert "static let aroundHazardKinds: Set<RoadHazard.Kind> = Set(RoadHazard.Kind.allCases).subtracting([.bump])" in svc
+    for needle in ('(.warning, #"node["hazard"~"^("# + signs + #")$"]"#)', '(.toll, #"node["barrier"="toll_booth"]"#)',
+                   '(.border, #"node["barrier"="border_control"]"#)', 'RoadHazard.warningSigns.sorted().joined(separator: "|")'):
+        assert needle in fetch, needle and 'box.cacheKey + "-around"' in around
+    assert "private static let cacheSchema = 4" in svc
     assert "hazards: env.hazards ?? []" in svc and "hazards: data.hazards" in svc
     assert "hazards: hazards + other.hazards.filter" in svc
 
 
 def test_settings_default_on_and_decode_old_blobs():
     s = _src("Navigation/Models/DashNavSettings.swift")
-    for name in ("roadHazardsEnabled", "voiceRoadHazardsEnabled",
-                 "hazardBumpsEnabled", "hazardCrossingsEnabled", "hazardFordsEnabled"):
+    for name in ("roadHazardsEnabled", "voiceRoadHazardsEnabled", "hazardBumpsEnabled", "hazardCrossingsEnabled",
+                 "hazardFordsEnabled", "hazardWarningsEnabled", "hazardTollsEnabled"):
         assert f"var {name}: Bool = true" in s
         assert f"var {name}: Bool?" in s
         assert f"self.{name} = p.{name} ?? true" in s
@@ -297,11 +324,13 @@ def test_last_kind_off_turns_the_layer_off_and_back_on_ticks_all():
     s = strip_comments(_src("Navigation/Models/DashNavSettings.swift"))
     master = decl_body(s, "var roadHazardsEnabled: Bool = true")
     assert "if roadHazardsEnabled && !oldValue {" in master
-    for k in ("hazardBumpsEnabled", "hazardCrossingsEnabled", "hazardFordsEnabled"):
+    for k in ("hazardBumpsEnabled", "hazardCrossingsEnabled", "hazardFordsEnabled",
+              "hazardWarningsEnabled", "hazardTollsEnabled"):
         assert f"{k} = true" in master, k
         assert "allHazardKindsOff(); persist()" in decl_body(s, f"var {k}: Bool = true"), k
     off = decl_body(s, "private func allHazardKindsOff()")
-    assert "!hazardBumpsEnabled && !hazardCrossingsEnabled && !hazardFordsEnabled { roadHazardsEnabled = false }" in off
+    assert ("!hazardBumpsEnabled && !hazardCrossingsEnabled && !hazardFordsEnabled\n"
+            "            && !hazardWarningsEnabled && !hazardTollsEnabled { roadHazardsEnabled = false }") in off
 
 
 def test_toggles_sit_with_the_camera_toggles():
@@ -309,6 +338,7 @@ def test_toggles_sit_with_the_camera_toggles():
     nav = decl_body(ui, "private struct NavigationSettings: View")
     order = ['Text("Speed cameras")', 'Text("Speak speed-camera alerts")', 'Text("Road hazards")',
              'Label("Speed bumps"', 'Label("Railway crossings"', 'Label("Fords"',
+             'Label("Warning signs"', 'Label("Toll booths and borders"',
              'Text("Speak road-hazard alerts")', 'Picker("Speed limit"']
     assert [nav.index(x) for x in order] == sorted(nav.index(x) for x in order)
     speak = nav[:nav.index('Text("Speak road-hazard alerts")')]
@@ -354,8 +384,9 @@ def test_voice_and_map_wiring():
     assert "speedCameraData.hazards.filter { kinds.contains($0.kind) }" in inst
     kinds = decl_body(app, "private var shownHazardKinds: Set<RoadHazard.Kind>")
     for flag, kind in (("hazardBumpsEnabled", ".bump"), ("hazardCrossingsEnabled", ".levelCrossing"),
-                       ("hazardFordsEnabled", ".ford")):
+                       ("hazardFordsEnabled", ".ford"), ("hazardWarningsEnabled", ".warning")):
         assert f"if s.{flag} {{ kinds.insert({kind}) }}" in kinds, flag
+    assert "if s.hazardTollsEnabled { kinds.formUnion([.toll, .border]) }" in kinds
     free = decl_body(app, "private func prefetchFreeRideCameras(around center: CLLocationCoordinate2D)")
     assert "setRoadHazards(data.hazards.filter { kinds.contains($0.kind) })" in free
     # Free ride: no route set for the loop's voice; fetch only what it draws.
@@ -365,14 +396,20 @@ def test_voice_and_map_wiring():
     assert "mapViewSource.setRoadHazards([])" in decl_body(app, "private func installFreeRideContent()")
     assert "mapViewSource.setRoadHazards([])" in decl_body(app, "func stopFreeRide()")
     obs = decl_body(app, "private func observeSpeedCameraToggle()")
-    for flag in ("speedCamerasEnabled", "roadHazardsEnabled", "hazardBumpsEnabled",
-                 "hazardCrossingsEnabled", "hazardFordsEnabled"):
+    for flag in ("speedCamerasEnabled", "roadHazardsEnabled", "hazardBumpsEnabled", "hazardCrossingsEnabled",
+                 "hazardFordsEnabled", "hazardWarningsEnabled", "hazardTollsEnabled"):
         assert f"_ = dashNavSettings.{flag}" in obs, flag
     # Mid-ride flip inside the covered area: re-filter, no refetch (that
     # re-armed the camera voice and emptied the section panel).
     nav = obs[obs.index("if self.activeNavigator.isNavigating"):obs.index("} else if self.isFreeRiding")]
-    covered = nav[nav.index("if self.speedCameraCoverage.contains"):]
+    covered = nav[nav.index("self.speedCameraCoverage.contains"):]
     assert covered.index("self.installRoadHazards()") < covered.index("} else {") < covered.index("self.prefetchSpeedCameras(for: route)")
+    assert "self.dashNavSettings.speedCamerasEnabled ? self.speedCameraData.cameras : []" in covered
+    # Both layers off takes the fetch path (it clears the coverage).
+    assert "if self.dashNavSettings.speedCamerasEnabled || !self.shownHazardKinds.isEmpty,\n" in nav
+    # Free ride: a kind unticked is cleared even when the gate skips the fetch.
+    assert ("if shownHazardKinds.isDisjoint(with: SpeedCameraService.aroundHazardKinds) { mapViewSource.setRoadHazards([]) }"
+            in decl_body(app, "private func prefetchFreeRideCameras(around center: CLLocationCoordinate2D)"))
     obs = decl_body(app, "private func observeSpeedCameraToggle()")
     assert "_ = dashNavSettings.roadHazardsEnabled" in obs
 
@@ -387,6 +424,7 @@ def test_every_language_has_hazard_phrases():
     v = _src("Navigation/VoicePhrase.swift")
     n_lang = len(re.findall(r'^\s+case \w+\s+= "[a-z]{2}-[A-Z]{2}"', v, re.M))
     assert n_lang == 12
-    phrases = re.findall(r'speedBump: "([^"]+)", ford: "([^"]+)",', v)
+    phrases = re.findall(r'speedBump: "([^"]+)", ford: "([^"]+)",\s*tollBooth: "([^"]+)", borderCrossing: "([^"]+)",'
+                         r'\s*fallingRocks: "([^"]+)", slippery: "([^"]+)", animals: "([^"]+)", danger: "([^"]+)",', v)
     assert len(phrases) == n_lang
-    assert all(b.strip() and f.strip() and b != f for b, f in phrases)
+    assert all(len(set(p)) == 8 and all(x.strip() for x in p) for p in phrases)

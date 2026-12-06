@@ -985,8 +985,10 @@ final class AppStatus {
         roadHazardsOnRoute = []
         activeNavLoop?.setRoadHazards([])
         if !dashNavSettings.speedCamerasEnabled { mapViewSource.setSpeedCameras([]) }
-        if !dashNavSettings.roadHazardsEnabled { mapViewSource.setRoadHazards([]) }
-        // Free ride draws only crossings and fords: nothing to fetch for a
+        // None of the kinds free ride draws is ticked (or the layer is off):
+        // clear now, the gate below may skip the fetch that would.
+        if shownHazardKinds.isDisjoint(with: SpeedCameraService.aroundHazardKinds) { mapViewSource.setRoadHazards([]) }
+        // Free ride draws all kinds but bumps: nothing to fetch for a
         // rider who ticked just the bumps (or no kind) with cameras off.
         guard dashNavSettings.speedCamerasEnabled
               || !shownHazardKinds.isDisjoint(with: SpeedCameraService.aroundHazardKinds) else { return }
@@ -1176,7 +1178,7 @@ final class AppStatus {
         }
     }
     /// Cameras + sections + hazards collected for the current ride
-    /// (`.empty` when both the camera and the hazard toggle are off). Seeds
+    /// (`.empty` when both layers were off at the fetch decision). Seeds
     /// `activeNavLoop` on creation; the loop gates the camera voice and the
     /// section panel on the camera toggle itself.
     @ObservationIgnored private var speedCameraData: SpeedCameraData = .empty
@@ -2602,6 +2604,8 @@ final class AppStatus {
         if s.hazardBumpsEnabled { kinds.insert(.bump) }
         if s.hazardCrossingsEnabled { kinds.insert(.levelCrossing) }
         if s.hazardFordsEnabled { kinds.insert(.ford) }
+        if s.hazardWarningsEnabled { kinds.insert(.warning) }
+        if s.hazardTollsEnabled { kinds.formUnion([.toll, .border]) }
         return kinds
     }
 
@@ -2781,9 +2785,9 @@ final class AppStatus {
         }
     }
 
-    /// The camera and the road-hazard toggle share one fetch, so either one
-    /// flipping mid-ride re-runs it for the current route (a disk-cache hit)
-    /// and re-installs both layers behind their own toggles.
+    /// The camera and the road-hazard toggles share one fetch. Mid-ride,
+    /// inside the covered area a flip only re-filters what was fetched;
+    /// outside it, or with both layers off, it re-runs the fetch.
     private func observeSpeedCameraToggle() {
         withObservationTracking {
             _ = dashNavSettings.speedCamerasEnabled
@@ -2791,6 +2795,8 @@ final class AppStatus {
             _ = dashNavSettings.hazardBumpsEnabled
             _ = dashNavSettings.hazardCrossingsEnabled
             _ = dashNavSettings.hazardFordsEnabled
+            _ = dashNavSettings.hazardWarningsEnabled
+            _ = dashNavSettings.hazardTollsEnabled
         } onChange: { [weak self] in
             guard let self else { return }
             Task { @MainActor in
@@ -2800,8 +2806,12 @@ final class AppStatus {
                     // area a flip only re-filters. A refetch would re-arm the
                     // camera voice (a camera just announced, again) and empty
                     // the section panel until it lands.
+                    // Both layers off goes through the fetch path too: it
+                    // clears the coverage, so turning them back on refetches
+                    // (a failed first fetch whose retry loop gave up meanwhile).
                     let box = SpeedCameraService.boundingBox(of: route.polyline.coordinateList(), bufferMeters: 0)
-                    if self.speedCameraCoverage.contains(where: { $0.contains(box) }) {
+                    if self.dashNavSettings.speedCamerasEnabled || !self.shownHazardKinds.isEmpty,
+                       self.speedCameraCoverage.contains(where: { $0.contains(box) }) {
                         self.mapViewSource.setSpeedCameras(
                             self.dashNavSettings.speedCamerasEnabled ? self.speedCameraData.cameras : [])
                         self.installRoadHazards()

@@ -379,6 +379,18 @@ private struct NavigationSettings: View {
                     )) {
                         Label("Fords", systemImage: "water.waves")
                     }
+                    Toggle(isOn: Binding(
+                        get: { status.dashNavSettings.hazardWarningsEnabled },
+                        set: { status.dashNavSettings.hazardWarningsEnabled = $0 }
+                    )) {
+                        Label("Warning signs", systemImage: "exclamationmark.triangle")
+                    }
+                    Toggle(isOn: Binding(
+                        get: { status.dashNavSettings.hazardTollsEnabled },
+                        set: { status.dashNavSettings.hazardTollsEnabled = $0 }
+                    )) {
+                        Label("Toll booths and borders", systemImage: "flag")
+                    }
                 }
                 if status.dashNavSettings.voiceEnabled && status.dashNavSettings.roadHazardsEnabled {
                     Toggle(isOn: Binding(
@@ -422,7 +434,7 @@ private struct NavigationSettings: View {
             } header: {
                 Text("Alerts")
             } footer: {
-                Text("Speed cameras, road hazards (speed bumps, railway crossings, fords) and limits come from OpenStreetMap data. Road hazards: pick the kinds; on routes up to about 70 km across; in free ride, the railway crossings and fords around you, on the map only. Coverage varies and untagged roads show no sign, so treat a missing sign as unknown, not zero."
+                Text("Speed cameras, road hazards (speed bumps, railway crossings, fords, warning signs such as falling rocks, toll booths, border crossings) and limits come from OpenStreetMap data. Road hazards: pick the kinds; on routes up to about 70 km across; in free ride, all but speed bumps around you, on the map only. Coverage varies and untagged roads show no sign, so treat a missing sign as unknown, not zero."
                      + (status.dashNavSettings.voiceEnabled ? "" : " Turn on spoken turn-by-turn to hear them too."))
             }
 
@@ -728,7 +740,7 @@ struct WhatsNewView: View {
 
     private let items: [(icon: String, title: String, text: String)] = [
         ("exclamationmark.triangle", "Road hazards",
-         "Speed bumps, railway crossings and fords on routes up to about 70 km across, on the dash map and, with voice guidance on, spoken. In free ride, crossings and fords around you. Settings → Navigation → Alerts."),
+         "Speed bumps, railway crossings, fords, warning signs (falling rocks, slippery road, animals), toll booths and border crossings on routes up to about 70 km across, on the dash map and, with voice guidance on, spoken. In free ride, all but speed bumps around you. Settings → Navigation → Alerts."),
     ]
 
     var body: some View {

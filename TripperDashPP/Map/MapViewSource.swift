@@ -3710,11 +3710,35 @@ nonisolated extension MapFrame {
     /// One upright road-hazard marker centred at `p`: the European warning
     /// sign (white triangle, red rim, white outline like the camera disc)
     /// with a black glyph: a hump for a speed bump, a St Andrew's cross for
-    /// a level crossing, two waves for a ford. 40 px wide, the camera disc's
+    /// a level crossing, two waves for a ford, "!" for a warning sign; a blue
+    /// sign with a boom gate for a toll booth or a border crossing. 40 px wide, the camera disc's
     /// size, so both read at the same glance after H.264.
     private func drawHazardMarker(into ctx: CGContext, at p: CGPoint, kind: RoadHazard.Kind) {
         ctx.saveGState()
         ctx.translateBy(x: p.x, y: p.y)
+        let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+        if kind == .toll || kind == .border {
+            // Not a danger: a blue information sign (camera-disc size, white
+            // outline) with a white boom gate. ponytail: one glyph for both,
+            // the voice tells them apart; own glyphs if riders mix them up.
+            let blue = CGColor(red: 0.0, green: 0.36, blue: 0.70, alpha: 1)
+            ctx.setFillColor(white)
+            ctx.addPath(CGPath(roundedRect: CGRect(x: -17, y: -17, width: 34, height: 34),
+                               cornerWidth: 6, cornerHeight: 6, transform: nil))
+            ctx.fillPath()
+            ctx.setFillColor(blue)
+            ctx.addPath(CGPath(roundedRect: CGRect(x: -15, y: -15, width: 30, height: 30),
+                               cornerWidth: 5, cornerHeight: 5, transform: nil))
+            ctx.fillPath()
+            ctx.setFillColor(white)
+            ctx.fill(CGRect(x: -10, y: -7, width: 4, height: 17))     // post
+            ctx.fill(CGRect(x: -8, y: -6, width: 19, height: 4))      // arm
+            ctx.setFillColor(blue)                                    // stripes
+            ctx.fill(CGRect(x: -1, y: -6, width: 3, height: 4))
+            ctx.fill(CGRect(x: 6, y: -6, width: 3, height: 4))
+            ctx.restoreGState()
+            return
+        }
         // Apex up, circumradius `r`, centroid on `p`.
         func triangle(_ r: CGFloat, _ color: CGColor) {
             ctx.setFillColor(color)
@@ -3724,7 +3748,6 @@ nonisolated extension MapFrame {
             ctx.closePath()
             ctx.fillPath()
         }
-        let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
         triangle(23, white)
         triangle(20, CGColor(red: 0.90, green: 0.16, blue: 0.16, alpha: 1))
         triangle(14.5, white)
@@ -3746,6 +3769,13 @@ nonisolated extension MapFrame {
             ctx.move(to: CGPoint(x: -6, y: -3)); ctx.addLine(to: CGPoint(x: 6, y: 6))
             ctx.move(to: CGPoint(x: 6, y: -3)); ctx.addLine(to: CGPoint(x: -6, y: 6))
             ctx.strokePath()
+        case .warning:
+            ctx.addPath(CGPath(roundedRect: CGRect(x: -1.6, y: -6.5, width: 3.2, height: 8),
+                               cornerWidth: 1.4, cornerHeight: 1.4, transform: nil))
+            ctx.fillPath()
+            ctx.fillEllipse(in: CGRect(x: -1.7, y: 3, width: 3.4, height: 3.4))
+        case .toll, .border:
+            break   // drawn above
         case .ford:
             ctx.setLineWidth(2.2)
             for (y, half) in [(CGFloat(0), CGFloat(6.5)), (CGFloat(4.5), CGFloat(8.5))] {

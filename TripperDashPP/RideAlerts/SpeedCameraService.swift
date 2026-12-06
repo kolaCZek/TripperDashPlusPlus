@@ -81,14 +81,20 @@ nonisolated struct SpeedSection: Equatable, Sendable {
     let maxspeedKmh: Int?
 }
 
-/// One OSM road hazard node: a speed bump, a road–rail level crossing or
-/// a ford. Announced along the route (`RoadHazardAnnouncer`) and drawn as
-/// a warning-triangle pictograph on the dash map.
+/// One OSM road hazard node: a speed bump, a road–rail level crossing, a
+/// ford, a warning sign (`hazard=*`: falling rocks, slippery road, animals,
+/// …), a toll booth or a border crossing. Announced along the route
+/// (`RoadHazardAnnouncer`) and drawn on the dash map: a warning triangle,
+/// or a blue sign for a toll booth / border crossing.
 nonisolated struct RoadHazard: Equatable, Sendable, Codable {
-    enum Kind: String, Codable, Sendable, CaseIterable { case bump, levelCrossing, ford }
+    enum Kind: String, Codable, Sendable, CaseIterable {
+        case bump, levelCrossing, ford, warning, toll, border
+    }
     let id: Int64
     let lat: Double, lon: Double
     let kind: Kind
+    /// The OSM `hazard` value of a `.warning` (picks the spoken phrase).
+    var sign: String? = nil
 
     /// Max distance (m) of a hazard node from the route line to count as
     /// on it. The node sits on the OSM centreline, the MapKit line within a
@@ -105,6 +111,16 @@ nonisolated struct RoadHazard: Equatable, Sendable, Codable {
     static let bumpValues: Set<String> = ["bump", "hump", "table", "cushion",
                                           "mini_bumps", "dip", "double_dip"]
 
+    /// `hazard=*` values announced, grouped by phrase. Left out: curve /
+    /// turn signs (every mountain bend has one; the route shows the bends)
+    /// and the town ones (children, pedestrians, school zone).
+    static let rockSigns: Set<String> = ["falling_rocks", "landslide", "rockfall"]
+    static let slipperySigns: Set<String> = ["slippery", "ice", "loose_gravel"]
+    static let animalSigns: Set<String> = ["animal_crossing", "deer", "cattle", "sheep", "wild_animals"]
+    static let otherSigns: Set<String> = ["dangerous_junction", "road_narrows", "uneven",
+                                          "damaged_road", "frost_heave", "side_winds"]
+    static var warningSigns: Set<String> { rockSigns.union(slipperySigns).union(animalSigns).union(otherSigns) }
+
     /// OSM tags → kind, nil when not a hazard we announce.
     /// `railway=level_crossing` is road–rail by definition (path–rail is
     /// `railway=crossing`, road–tram `railway=tram_level_crossing`, neither
@@ -113,6 +129,9 @@ nonisolated struct RoadHazard: Equatable, Sendable, Codable {
         if tags["railway"] == "level_crossing" { return .levelCrossing }
         if tags["ford"] == "yes" { return .ford }
         if let t = tags["traffic_calming"], bumpValues.contains(t) { return .bump }
+        if let h = tags["hazard"], warningSigns.contains(h) { return .warning }
+        if tags["barrier"] == "toll_booth" { return .toll }
+        if tags["barrier"] == "border_control" { return .border }
         return nil
     }
 
@@ -214,8 +233,9 @@ actor SpeedCameraService {
     /// Bump when `fetch`'s query shape changes (2: section `device` nodes,
     /// 3: road hazards — older caches have none, so they count as a miss).
     /// Also bump it when raising `hazardMaxBoxKm2`: a box over the old cap is
-    /// cached as complete with no hazards.
-    private static let cacheSchema = 3
+    /// cached as complete with no hazards. 4: warning signs, toll booths,
+    /// border crossings.
+    private static let cacheSchema = 4
 
     private lazy var session: URLSession = {
         let cfg = URLSessionConfiguration.default
@@ -267,7 +287,10 @@ actor SpeedCameraService {
 
     // MARK: - Network
 
-    /// Fetch every speed camera, railway level crossing and ford within a
+    /// The kinds free ride fetches and draws: all but speed bumps.
+    static let aroundHazardKinds: Set<RoadHazard.Kind> = Set(RoadHazard.Kind.allCases).subtracting([.bump])
+
+    /// Fetch every speed camera and every hazard but speed bumps within a
     /// square bbox of `radiusMeters` around `center`. Used by FREE-RIDE
     /// (`AppStatus.refreshFreeRideAlerts`), which has no route corridor to
     /// query along — instead it shows them all in the rider's vicinity on
@@ -277,8 +300,6 @@ actor SpeedCameraService {
     /// Same fetch / disk-cache / `makeCameras` path as `camerasAlong`; only
     /// the bbox construction differs (a square around a point vs. a route
     /// corridor). Returns `.empty` on total failure.
-    static let aroundHazardKinds: Set<RoadHazard.Kind> = [.levelCrossing, .ford]
-
     func camerasAround(center: CLLocationCoordinate2D,
                        radiusMeters: Double) async -> SpeedCameraData {
         guard center.latitude.isFinite, center.longitude.isFinite else { return .empty }
@@ -352,9 +373,13 @@ actor SpeedCameraService {
     /// (`RoadHazard.kind`): that is the query shape measured above.
     private func fetch(box: BBox, hazards kinds: Set<RoadHazard.Kind> = Set(RoadHazard.Kind.allCases)) async throws -> SpeedCameraData {
         let bbox = "(\(box.south),\(box.west),\(box.north),\(box.east))"
+        let signs = RoadHazard.warningSigns.sorted().joined(separator: "|")
         let filters: [(RoadHazard.Kind, String)] = [(.bump, #"node["traffic_calming"]"#),
                                                     (.levelCrossing, #"node["railway"="level_crossing"]"#),
-                                                    (.ford, #"node["ford"="yes"]"#)]
+                                                    (.ford, #"node["ford"="yes"]"#),
+                                                    (.warning, #"node["hazard"~"^("# + signs + #")$"]"#),
+                                                    (.toll, #"node["barrier"="toll_booth"]"#),
+                                                    (.border, #"node["barrier"="border_control"]"#)]
         let union = filters.filter { kinds.contains($0.0) }.map { $0.1 + bbox + ";" }.joined(separator: " ")
         let hazards = !union.isEmpty && box.areaKm2 <= Self.hazardMaxBoxKm2 ? """
         (\(union));
@@ -486,7 +511,8 @@ actor SpeedCameraService {
             guard e.type == "node", let lat = e.lat, let lon = e.lon,
                   let kind = RoadHazard.kind(tags: e.tags ?? [:]),
                   seen.insert(e.id).inserted else { return nil }
-            return RoadHazard(id: e.id, lat: lat, lon: lon, kind: kind)
+            return RoadHazard(id: e.id, lat: lat, lon: lon, kind: kind,
+                              sign: kind == .warning ? e.tags?["hazard"] : nil)
         }
     }
 
