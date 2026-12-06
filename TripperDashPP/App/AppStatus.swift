@@ -14,6 +14,7 @@ import os
 import UIKit
 
 private let shareLog = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "ShareIntake")
+private let connectLog = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "Connect")
 
 /// High-level connection lifecycle as seen by the UI. Mirrors the
 /// `BikeLink` state machine.
@@ -108,19 +109,47 @@ final class AppStatus {
             return
         }
 
+        // Connect tapped mid-ride while the link is still reconnecting: join
+        // the Wi-Fi (the reconnect loop only waits for iOS to auto-join), then
+        // retry now. The loop and its state stay (no second flow); a joined
+        // tap renews the budget like the shortcut wake does.
+        let rejoin = bikeLink.state == .reconnecting
+        let joining: BikeLink.LinkState = rejoin ? .reconnecting : .connecting
+        if rejoin {
+            connectLog.info("Hand Connect mid-reconnect — joining \(bike.ssid, privacy: .public), then retry now")
+            rejoinFailure = nil
+        }
+        // Owned by this join only: a newer connect replaces it, and a
+        // cancelled older join's `defer` must not clear the newer one's.
+        joinGeneration &+= 1
+        let generation = joinGeneration
+        rejoinInFlight = rejoin
         joinTask = Task { @MainActor in
+            defer { if joinGeneration == generation { rejoinInFlight = false } }
             // Flip to "Connecting…" up front so the UI reflects the several-
             // second Wi-Fi join+verify instead of sitting on "Connect to…".
-            bikeLink.beginWifiJoin()
+            if !rejoin { bikeLink.beginWifiJoin() }
             let outcome = await wifiJoiner.ensureJoined(ssid: bike.ssid)
             // The join can take ~15 s. If the rider hit Cancel meanwhile
             // (`disconnect()` → `.idle`) or something else already moved the
             // link on, the outcome is stale: don't bring the link up by
             // itself or show an error pill for a cancelled attempt.
-            guard !Task.isCancelled, bikeLink.state == .connecting else { return }
+            guard !Task.isCancelled, bikeLink.state == joining else {
+                connectLog.info("Wi-Fi join outcome dropped — link moved on (state=\(String(describing: self.bikeLink.state), privacy: .public))")
+                return
+            }
             switch outcome {
             case .alreadyJoined, .joined:
-                bikeLink.connect()
+                // A hand tap is a fresh signal: renew the budget so a tap
+                // near its end doesn't wake a loop that gives up at once.
+                if rejoin { bikeLink.renewReconnectBudget() }
+                bikeLink.connect()   // .reconnecting: retry now (wakeReconnect)
+            case .failed(let reason) where rejoin:
+                // Not `reportJoinFailure`: it only acts on a fresh
+                // `.connecting` attempt. The loop keeps retrying; the rider
+                // sees why the tap didn't help.
+                connectLog.error("Hand rejoin failed: \(reason, privacy: .public) — reconnect loop continues")
+                rejoinFailure = "Couldn't join \(bike.displayName)'s Wi-Fi: \(reason)"
             case .failed(let reason):
                 bikeLink.reportJoinFailure("Couldn't join \(bike.displayName)'s Wi-Fi: \(reason)")
             }
@@ -130,6 +159,13 @@ final class AppStatus {
     /// The Wi-Fi join started by `connect(to:)`, so a newer connect can
     /// cancel a stale one.
     @ObservationIgnored private var joinTask: Task<Void, Never>?
+    @ObservationIgnored private var joinGeneration = 0
+
+    /// A Connect tapped mid-reconnect is joining the Wi-Fi (the link stays
+    /// `.reconnecting`, so the ride bar shows this instead of Connect again).
+    private(set) var rejoinInFlight = false
+    /// Why the last mid-reconnect join failed; shown while still reconnecting.
+    private(set) var rejoinFailure: String?
 
     /// Add a bike to the garage AND register its Wi-Fi network with iOS, so
     /// the phone knows the AP (fixed WPA2 passphrase) and can auto-join it on
@@ -285,6 +321,9 @@ final class AppStatus {
             guard let self else { return }
             Task { @MainActor in
                 let state = self.bikeLink.state
+                // A hand-rejoin (its failure, its Joining row) belongs to
+                // that outage only; its outcome is dropped once we leave it.
+                if state != .reconnecting { self.rejoinFailure = nil; self.rejoinInFlight = false }
                 // Re-arm BEFORE any await below: a resume awaits
                 // `startStreaming()` for ~1.5 s, and a drop inside that window
                 // must still be seen (and torn down). Re-entrancy is safe —
