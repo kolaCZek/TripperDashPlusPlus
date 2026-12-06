@@ -280,16 +280,16 @@ struct SpeedCameraAnnouncer {
 
 // MARK: - Road hazards
 
-/// Pure "speak a road-hazard warning now?" decision for speed bumps, level
-/// crossings and fords (`RoadHazard`). Fed once per nav tick with the rider
+/// Pure "speak a road-hazard warning now?" decision for every road hazard
+/// kind (`RoadHazard.Kind`). Fed once per nav tick with the rider
 /// fix, the route ahead and the hazards on the route; returns the hazard to
 /// announce, or nil. Rules:
 ///   - Distance ALONG the route, like the cameras, and only hazards within
 ///     `RoadHazard.maxLateralMeters` (15 m) of the line.
 ///   - Bumps at `bumpWarnMeters` (200 m: ~14 s at 50 km/h, the town speed
-///     they sit at; earlier and the rider forgets it by the bump). Level
-///     crossings and fords at `warnMeters` (400 m, the camera distance):
-///     they sit on 90 km/h country roads, and a ford may need a stop.
+///     they sit at; earlier and the rider forgets it by the bump). The other
+///     kinds at `warnMeters` (400 m, the camera distance): they sit on
+///     90 km/h country roads, and a ford or a toll booth may need a stop.
 ///   - Cluster: a hazard within `clusterMeters` (150 m) of one of the same
 ///     kind already handled (spoken or silenced) is silent, so a series of
 ///     bumps, or the two nodes of a double-track crossing, is one callout.

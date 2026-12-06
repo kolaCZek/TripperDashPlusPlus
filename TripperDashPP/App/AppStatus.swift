@@ -988,8 +988,8 @@ final class AppStatus {
         // None of the kinds free ride draws is ticked (or the layer is off):
         // clear now, the gate below may skip the fetch that would.
         if shownHazardKinds.isDisjoint(with: SpeedCameraService.aroundHazardKinds) { mapViewSource.setRoadHazards([]) }
-        // Free ride draws all kinds but bumps: nothing to fetch for a
-        // rider who ticked just the bumps (or no kind) with cameras off.
+        // Free ride draws `aroundHazardKinds` only: nothing to fetch for a
+        // rider who ticked none of them with cameras off.
         guard dashNavSettings.speedCamerasEnabled
               || !shownHazardKinds.isDisjoint(with: SpeedCameraService.aroundHazardKinds) else { return }
         speedCameraPrefetchTask = Task { @MainActor [weak self] in
@@ -1004,7 +1004,9 @@ final class AppStatus {
             // announcer never speaks these in free-ride.
             if self.dashNavSettings.speedCamerasEnabled { self.mapViewSource.setSpeedCameras(data.cameras) }
             if self.dashNavSettings.roadHazardsEnabled {
-                let kinds = self.shownHazardKinds
+                // Also drops kinds an older cache entry still holds (free ride
+                // fetched warning signs in earlier builds of this branch).
+                let kinds = self.shownHazardKinds.intersection(SpeedCameraService.aroundHazardKinds)
                 self.mapViewSource.setRoadHazards(data.hazards.filter { kinds.contains($0.kind) })
             }
         }

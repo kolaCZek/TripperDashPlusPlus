@@ -121,7 +121,7 @@ nonisolated struct RoadHazard: Equatable, Sendable, Codable {
     static let rockSigns: Set<String> = ["falling_rocks", "landslide", "rock_slide"]
     static let slipperySigns: Set<String> = ["slippery", "slippery_road", "ice", "loose_gravel"]
     static let animalSigns: Set<String> = ["animal_crossing", "wild_animals", "deer"]
-    static let otherSigns: Set<String> = ["dangerous_junction", "road_narrows", "damaged_road", "side_winds"]
+    static let otherSigns: Set<String> = ["dangerous_junction", "road_narrows", "damaged_road", "pothole", "side_winds"]
     static var warningSigns: Set<String> { rockSigns.union(slipperySigns).union(animalSigns).union(otherSigns) }
 
     /// OSM tags → kind, nil when not a hazard we announce.

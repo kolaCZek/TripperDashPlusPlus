@@ -37,7 +37,7 @@ HAZARD_MAX_BOX_KM2 = 5_000.0
 ROCK_SIGNS = {"falling_rocks", "landslide", "rock_slide"}
 SLIPPERY_SIGNS = {"slippery", "slippery_road", "ice", "loose_gravel"}
 ANIMAL_SIGNS = {"animal_crossing", "wild_animals", "deer"}
-OTHER_SIGNS = {"dangerous_junction", "road_narrows", "damaged_road", "side_winds"}
+OTHER_SIGNS = {"dangerous_junction", "road_narrows", "damaged_road", "pothole", "side_winds"}
 WARNING_SIGNS = ROCK_SIGNS | SLIPPERY_SIGNS | ANIMAL_SIGNS | OTHER_SIGNS
 
 
@@ -392,6 +392,7 @@ def test_voice_and_map_wiring():
     assert "if s.hazardTollsEnabled { kinds.formUnion([.toll, .border]) }" in kinds
     free = decl_body(app, "private func prefetchFreeRideCameras(around center: CLLocationCoordinate2D)")
     assert "setRoadHazards(data.hazards.filter { kinds.contains($0.kind) })" in free
+    assert "let kinds = self.shownHazardKinds.intersection(SpeedCameraService.aroundHazardKinds)" in free
     # Free ride: no route set for the loop's voice; fetch only what it draws.
     assert "roadHazardsOnRoute = []" in free and "activeNavLoop?.setRoadHazards([])" in free
     assert "!shownHazardKinds.isDisjoint(with: SpeedCameraService.aroundHazardKinds)" in free

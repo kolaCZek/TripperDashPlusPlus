@@ -433,6 +433,7 @@ struct RoadHazardTests {
         #expect(RoadHazard.kind(tags: ["hazard": "curves"]) == nil)
         #expect(RoadHazard.kind(tags: ["hazard": "slippery_road"]) == .warning)
         #expect(RoadHazard.kind(tags: ["hazard": "cattle"]) == nil)
+        #expect(RoadHazard.kind(tags: ["hazard": "pothole"]) == .warning)
         #expect(!SpeedCameraService.aroundHazardKinds.contains(.warning))
         #expect(RoadHazard.kind(tags: ["barrier": "toll_booth"]) == .toll)
         #expect(RoadHazard.kind(tags: ["barrier": "border_control"]) == .border)
