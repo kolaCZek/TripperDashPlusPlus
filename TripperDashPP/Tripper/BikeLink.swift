@@ -746,16 +746,16 @@ final class BikeLink {
         guard state == .connected, let s = socket else { return }
         let pkts = K1GPacket.makeMusicUpdate(now, last: lastMusic, seq: seq)
         guard !pkts.isEmpty else { return }
-        let previous = lastMusic
         lastMusic = now
         do {
             for p in pkts { try await s.send(p) }
             log.info("Sent now-playing (\(pkts.count) packets, playing=\(now?.playing ?? false, privacy: .public), source=\(now != nil, privacy: .public))")
         } catch {
             log.error("Now-playing send failed: \(error.localizedDescription, privacy: .public)")
-            // Not delivered (e.g. a Wi-Fi blip on a kept link): roll back so
-            // the next heartbeat tick re-sends it, unless a newer one went out.
-            if lastMusic == now { lastMusic = previous }
+            // Not delivered (e.g. a Wi-Fi blip on a kept link): forget what
+            // the dash has, so the next heartbeat tick re-sends the full state
+            // (also right when two sends overlapped).
+            lastMusic = nil
         }
     }
 

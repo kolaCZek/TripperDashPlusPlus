@@ -180,5 +180,4 @@ def test_swift_leaves_other_apps_audio_alone_and_retries_failed_sends():
     assert "Self.ownsMusic(" in now
     send = _src("Tripper/BikeLink.swift").split("func sendMusic(", 1)[1].split("\n    }\n", 1)[0]
     catch = send[send.index("} catch {"):]
-    assert "if lastMusic == now { lastMusic = previous }" in catch
-    assert send.index("let previous = lastMusic") < send.index("lastMusic = now")
+    assert "lastMusic = nil" in catch
