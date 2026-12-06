@@ -858,6 +858,9 @@ final class AppStatus {
         // route polyline so no old route line ghosts onto the free-ride map.
         let emptyCache = RouteTileCache(style: mapViewSource.currentStyle)
         mapViewSource.setRoutePolyline(nil)
+        // The route's hazards (bumps included) go; the free-ride fetch draws
+        // the crossings and fords around the rider.
+        mapViewSource.setRoadHazards([])
         mapViewSource.setFullRoute(coords: [], waypoints: [])
         mapViewSource.setAlternativeRoutes([])
         mapViewSource.setTraveled([])
@@ -977,23 +980,28 @@ final class AppStatus {
         speedCameraGeneration += 1
         speedCameraData = .empty
         speedCameraCoverage = []
-        // Hazards are drawn along a route only: no route, no triangles.
-        installRoadHazards()
-        guard dashNavSettings.speedCamerasEnabled else {
-            mapViewSource.setSpeedCameras([])
-            return
-        }
+        // No route, so nothing for the loop's hazard voice. The map keeps
+        // the last free-ride set until this fetch replaces it, like cameras.
+        roadHazardsOnRoute = []
+        activeNavLoop?.setRoadHazards([])
+        if !dashNavSettings.speedCamerasEnabled { mapViewSource.setSpeedCameras([]) }
+        if !dashNavSettings.roadHazardsEnabled { mapViewSource.setRoadHazards([]) }
+        guard dashNavSettings.speedCamerasEnabled || dashNavSettings.roadHazardsEnabled else { return }
         speedCameraPrefetchTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            let cams = await SpeedCameraService.shared.camerasAround(
+            let data = await SpeedCameraService.shared.camerasAround(
                 center: center, radiusMeters: Self.freeRideAlertRadiusMeters)
             guard !Task.isCancelled else { return }
-            // Re-check the toggle after the network await, and that we're
+            // Re-check the toggles after the network await, and that we're
             // still free-riding (a nav start during the await owns the layer).
-            guard self.dashNavSettings.speedCamerasEnabled, self.isFreeRiding else { return }
+            guard self.isFreeRiding else { return }
             // MAP ONLY — deliberately NOT handed to activeNavLoop so the
             // announcer never speaks these in free-ride.
-            self.mapViewSource.setSpeedCameras(cams)
+            if self.dashNavSettings.speedCamerasEnabled { self.mapViewSource.setSpeedCameras(data.cameras) }
+            if self.dashNavSettings.roadHazardsEnabled {
+                let kinds = self.shownHazardKinds
+                self.mapViewSource.setRoadHazards(data.hazards.filter { kinds.contains($0.kind) })
+            }
         }
     }
 
@@ -1009,6 +1017,7 @@ final class AppStatus {
         // Free-ride markers must not linger onto a later nav map (a nav
         // start whose camera fetch fails never replaces them).
         mapViewSource.setSpeedCameras([])
+        mapViewSource.setRoadHazards([])
         stopStreaming()
         mapViewSource.setTileCache(nil)              // free the tiles baked around the rider
     }
@@ -2578,11 +2587,25 @@ final class AppStatus {
         installRoadHazards()
     }
 
+    /// The hazard kinds the rider ticked in Settings → Alerts; none with the
+    /// layer off. The fetch keeps all of them (one cache), this filters.
+    private var shownHazardKinds: Set<RoadHazard.Kind> {
+        let s = dashNavSettings
+        guard s.roadHazardsEnabled else { return [] }
+        var kinds: Set<RoadHazard.Kind> = []
+        if s.hazardBumpsEnabled { kinds.insert(.bump) }
+        if s.hazardCrossingsEnabled { kinds.insert(.levelCrossing) }
+        if s.hazardFordsEnabled { kinds.insert(.ford) }
+        return kinds
+    }
+
     /// Match the fetched hazards to `hazardRoute` and install them (map +
     /// voice); none when the hazard toggle is off.
     private func installRoadHazards() {
+        let kinds = shownHazardKinds
         roadHazardsOnRoute = dashNavSettings.roadHazardsEnabled
-            ? RoadHazard.along(route: hazardRoute.map { ($0.latitude, $0.longitude) }, speedCameraData.hazards)
+            ? RoadHazard.along(route: hazardRoute.map { ($0.latitude, $0.longitude) },
+                               speedCameraData.hazards.filter { kinds.contains($0.kind) })
             : []
         mapViewSource.setRoadHazards(roadHazardsOnRoute)
         activeNavLoop?.setRoadHazards(roadHazardsOnRoute)
@@ -2759,19 +2782,25 @@ final class AppStatus {
         withObservationTracking {
             _ = dashNavSettings.speedCamerasEnabled
             _ = dashNavSettings.roadHazardsEnabled
+            _ = dashNavSettings.hazardBumpsEnabled
+            _ = dashNavSettings.hazardCrossingsEnabled
+            _ = dashNavSettings.hazardFordsEnabled
         } onChange: { [weak self] in
             guard let self else { return }
             Task { @MainActor in
                 if self.activeNavigator.isNavigating,
                    let route = self.activeNavigator.activeRoute {
                     self.prefetchSpeedCameras(for: route)
+                } else if self.isFreeRiding {
+                    // A layer turned off goes at once; the next fix refetches
+                    // around the rider through the one gated path (link
+                    // state, retry clock) for the ones still on.
+                    if !self.dashNavSettings.speedCamerasEnabled { self.mapViewSource.setSpeedCameras([]) }
+                    if !self.dashNavSettings.roadHazardsEnabled { self.mapViewSource.setRoadHazards([]) }
+                    self.freeRideAlertCenter = nil
                 } else if self.dashNavSettings.speedCamerasEnabled == false {
                     self.speedCameraPrefetchTask?.cancel()
                     self.mapViewSource.setSpeedCameras([])
-                } else if self.isFreeRiding {
-                    // Next fix refetches around the rider through the one
-                    // gated path (link state, retry clock).
-                    self.freeRideAlertCenter = nil
                 }
                 self.observeSpeedCameraToggle()
             }

@@ -554,6 +554,10 @@ struct RoadHazardTests {
         let s = DashNavSettings(defaults: d)
         #expect(s.units == .imperial)
         #expect(s.roadHazardsEnabled && s.voiceRoadHazardsEnabled)
+        #expect(s.hazardBumpsEnabled && s.hazardCrossingsEnabled && s.hazardFordsEnabled)
+        s.hazardBumpsEnabled = false
+        #expect(DashNavSettings(defaults: d).hazardBumpsEnabled == false)
+        #expect(DashNavSettings(defaults: d).hazardFordsEnabled)
         s.voiceRoadHazardsEnabled = false
         #expect(DashNavSettings(defaults: d).voiceRoadHazardsEnabled == false)
         #expect(DashNavSettings(defaults: d).roadHazardsEnabled)
