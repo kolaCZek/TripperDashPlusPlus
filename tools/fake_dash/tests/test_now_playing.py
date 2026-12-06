@@ -173,12 +173,18 @@ def test_swift_leaves_other_apps_audio_alone_and_retries_failed_sends():
     # re-sends the full state, "no source" (05 17 AA) included.
     media = _src("Tripper/DashMediaControl.swift")
     toggle = media.split("func togglePlayPause()", 1)[1].split("\n    }\n", 1)[0]
-    assert "otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying" in toggle
-    assert toggle.index("guard Self.ownsMusic(") < toggle.index("player.play()")
+    assert toggle.index("guard ownsMusicNow() else {") < toggle.index("player.play()")
+    assert "otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying" in media
     owns = media.split("static func ownsMusic(", 1)[1].split("\n    }\n", 1)[0]
-    assert "state == .playing || !otherAudioPlaying" in owns
+    assert "state == .playing || playedRecently || !otherAudioPlaying" in owns
     now = media.split("func nowPlaying()", 1)[1].split("\n    }\n", 1)[0]
-    assert "Self.ownsMusic(" in now
+    assert "ownsMusicNow()" in now
+    # Bike log 2026-12-06: the pause fade read as other audio and the dash
+    # flashed "no source" after every dash pause. A grace after playing.
+    own_now = media.split("private func ownsMusicNow()", 1)[1].split("\n    }\n", 1)[0]
+    assert "if state == .playing { lastPlayingAt = Date() }" in own_now
+    assert "Date().timeIntervalSince(lastPlayingAt) < Self.fadeGrace" in own_now
+    assert "static let fadeGrace: TimeInterval = 2" in media
     send = _src("Tripper/BikeLink.swift").split("func sendMusic(", 1)[1].split("\n    }\n", 1)[0]
     catch = send[send.index("} catch {"):]
     assert "musicUnknown = true" in catch

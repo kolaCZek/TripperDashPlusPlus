@@ -621,6 +621,10 @@ extension K1GPacket {
         case prevTrack     = 0x0a
         case nextTrack     = 0x09
         case playPause     = 0x05
+        // Now-playing volume up / down. Bike log 2026-12-06 (TestFlight
+        // 1.2.0 build 2): the volume buttons sent these, acked as unmapped.
+        case volumeUp      = 0x06
+        case volumeDown    = 0x07
         case removeWaypoint = 0x20
         case exitNav       = 0x12
 

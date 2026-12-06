@@ -45,6 +45,12 @@ final class DashMediaControl {
     private let player = MPMusicPlayerController.systemMusicPlayer
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "DashMediaControl")
     private var generatingNotifications = false
+    /// When the Music app was last seen playing. After a pause it fades out
+    /// and iOS still reports it as other audio for under a second (bike log
+    /// 2026-12-06: every dash pause sent "no source", then the card ~0.8 s
+    /// later), so it stays the rider's music for `fadeGrace` after playing.
+    private var lastPlayingAt = Date.distantPast
+    nonisolated static let fadeGrace: TimeInterval = 2
 
     /// Called on the main actor when the Music app changes song or playback
     /// state (only after `nowPlaying()` has seen the permission granted).
@@ -79,13 +85,23 @@ final class DashMediaControl {
     /// Dash "play/pause" (button 0x05): pause when playing, otherwise play.
     func togglePlayPause() {
         let pause = Self.shouldPause(player.playbackState)
-        guard Self.ownsMusic(player.playbackState,
-                             otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying) else {
+        guard ownsMusicNow() else {
             log.info("Dash → play/pause ignored: another app is playing audio")
             return
         }
         log.info("Dash → \(pause ? "PAUSE" : "PLAY", privacy: .public) (system music player)")
         if pause { player.pause() } else { player.play() }
+    }
+
+    /// Dash volume up / down (0x06 / 0x07): system volume in 1/16 steps,
+    /// like the phone's buttons. ponytail: `MPMusicPlayerController.volume`
+    /// is deprecated since iOS 7 (the only replacement is an on-screen
+    /// `MPVolumeView`, useless with the phone locked); whether iOS still
+    /// honours it is checked on the bike — `Dash → volume` lines in the log.
+    func changeVolume(up: Bool) {
+        let volume = min(1, max(0, player.volume + Float(up ? 1 : -1) / 16))
+        log.info("Dash → volume \(up ? "UP" : "DOWN", privacy: .public) → \(volume, privacy: .public)")
+        player.volume = volume
     }
 
     /// Only `.playing` pauses; paused, stopped, interrupted and seeking all
@@ -94,11 +110,21 @@ final class DashMediaControl {
         state == .playing
     }
 
-    /// The Music app is the rider's music unless it isn't playing while
-    /// another app is (`isOtherAudioPlaying` is also true for the Music app
-    /// itself, hence the `.playing` check first).
-    nonisolated static func ownsMusic(_ state: MPMusicPlaybackState, otherAudioPlaying: Bool) -> Bool {
-        state == .playing || !otherAudioPlaying
+    /// The Music app is the rider's music unless it isn't playing (and
+    /// didn't just play: the pause fade) while another app is
+    /// (`isOtherAudioPlaying` is also true for the Music app itself, hence
+    /// the `.playing` check first).
+    nonisolated static func ownsMusic(_ state: MPMusicPlaybackState, otherAudioPlaying: Bool,
+                                      playedRecently: Bool = false) -> Bool {
+        state == .playing || playedRecently || !otherAudioPlaying
+    }
+
+    private func ownsMusicNow() -> Bool {
+        let state = player.playbackState
+        if state == .playing { lastPlayingAt = Date() }
+        return Self.ownsMusic(state,
+                              otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying,
+                              playedRecently: Date().timeIntervalSince(lastPlayingAt) < Self.fadeGrace)
     }
 
     /// The Music app's current song for the dash, or `nil` (no music source)
@@ -110,10 +136,7 @@ final class DashMediaControl {
             player.beginGeneratingPlaybackNotifications()
             generatingNotifications = true
         }
-        guard let item = player.nowPlayingItem,
-              Self.ownsMusic(player.playbackState,
-                             otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying)
-        else { return nil }
+        guard let item = player.nowPlayingItem, ownsMusicNow() else { return nil }
         return K1GPacket.NowPlaying(
             title: item.title ?? "",
             artist: item.artist ?? "",

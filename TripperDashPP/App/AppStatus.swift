@@ -2402,6 +2402,10 @@ final class AppStatus {
                 self.dashMediaControl.skipToPrevious()
             case .playPause:
                 self.dashMediaControl.togglePlayPause()
+            case .volumeUp:
+                self.dashMediaControl.changeVolume(up: true)
+            case .volumeDown:
+                self.dashMediaControl.changeVolume(up: false)
             case .removeWaypoint:
                 Task { await self.activeNavigator.skipCurrentLeg() }
             case .exitNav:

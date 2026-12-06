@@ -46,6 +46,9 @@ class Button(enum.IntEnum):
     NEXT_TRACK = 0x09
     PREV_TRACK = 0x0A
     PLAY_PAUSE = 0x05
+    # Volume up / down on the now-playing screen: bike log 2026-12-06.
+    VOLUME_UP = 0x06
+    VOLUME_DOWN = 0x07
     # In-menu actions.
     REMOVE_WAYPOINT = 0x20
     EXIT_NAV = 0x12
