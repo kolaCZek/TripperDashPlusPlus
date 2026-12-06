@@ -12,6 +12,7 @@
 
 import Testing
 import Foundation
+import MediaPlayer
 @testable import TripperDashPP
 
 struct TlvEtaFormatTests {
@@ -76,5 +77,81 @@ struct TlvEtaFormatTests {
         #expect(seg.type == 0x05)
         #expect(seg.sub == 0x08)
         #expect(seg.payload.count == 4)
+    }
+}
+
+// MARK: - Dash now-playing card + play/pause button
+//
+// Kept in this file (the K1G TLV test file) to avoid a new pbxproj entry.
+// Formats are from interoperability analysis of the official app, not a bike
+// capture (see `K1GPacket` "Now-playing card"); these pin our exact bytes.
+
+@MainActor
+struct DashMusicTests {
+
+    /// The TLV of a single-segment packet (`decode` also yields the header
+    /// as a `02 01` pseudo-segment, so pick the `05 xx` one).
+    private func tlv(_ pkt: Data) -> K1GSegment? {
+        K1GPacket.decode(pkt).first { $0.type == 0x05 }
+    }
+
+    private static let hdr: [UInt8] = [0x00, 0x16, 0x00, 0x02, 0, 0, 0, 0, 0x02, 0x01, 0x00, 0x05, 0x4B, 0x31, 0x47, 0x20, 0x00]
+
+    @Test func flagFramesAreExact() {
+        #expect(Array(K1GPacket.makeMusicFlag(sub: 0x17, true, seq: 0)) == Self.hdr + [0x05, 0x17, 0x00, 0x01, 0x55])
+        #expect(Array(K1GPacket.makeMusicFlag(sub: 0x17, false, seq: 0)) == Self.hdr + [0x05, 0x17, 0x00, 0x01, 0xAA])
+        #expect(Array(K1GPacket.makeMusicFlag(sub: 0x19, true, seq: 0)) == Self.hdr + [0x05, 0x19, 0x00, 0x01, 0x55])
+        #expect(Array(K1GPacket.makeMusicFlag(sub: 0x19, false, seq: 0)) == Self.hdr + [0x05, 0x19, 0x00, 0x01, 0xAA])
+        #expect(Array(K1GPacket.makeMusicFlag(sub: 0x58, false, seq: 0)) == Self.hdr + [0x05, 0x58, 0x00, 0x01, 0xAA])
+    }
+
+    @Test func textFrameIsAlbumTitleArtist() {
+        let np = K1GPacket.NowPlaying(title: "Song", artist: "Artist", album: "Album", playing: true)
+        let pkt = K1GPacket.makeNowPlayingText(np, seq: 0)
+        // Same bytes as test_now_playing.py PINNED_TEXT.
+        #expect(pkt.map { String(format: "%02X", $0) }.joined()
+                == "0026000200000000020100054B31472000050D0011416C62756D00536F6E6700417274697374")
+    }
+
+    @Test func textIsDashSafeAndCutTo19() throws {
+        let np = K1GPacket.NowPlaying(title: "Café del Mar (Energy 52 Remix)", artist: "Zdeněk", album: "", playing: false)
+        let seg = try #require(tlv(K1GPacket.makeNowPlayingText(np, seq: 0)))
+        let fields = seg.payload.split(separator: 0x00, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+        #expect(fields == ["", "Cafe del Mar (Energ", "Zdenek"])
+    }
+
+    @Test func noTitleShowsNowPlaying() throws {
+        let np = K1GPacket.NowPlaying(title: "", artist: "Artist", album: "Album", playing: true)
+        let seg = try #require(tlv(K1GPacket.makeNowPlayingText(np, seq: 0)))
+        #expect(Array(seg.payload) == [0x00] + Array("Now Playing".utf8) + [0x00])
+    }
+
+    @Test func updateOrderAndDedupe() {
+        let song = K1GPacket.NowPlaying(title: "Song", artist: "Artist", album: "Album", playing: true)
+        var paused = song
+        paused.playing = false
+        func subs(_ pkts: [Data]) -> [String] {
+            pkts.compactMap { tlv($0) }.map { String(format: "%02X%02X", $0.sub, $0.payload.count == 1 ? $0.payload[0] : 0) }
+        }
+        let first = K1GPacket.makeMusicUpdate(song, last: nil, seq: RollingSeq())
+        #expect(subs(first) == ["1755", "0D00", "58AA", "1755", "1955"])
+        let pause = K1GPacket.makeMusicUpdate(paused, last: song, seq: RollingSeq())
+        #expect(subs(pause) == ["1755", "19AA"])
+        let gone = K1GPacket.makeMusicUpdate(nil, last: song, seq: RollingSeq())
+        #expect(subs(gone) == ["17AA"])
+        let same = K1GPacket.makeMusicUpdate(song, last: song, seq: RollingSeq())
+        #expect(same.isEmpty)
+        let idle = K1GPacket.makeMusicUpdate(nil, last: nil, seq: RollingSeq())
+        #expect(idle.isEmpty)
+    }
+
+    @Test func playPauseButtonMapping() {
+        #expect(K1GPacket.DashButton(code: 0x05) == .playPause)
+        #expect(K1GPacket.DashButton(code: 0x06) == nil)
+        #expect(K1GPacket.DashButton(code: 0x07) == nil)
+        #expect(DashMediaControl.shouldPause(.playing))
+        #expect(!DashMediaControl.shouldPause(.paused))
+        #expect(!DashMediaControl.shouldPause(.stopped))
+        #expect(!DashMediaControl.shouldPause(.interrupted))
     }
 }

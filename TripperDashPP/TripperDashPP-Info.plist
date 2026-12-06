@@ -48,12 +48,13 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>TripperDash++ needs to talk to the Royal Enfield Tripper dash over Wi-Fi (192.168.1.1).</string>
 
-	<!-- Required by iOS to control the system music player: the dash's
-	     now-playing screen sends prev/next-track joystick events that
+	<!-- Required by iOS to read the system music player's current song:
+	     the dash's now-playing screen shows title / artist / album and
+	     sends prev/next-track and play/pause joystick events that
 	     TripperDash++ forwards to Apple Music via
 	     MPMusicPlayerController.systemMusicPlayer (see DashMediaControl). -->
 	<key>NSAppleMusicUsageDescription</key>
-	<string>TripperDash++ uses the dash joystick to skip to the next or previous song in your music.</string>
+	<string>TripperDash++ shows the song playing in the Music app on your dash, and lets the dash joystick play, pause and skip songs.</string>
 
 	<!-- No Bonjour service types: the dash is reached by fixed IP, not
 	     discovery. Harmless placeholder; plain unicast UDP triggers the

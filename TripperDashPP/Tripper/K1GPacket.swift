@@ -608,6 +608,11 @@ extension K1GPacket {
     /// exitNav 0x12. Menu open + the "up" that opens it are handled on the
     /// dash locally and never reach the phone (verified: 6 s of radio
     /// silence across those presses in the capture).
+    /// `playPause` 0x05 is NOT from a capture: interoperability analysis of
+    /// the official app shows it toggling play/pause for this code, and
+    /// which dash control sends it is unverified (likely the now-playing
+    /// click). Before it was mapped it was acked and dropped as unmapped.
+    /// 0x06 / 0x07 (volume up / down, same source) stay unmapped: acked only.
     enum DashButton: UInt8, Equatable, Sendable {
         case right         = 0x13
         case left          = 0x14
@@ -615,6 +620,7 @@ extension K1GPacket {
         case click         = 0x18
         case prevTrack     = 0x0a
         case nextTrack     = 0x09
+        case playPause     = 0x05
         case removeWaypoint = 0x20
         case exitNav       = 0x12
 
@@ -688,6 +694,73 @@ extension K1GPacket {
     static func makeCallStateCommit(seq: UInt8) -> Data {
         let seg = K1GSegment(type: .navInfo, sub: 0x4D, payload: Data([0x32]))
         return encode(segments: [seg], seq: seq)
+    }
+
+    // MARK: - Now-playing card (music source, play state, song text)
+    //
+    // Fills the dash's own now-playing screen. Same K1G/UDP-2000 control
+    // plane and single-segment `encode()` envelope as the call state.
+    //
+    // PROVENANCE: these formats come from interoperability analysis of the
+    // official app. NONE of them has been seen in a bike capture yet, and the
+    // dash rendering them is unverified:
+    //   `05 17 0001 55|AA` — music source present / none. The `AA` form IS
+    //                        captured: it is packet 7 of the connect burst
+    //                        (`InitialBurst`), so after every connect the dash
+    //                        believes "no music source".
+    //   `05 19 0001 55|AA` — playing / paused. Always preceded by `05 17 55`.
+    //   `05 0D <len> album 00 title 00 artist` — song text, one byte per
+    //                        character, each field at most 19 characters, no
+    //                        trailing 00. "Now Playing" (album and artist
+    //                        empty) when there is no title.
+    //   `05 58 0001 AA`    — "no album art follows" (`55` would announce art,
+    //                        which we never send), right after `05 0D`.
+    // The official app's frames carry seq 00; we use the rolling seq like
+    // every other `encode()` packet (unverified whether the dash cares).
+
+    /// What the Music app is playing, as the dash's now-playing card shows it.
+    struct NowPlaying: Equatable, Sendable {
+        var title: String
+        var artist: String
+        var album: String
+        var playing: Bool
+    }
+
+    /// `05 17` (music source) / `05 19` (playing) / `05 58` (album art): one
+    /// flag byte, `55` = yes, `AA` = no.
+    static func makeMusicFlag(sub: UInt8, _ on: Bool, seq: UInt8) -> Data {
+        encode(segments: [K1GSegment(type: .navInfo, sub: sub, payload: Data([on ? 0x55 : 0xAA]))], seq: seq)
+    }
+
+    /// `05 0D` song text: `album 00 title 00 artist`, each folded to dash-safe
+    /// ASCII and cut to 19 characters.
+    static func makeNowPlayingText(_ np: NowPlaying, seq: UInt8) -> Data {
+        func field(_ s: String) -> Data { Data(String(s.dashSafe.prefix(19)).utf8) }
+        let hasTitle = !np.title.dashSafe.isEmpty
+        let payload: Data = field(hasTitle ? np.album : "") + Data([0x00])
+            + field(hasTitle ? np.title : "Now Playing") + Data([0x00])
+            + field(hasTitle ? np.artist : "")
+        return encode(segments: [K1GSegment(type: .navInfo, sub: 0x0D, payload: payload)], seq: seq)
+    }
+
+    /// Packets that move the dash from `last` to `now` (`nil` = no music
+    /// source, the state the connect burst leaves it in). Empty when nothing
+    /// changed. A new song sends `05 17 55`, `05 0D`, `05 58 AA`; a play-state
+    /// change sends `05 17 55`, `05 19`; both on the first song after connect.
+    static func makeMusicUpdate(_ now: NowPlaying?, last: NowPlaying?, seq: RollingSeq) -> [Data] {
+        guard now != last else { return [] }
+        guard let now else { return [makeMusicFlag(sub: 0x17, false, seq: seq.consume())] }
+        var out: [Data] = []
+        if last.map({ ($0.title, $0.artist, $0.album) != (now.title, now.artist, now.album) }) ?? true {
+            out.append(makeMusicFlag(sub: 0x17, true, seq: seq.consume()))
+            out.append(makeNowPlayingText(now, seq: seq.consume()))
+            out.append(makeMusicFlag(sub: 0x58, false, seq: seq.consume()))
+        }
+        if last?.playing != now.playing {
+            out.append(makeMusicFlag(sub: 0x17, true, seq: seq.consume()))
+            out.append(makeMusicFlag(sub: 0x19, now.playing, seq: seq.consume()))
+        }
+        return out
     }
 
     // MARK: - Active navigation TLVs (1 Hz during nav)
