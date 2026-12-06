@@ -731,6 +731,44 @@ final class BikeLink {
         }
     }
 
+    /// What the dash was last told about the Music app; `nil` = no music
+    /// source, which is what the connect burst's `05 17 AA` sets — hence the
+    /// reset to `nil` on every (re)connect in `runConnectFlow`.
+    private var lastMusic: K1GPacket.NowPlaying?
+    /// A send failed, so what the dash shows is unknown: the next call
+    /// re-sends the full state, "no source" included (`nil` alone can't say
+    /// that, it means the dash already shows no source).
+    private var musicUnknown = false
+
+    /// Push the Music app's now-playing state to the dash's now-playing
+    /// screen (see `K1GPacket.makeMusicUpdate`). Sends only what changed
+    /// since the last push; no-op when not connected. Called from Music app
+    /// notifications and once per heartbeat tick as the fallback check.
+    /// `lastMusic` is updated before the awaits so an overlapping call
+    /// can't send the same change twice.
+    func sendMusic(_ now: K1GPacket.NowPlaying?) async {
+        guard state == .connected, let s = socket else { return }
+        let pkts: [Data]
+        if musicUnknown && now == nil {
+            pkts = [K1GPacket.makeMusicFlag(sub: 0x17, false, seq: seq.consume())]
+        } else {
+            pkts = K1GPacket.makeMusicUpdate(now, last: musicUnknown ? nil : lastMusic, seq: seq)
+        }
+        guard !pkts.isEmpty else { return }
+        lastMusic = now
+        musicUnknown = false
+        do {
+            for p in pkts { try await s.send(p) }
+            log.info("Sent now-playing (\(pkts.count) packets, playing=\(now?.playing ?? false, privacy: .public), source=\(now != nil, privacy: .public))")
+        } catch {
+            log.error("Now-playing send failed: \(error.localizedDescription, privacy: .public)")
+            // Not delivered (e.g. a Wi-Fi blip on a kept link): the next
+            // heartbeat tick re-sends the full state (also right when two
+            // sends overlapped).
+            musicUnknown = true
+        }
+    }
+
     /// Outcome of one `runConnectFlow` attempt, distinguishing a failure
     /// where the dash likely just hasn't finished booting yet from any other
     /// failure. See `runInitialConnect`'s doc for why this distinction
@@ -786,6 +824,10 @@ final class BikeLink {
             // session; replaying our last in-memory state would otherwise be
             // suppressed by the de-dup guard in `sendCallState`).
             lastCallState = nil
+            // Same for the now-playing card: the burst's `05 17 AA` resets
+            // the dash to "no music source", so re-push from scratch.
+            lastMusic = nil
+            musicUnknown = false
             // Preflight: verify we're actually associated with the bike's AP
             // BEFORE opening the socket and firing the handshake burst.
             // Without this, a "connect" attempted away from the bike (Wi-Fi

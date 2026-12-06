@@ -33,6 +33,9 @@ class Button(enum.IntEnum):
       Map screen:        RIGHT 0x13 / LEFT 0x14 / DOWN 0x15 / CLICK 0x18
       Now-playing:       PREV_TRACK 0x0a / NEXT_TRACK 0x09
       In-menu:           REMOVE_WAYPOINT 0x20 / EXIT_NAV 0x12
+    Except PLAY_PAUSE 0x05 (now-playing screen): from interoperability
+    analysis of the official app, NOT seen in a bike capture yet; which
+    dash control sends it is unverified.
     """
 
     RIGHT = 0x13
@@ -42,6 +45,7 @@ class Button(enum.IntEnum):
     # Now-playing screen (same left/right stick, different codes).
     NEXT_TRACK = 0x09
     PREV_TRACK = 0x0A
+    PLAY_PAUSE = 0x05
     # In-menu actions.
     REMOVE_WAYPOINT = 0x20
     EXIT_NAV = 0x12

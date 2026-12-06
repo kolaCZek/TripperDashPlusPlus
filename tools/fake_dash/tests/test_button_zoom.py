@@ -118,6 +118,28 @@ def test_context_button_codes_match_capture():
         assert segs[0].payload[-1] == int(b)
 
 
+def test_play_pause_code_and_swift_routing():
+    """0x05 = play/pause on the now-playing screen. NOT from a bike capture
+    (interoperability analysis of the official app only). Before it was
+    mapped, the phone acked it and dropped it as "unmapped", which is why
+    play/pause did nothing on the dash."""
+    import pathlib
+    assert build_button_segment(Button.PLAY_PAUSE).hex == "0900000105"
+    assert decode_packet(build_button_packet(Button.PLAY_PAUSE))[0].payload[-1] == 0x05
+    root = pathlib.Path(__file__).resolve().parents[3]
+    pkt = (root / "TripperDashPP" / "Tripper" / "K1GPacket.swift").read_text()
+    assert "case playPause     = 0x05" in pkt
+    app = (root / "TripperDashPP" / "App" / "AppStatus.swift").read_text()
+    assert "case .playPause:\n                self.dashMediaControl.togglePlayPause()" in app
+    media = (root / "TripperDashPP" / "Tripper" / "DashMediaControl.swift").read_text()
+    # Toggle: only .playing pauses, everything else plays.
+    assert "state == .playing" in media
+    assert "if pause { player.pause() } else { player.play() }" in media
+    # Volume codes stay ack-only (no setter for system volume).
+    assert "= 0x06" not in pkt.split("enum DashButton", 1)[1].split("}", 1)[0]
+    assert "= 0x07" not in pkt.split("enum DashButton", 1)[1].split("}", 1)[0]
+
+
 def test_swift_dashbutton_enum_has_context_cases():
     """The Swift DashButton enum must map the four new context codes so the
     inbound decode surfaces them instead of dropping them as unmapped."""

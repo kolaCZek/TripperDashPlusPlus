@@ -2,42 +2,62 @@
 //  DashMediaControl.swift
 //  TripperDashPP
 //
-//  Next / previous track control for the dash now-playing screen.
+//  The dash now-playing screen, both directions, for the Music app.
 //
-//  The Tripper's joystick, while the now-playing screen is up, emits
-//  CONTEXT-DEPENDENT button codes (see `K1GPacket.DashButton`): left/right
-//  become `prevTrack` (0x0a) / `nextTrack` (0x09) instead of the map's
-//  zoom codes. `AppStatus.wireDashButtons()` routes those two cases here.
+//  Buttons: while the now-playing screen is up the Tripper's joystick emits
+//  CONTEXT-DEPENDENT codes (see `K1GPacket.DashButton`): `prevTrack` (0x0a) /
+//  `nextTrack` (0x09), captured on the bike, and `playPause` (0x05), not
+//  captured yet. `AppStatus.wireDashButtons()` routes them here.
+//
+//  Song details: `nowPlaying()` snapshots title / artist / album / playing
+//  for `BikeLink.sendMusic`, and `onChange` fires on the Music app's
+//  now-playing-item and playback-state notifications.
 //
 //  IMPLEMENTATION NOTE — what this can and cannot control:
-//  `MPMusicPlayerController.systemMusicPlayer` is the skip API used here; it
-//  needs no special entitlement. It drives
-//  the SYSTEM music player — Apple Music / the built-in Music app queue.
-//  It does NOT control third-party players (Spotify, YouTube Music, etc.);
-//  Apple exposes no public API to send next/previous to an arbitrary
-//  now-playing app. If the rider streams from a third-party app, these
-//  presses are a safe no-op (the call just does nothing to that app).
+//  `MPMusicPlayerController.systemMusicPlayer` needs no special entitlement.
+//  It drives and reads the SYSTEM music player — Apple Music / the built-in
+//  Music app queue. It does NOT control or read third-party players
+//  (Spotify, YouTube Music, etc.); Apple exposes no public API for an
+//  arbitrary now-playing app. While another app plays (Spotify…) and the
+//  Music app isn't playing, play/pause is ignored (`play()` would resume a
+//  stale Music item and stop the other app) and the dash shows no song;
+//  next/previous still go to the Music app queue as before. Reading the song
+//  needs the Media & Apple Music permission (NSAppleMusicUsageDescription);
+//  this file only checks it and never prompts (PermissionsView asks).
 //  Matches the app's keyless stance elsewhere (CLAUDE.md).
 //
-//  Concurrency: `systemMusicPlayer` is a main-actor UIKit-adjacent
-//  singleton, so the whole type is `@MainActor` — the button callback in
-//  AppStatus already hops to the main actor before invoking it.
+//  Concurrency: Apple requires the music player on the main thread, so the
+//  whole type is `@MainActor` — the button callback in AppStatus already
+//  runs on the main actor.
 //
 
+import AVFoundation
 import Foundation
 import MediaPlayer
 import os.log
 
-/// Thin wrapper over the system music player for dash-driven track skip.
-/// Stateless: it holds no queue of its own, it just forwards skip commands
-/// to whatever the system Music app is currently playing.
+/// Thin wrapper over the system music player for the dash now-playing
+/// screen. Holds no queue of its own: it forwards commands to, and reads
+/// from, whatever the system Music app is playing.
 @MainActor
 final class DashMediaControl {
 
     private let player = MPMusicPlayerController.systemMusicPlayer
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "DashMediaControl")
+    private var generatingNotifications = false
 
-    init() {}
+    /// Called on the main actor when the Music app changes song or playback
+    /// state (only after `nowPlaying()` has seen the permission granted).
+    var onChange: (() -> Void)?
+
+    init() {
+        for name in [Notification.Name.MPMusicPlayerControllerNowPlayingItemDidChange,
+                     .MPMusicPlayerControllerPlaybackStateDidChange] {
+            _ = NotificationCenter.default.addObserver(forName: name, object: player, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.onChange?() }
+            }
+        }
+    }
 
     /// Dash "next track" (button 0x09). Skips the system player to the next
     /// item in its queue. No-op against third-party players (see file note).
@@ -53,5 +73,51 @@ final class DashMediaControl {
     func skipToPrevious() {
         log.info("Dash → skip to PREVIOUS track (system music player)")
         player.skipToPreviousItem()
+    }
+
+    /// Dash "play/pause" (button 0x05): pause when playing, otherwise play.
+    func togglePlayPause() {
+        let pause = Self.shouldPause(player.playbackState)
+        guard Self.ownsMusic(player.playbackState,
+                             otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying) else {
+            log.info("Dash → play/pause ignored: another app is playing audio")
+            return
+        }
+        log.info("Dash → \(pause ? "PAUSE" : "PLAY", privacy: .public) (system music player)")
+        if pause { player.pause() } else { player.play() }
+    }
+
+    /// Only `.playing` pauses; paused, stopped, interrupted and seeking all
+    /// resume playback.
+    nonisolated static func shouldPause(_ state: MPMusicPlaybackState) -> Bool {
+        state == .playing
+    }
+
+    /// The Music app is the rider's music unless it isn't playing while
+    /// another app is (`isOtherAudioPlaying` is also true for the Music app
+    /// itself, hence the `.playing` check first).
+    nonisolated static func ownsMusic(_ state: MPMusicPlaybackState, otherAudioPlaying: Bool) -> Bool {
+        state == .playing || !otherAudioPlaying
+    }
+
+    /// The Music app's current song for the dash, or `nil` (no music source)
+    /// when the media-library permission isn't granted or nothing is loaded.
+    /// Never prompts for the permission.
+    func nowPlaying() -> K1GPacket.NowPlaying? {
+        guard MPMediaLibrary.authorizationStatus() == .authorized else { return nil }
+        if !generatingNotifications {
+            player.beginGeneratingPlaybackNotifications()
+            generatingNotifications = true
+        }
+        guard let item = player.nowPlayingItem,
+              Self.ownsMusic(player.playbackState,
+                             otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying)
+        else { return nil }
+        return K1GPacket.NowPlaying(
+            title: item.title ?? "",
+            artist: item.artist ?? "",
+            album: item.albumTitle ?? "",
+            playing: player.playbackState == .playing
+        )
     }
 }

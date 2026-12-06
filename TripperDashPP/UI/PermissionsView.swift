@@ -14,7 +14,7 @@
 //    • Location (When In Use → Always) — CLLocationManager. The app asks
 //      for Always, but While Using already keeps the map/wakelock running
 //      with the screen off.
-//    • Apple Music — MPMediaLibrary. Dash joystick skips tracks via
+//    • Apple Music — MPMediaLibrary. Dash shows the song and its joystick plays/pauses/skips via
 //      MPMusicPlayerController.systemMusicPlayer.
 //    • Local Network — talking to the dash AP at 192.168.1.1. iOS exposes
 //      NO API to read this permission's state, so it's shown as
@@ -218,7 +218,7 @@ struct PermissionsView: View {
     private var musicDetail: String {
         switch musicStatus {
         case .authorized:
-            return "Granted — dash joystick can skip tracks."
+            return "Granted — the dash shows the Music app's song and controls playback."
         case .denied, .restricted:
             return "Denied. Open Settings to allow Media & Apple Music."
         case .notDetermined:

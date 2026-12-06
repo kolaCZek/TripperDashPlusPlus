@@ -308,6 +308,7 @@ final class AppStatus {
         wireDeviceTelemetry()
         wireRideAlerts()
         wireDashButtons()
+        wireDashMusic()
     }
 
     /// Re-registers itself on every state change — that's the standard
@@ -1120,8 +1121,8 @@ final class AppStatus {
     /// through `onRerouteRequested` in `wireNavigation()`.
     let activeNavigator = ActiveNavigator()
 
-    /// System music-player control for the dash now-playing screen's
-    /// prev/next-track buttons. Stateless wrapper; see DashMediaControl.
+    /// System music player for the dash now-playing screen: prev/next/
+    /// play-pause buttons and the song card. See DashMediaControl.
     let dashMediaControl = DashMediaControl()
 
     /// User-facing dash display preferences (units, decimal separator,
@@ -2340,10 +2341,29 @@ final class AppStatus {
         tele.start()
         // `snapshot()` is main-actor isolated; the closure stays valid for
         // the whole session.
-        bikeLink.telemetryProvider = { @Sendable [weak tele] in
+        bikeLink.telemetryProvider = { @Sendable [weak tele, weak self] in
+            // Rides the 1 Hz heartbeat: the fallback check for the dash
+            // now-playing card (first tick = right after connect; later
+            // ticks catch Music app notifications that came late or never
+            // in the background). Fire-and-forget, sends only on change.
+            await self?.syncDashMusic()
             guard let tele else { return .placeholder }
             return await tele.snapshot()
         }
+    }
+
+    /// Push the Music app's song / play state to the dash now-playing card
+    /// on every Music app change. The 1 Hz fallback check and the push
+    /// after each connect ride the heartbeat (`wireDeviceTelemetry`).
+    private func wireDashMusic() {
+        dashMediaControl.onChange = { [weak self] in self?.syncDashMusic() }
+    }
+
+    /// Snapshot the Music app (nil without the media-library permission;
+    /// never prompts) and let `BikeLink.sendMusic` send what changed.
+    func syncDashMusic() {
+        let now = dashMediaControl.nowPlaying()
+        Task { await bikeLink.sendMusic(now) }
     }
 
     /// Route decoded dash joystick events to app behaviour. Runs once at
@@ -2358,6 +2378,7 @@ final class AppStatus {
     ///     DOWN  → reserved    CLICK → reserved (Phase 3 on-map menu)
     ///   Now-playing screen (same stick, different codes):
     ///     nextTrack → skip forward   prevTrack → skip back
+    ///     playPause → toggle (code 0x05, not captured yet; see DashButton)
     ///   In-menu:
     ///     removeWaypoint → skip the upcoming intermediate stop
     ///     exitNav        → end the whole ride (same as the app's hold-to-stop)
@@ -2379,6 +2400,8 @@ final class AppStatus {
                 self.dashMediaControl.skipToNext()
             case .prevTrack:
                 self.dashMediaControl.skipToPrevious()
+            case .playPause:
+                self.dashMediaControl.togglePlayPause()
             case .removeWaypoint:
                 Task { await self.activeNavigator.skipCurrentLeg() }
             case .exitNav:
