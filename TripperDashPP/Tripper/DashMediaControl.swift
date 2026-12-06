@@ -96,13 +96,13 @@ final class DashMediaControl {
     }
 
     /// Dash volume up / down (0x06 / 0x07): system volume in 1/16 steps,
-    /// like the phone's buttons. ponytail: experimental. The player's
-    /// `volume` is marked unavailable to Swift (deprecated since iOS 7; the
-    /// only replacement is an on-screen `MPVolumeView`, useless with the
-    /// phone locked), so it is set through KVC on the Objective-C property,
-    /// guarded so a missing property is a logged no-op, not a crash. Whether
-    /// iOS honours it is checked on the bike: the `Dash → volume` log line
-    /// shows the player and output volume before/after.
+    /// like the phone's buttons. The player's `volume` is marked unavailable
+    /// to Swift (deprecated since iOS 7; the only replacement is an on-screen
+    /// `MPVolumeView`, useless with the phone locked), so it is set through
+    /// KVC on the Objective-C property, guarded so a missing property is a
+    /// logged no-op, not a crash. Works on the bike, also with the screen
+    /// off (iOS 27.2.1, 2026-12-06). `AVAudioSession.outputVolume` stayed at
+    /// 0.4 throughout that test, so it is not logged: it doesn't track this.
     func changeVolume(up: Bool) {
         let dir = up ? "UP" : "DOWN"
         guard player.responds(to: NSSelectorFromString("volume")),
@@ -113,7 +113,8 @@ final class DashMediaControl {
         }
         let target = min(1, max(0, before + Float(up ? 1 : -1) / 16))
         player.setValue(target, forKey: "volume")
-        log.info("Dash → volume \(dir, privacy: .public): player \(before, privacy: .public) → \(target, privacy: .public), output \(AVAudioSession.sharedInstance().outputVolume, privacy: .public)")
+        let after = (player.value(forKey: "volume") as? NSNumber)?.floatValue ?? -1
+        log.info("Dash → volume \(dir, privacy: .public): player \(before, privacy: .public) → \(target, privacy: .public) (reads \(after, privacy: .public))")
     }
 
     /// Only `.playing` pauses; paused, stopped, interrupted and seeking all
@@ -135,7 +136,12 @@ final class DashMediaControl {
         let state = player.playbackState
         // Stamp while playing and on the first sighting after it, so a pause
         // from Control Center / AirPods counts from when it was seen.
-        if state == .playing || lastState == .playing { lastPlayingAt = Date() }
+        // Only a recent `.playing` sighting: one from before a suspension
+        // (hours old) must not fake ownership over another app.
+        if state == .playing
+            || (lastState == .playing && Date().timeIntervalSince(lastPlayingAt) < Self.fadeGrace) {
+            lastPlayingAt = Date()
+        }
         lastState = state
         return Self.ownsMusic(state,
                               otherAudioPlaying: AVAudioSession.sharedInstance().isOtherAudioPlaying,

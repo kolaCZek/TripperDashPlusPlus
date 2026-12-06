@@ -182,7 +182,7 @@ def test_swift_leaves_other_apps_audio_alone_and_retries_failed_sends():
     # Bike log 2026-12-06: the pause fade read as other audio and the dash
     # flashed "no source" after every dash pause. A grace after playing.
     own_now = media.split("private func ownsMusicNow()", 1)[1].split("\n    }\n", 1)[0]
-    assert "if state == .playing || lastState == .playing { lastPlayingAt = Date() }" in own_now
+    assert "|| (lastState == .playing && Date().timeIntervalSince(lastPlayingAt) < Self.fadeGrace) {" in own_now
     assert own_now.index("lastPlayingAt = Date()") < own_now.index("lastState = state")
     assert "Date().timeIntervalSince(lastPlayingAt) < Self.fadeGrace" in own_now
     assert "static let fadeGrace: TimeInterval = 2" in media

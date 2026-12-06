@@ -608,10 +608,10 @@ extension K1GPacket {
     /// exitNav 0x12. Menu open + the "up" that opens it are handled on the
     /// dash locally and never reach the phone (verified: 6 s of radio
     /// silence across those presses in the capture).
-    /// `playPause` 0x05 is NOT from a capture: interoperability analysis of
-    /// the official app shows it toggling play/pause for this code, and
-    /// which dash control sends it is unverified (likely the now-playing
-    /// click). Before it was mapped it was acked and dropped as unmapped.
+    /// `playPause` 0x05 and `volumeUp` / `volumeDown` 0x06 / 0x07 (now-playing
+    /// screen) came from interoperability analysis of the official app and
+    /// were then seen in a bike log (TestFlight 1.2.0 build 2, 2026-12-06).
+    /// Before they were mapped they were acked and dropped as unmapped.
     enum DashButton: UInt8, Equatable, Sendable {
         case right         = 0x13
         case left          = 0x14
