@@ -531,8 +531,8 @@ struct RoadHazardTests {
         a.didSpeak(b)
         // A reroute hands the same hazard again, the rider still near it: quiet.
         #expect(a.onTick(riderLat: 50.0001, riderLon: 14.0, routeAhead: route, hazards: [b]) == nil)
-        // ~700 m past it it is forgotten; a later ride towards it warns again.
-        _ = a.onTick(riderLat: 50.008, riderLon: 14.0, routeAhead: route, hazards: [b])
+        // ~800 m past it it is forgotten; a later ride towards it warns again.
+        _ = a.onTick(riderLat: 50.009, riderLon: 14.0, routeAhead: route, hazards: [b])
         #expect(a.onTick(riderLat: 50.0, riderLon: 14.0, routeAhead: route, hazards: [b])?.id == 1)
     }
 
@@ -544,6 +544,16 @@ struct RoadHazardTests {
         var a = RoadHazardAnnouncer()
         #expect(a.onTick(riderLat: 50.0, riderLon: 14.0, routeAhead: outAndBack,
                          hazards: [bump(1, 0.0015, 0.00002)])?.id == 1)
+    }
+
+    @Test func longStraightSegmentStillWarnsPastItsEnd() {
+        // A 1 km straight, then a bend east; a crossing 65 m past the bend.
+        // `routeAhead` starts at the straight's start, the rider 900 m in:
+        // the crossing (~165 m ahead) must not fall off the trimmed line.
+        let bend = [(lat: 50.0, lon: 14.0), (lat: 50.009, lon: 14.0), (lat: 50.009, lon: 14.01)]
+        let crossing = RoadHazard(id: 7, lat: 50.009, lon: 14.00091, kind: .levelCrossing)
+        var a = RoadHazardAnnouncer()
+        #expect(a.onTick(riderLat: 50.0081, riderLon: 14.0, routeAhead: bend, hazards: [crossing])?.id == 7)
     }
 
     @Test func hazardTogglesDefaultOnForOlderSettings() {

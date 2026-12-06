@@ -302,7 +302,8 @@ struct SpeedCameraAnnouncer {
 ///     `clusterMeters` of it stay silent.
 ///   - A hazard is announced once, also across reroutes and leg changes
 ///     (the same set is handed again); it is forgotten once the rider is
-///     `forgetMeters` (600 m) from it, so a later pass warns again.
+///     `forgetMeters` (700 m = town rule + bump distance) from it, or when
+///     the ride ends, so a later pass warns again.
 /// `onTick` handles the silent ones itself; the one it returns only counts
 /// once `didSpeak` is called, so a busy voice retries it on the next tick.
 struct RoadHazardAnnouncer {
@@ -310,7 +311,7 @@ struct RoadHazardAnnouncer {
     static let warnMeters: Double = 400
     static let clusterMeters: Double = 150
     static let bumpQuietMeters: Double = 500
-    static let forgetMeters: Double = 600
+    static let forgetMeters: Double = 700
 
     /// Spoken or silenced since the last `reset()`.
     private var handled: [RoadHazard] = []
@@ -328,10 +329,15 @@ struct RoadHazardAnnouncer {
                          hazards: [RoadHazard],
                          skipCrossingNear: (lat: Double, lon: Double)? = nil) -> RoadHazard? {
         // Only the first stretch: on a loop or out-and-back route the
-        // return leg would otherwise claim a hazard on the way out.
+        // return leg would otherwise claim a hazard on the way out. Counted
+        // from the rider: `routeAhead` starts at the start of the rider's
+        // segment, which on a long straight can be far behind.
+        let intoSegment = routeAhead.first.map {
+            RouteProjection.haversineMeters(lat1: $0.lat, lon1: $0.lon, lat2: riderLat, lon2: riderLon)
+        } ?? 0
         let projection = RouteProjection(coords: routeAhead.map {
             RouteProjection.Point(latitude: $0.lat, longitude: $0.lon)
-        }, trimmedTo: Self.warnMeters + 200)
+        }, trimmedTo: Self.warnMeters + 200 + intoSegment)
         guard projection.isUsable, riderLat.isFinite, riderLon.isFinite else { return nil }
         let rider = RouteProjection.Point(latitude: riderLat, longitude: riderLon)
         func meters(_ h: RoadHazard, _ lat: Double, _ lon: Double) -> Double {

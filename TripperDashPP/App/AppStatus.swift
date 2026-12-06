@@ -2527,7 +2527,6 @@ final class AppStatus {
             mapViewSource.setSpeedCameras([])
             activeNavLoop?.setSpeedCameras([])
             activeNavLoop?.setSpeedSections([])
-            installRoadHazards()
             return
         }
         // Claimed up front so the hook firing right after nav start (same
@@ -2535,7 +2534,11 @@ final class AppStatus {
         let box = SpeedCameraService.boundingBox(of: coords,
                                                  bufferMeters: SpeedCameraService.corridorBufferMeters)
         // Cameras off and a box too big for hazards: nothing to fetch.
-        if !dashNavSettings.speedCamerasEnabled, box.areaKm2 > SpeedCameraService.hazardMaxBoxKm2 { return }
+        // (Install first: cameras turned off mid-ride must leave the map.)
+        if !dashNavSettings.speedCamerasEnabled, box.areaKm2 > SpeedCameraService.hazardMaxBoxKm2 {
+            installRideAlerts()
+            return
+        }
         speedCameraCoverage.append(box)
         let generation = speedCameraGeneration
         // Extending fetches don't cancel each other (or the start fetch):

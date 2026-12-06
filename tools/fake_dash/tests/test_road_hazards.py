@@ -32,7 +32,7 @@ def _src(rel: str) -> str:
 
 BUMP_VALUES = {"bump", "hump", "table", "cushion", "mini_bumps", "dip", "double_dip"}
 MAX_LATERAL = 15.0
-BUMP_WARN, WARN, CLUSTER, BUMP_QUIET, FORGET = 200.0, 400.0, 150.0, 500.0, 600.0
+BUMP_WARN, WARN, CLUSTER, BUMP_QUIET, FORGET = 200.0, 400.0, 150.0, 500.0, 700.0
 HAZARD_MAX_BOX_KM2 = 5_000.0
 
 
@@ -223,7 +223,7 @@ def test_announced_hazard_stays_quiet_until_left_behind():
     assert a.on_tick((50.0, 14.0), ROUTE, [b])["id"] == 1
     a.did_speak(b)
     assert a.on_tick((50.0001, 14.0), ROUTE, [b]) is None      # reroute, still near
-    a.on_tick((50.008, 14.0), ROUTE, [b])                       # ~700 m past: forgotten
+    a.on_tick((50.009, 14.0), ROUTE, [b])                       # ~800 m past: forgotten
     assert a.on_tick((50.0, 14.0), ROUTE, [b])["id"] == 1       # a later pass warns again
 
 
@@ -325,8 +325,15 @@ def test_voice_and_map_wiring():
     fresh = pf[pf.index("if !extending {"):]
     assert fresh.index("speedCameraCoverage = []") < fresh.index("installRoadHazards()") < fresh.index("guard dashNavSettings")
     # Cameras off + a box over the hazard cap: no fetch at all.
-    assert pf.index("!dashNavSettings.speedCamerasEnabled, box.areaKm2 > SpeedCameraService.hazardMaxBoxKm2 { return }") \
-        < pf.index("speedCameraCoverage.append(box)")
+    # (after clearing the layers: cameras turned off mid-ride leave the map)
+    skip = pf[pf.index("!dashNavSettings.speedCamerasEnabled, box.areaKm2 > SpeedCameraService.hazardMaxBoxKm2 {"):]
+    assert skip.index("installRideAlerts()") < skip.index("return") < skip.index("speedCameraCoverage.append(box)")
+    # A ride's end re-arms the hazard announcer (not a reroute: setRoadHazards).
+    assert loop.count("cameraAnnouncer.reset()\n        hazardAnnouncer.reset()") == 1
+    assert loop.count("cameraAnnouncer.reset()\n            hazardAnnouncer.reset()") == 1
+    # The trim counts from the rider, not from the start of their segment.
+    ann = strip_comments(_src("RideAlerts/SpeedCameraAnnouncer.swift"))
+    assert "trimmedTo: Self.warnMeters + 200 + intoSegment)" in decl_body(ann, "struct RoadHazardAnnouncer")
     inst = decl_body(app, "private func installRoadHazards()")
     assert "RoadHazard.along(route: hazardRoute" in inst and "dashNavSettings.roadHazardsEnabled" in inst
     # Only the ticked kinds reach the map and the voice, on a route and in free ride.

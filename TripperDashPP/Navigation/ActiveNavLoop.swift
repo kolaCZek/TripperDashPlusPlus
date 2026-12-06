@@ -182,6 +182,7 @@ final class ActiveNavLoop {
         spokeUTurnForEpisode = false
         lookaheadShownFor = nil
         cameraAnnouncer.reset()
+        hazardAnnouncer.reset()
         sectionTracker.reset()
         mapSource?.setSpeedSection(nil)
         sunsetPill = nil
@@ -217,7 +218,8 @@ final class ActiveNavLoop {
     /// Hazards on the current route. `[]` (toggle off) silences them. Unlike
     /// the cameras, a fresh set does NOT re-arm the announcer: a reroute or
     /// leg change hands the same hazards again, and the bump just announced
-    /// must stay quiet (the announcer forgets hazards left behind itself).
+    /// must stay quiet (the announcer forgets hazards left behind itself; a
+    /// ride's end re-arms it, like the cameras).
     func setRoadHazards(_ hazards: [RoadHazard]) {
         roadHazards = hazards
     }
@@ -266,6 +268,7 @@ final class ActiveNavLoop {
             spokeUTurnForEpisode = false
             lookaheadShownFor = nil
             cameraAnnouncer.reset()
+            hazardAnnouncer.reset()
             sectionTracker.reset()
             mapSource?.setSpeedSection(nil)
             mapSource?.setSpeedLimitConfig(
