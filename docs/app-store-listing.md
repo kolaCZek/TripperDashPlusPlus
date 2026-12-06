@@ -128,7 +128,7 @@ TripperDash++ connects to your bike's Wi-Fi automatically, rides out short Wi-Fi
 
 Map tiles, routing and weather use your cellular data; the bike's Wi-Fi carries only the video. Streaming a live map uses noticeable battery on a long ride - keep the phone charging if you can.
 
-Requires a Royal Enfield motorcycle with the round, map-capable Tripper Dash (Bear 650, Guerrilla 450 or Himalayan 450). Not compatible with the small arrow-only Tripper Navigation Pod.
+Requires a Royal Enfield motorcycle with the round, map-capable Tripper Dash (Bear 650, Guerrilla 450 or Himalayan 450/750). Not compatible with the small arrow-only Tripper Navigation Pod.
 
 TripperDash++ is an independent app, not affiliated with or endorsed by Royal Enfield. "Royal Enfield" and "Tripper" are trademarks of their respective owners.
 ```

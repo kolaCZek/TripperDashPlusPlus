@@ -1,7 +1,7 @@
 # Tripper Dash — Maneuver Glyph Catalog
 
 Empirical glyph rendering for the **maneuver TLV** sent to the Royal
-Enfield Tripper Dash (model "K1G", bike: Guerrilla 450 / Himalayan 450).
+Enfield Tripper Dash (model "K1G", bike: Guerrilla 450 / Himalayan 450/750).
 The scan walked the full 8-bit range `0x00..0xFF`; bytes `0x00..0x59`
 render a visible bubble glyph (the 90 entries catalogued here) and
 `0x5A..0xFF` are hidden (overlay suppressed) — see Coverage below.
