@@ -188,7 +188,8 @@ struct MapPickerView: View {
                 case .transitioning: transitioningBody
                 }
 
-                if case .error = status.bikeLink.state, let err = status.lastError {
+                if let err = status.bikeLink.state == .error ? status.lastError
+                    : (status.bikeLink.state == .reconnecting ? status.rejoinFailure : nil) {
                     VStack {
                         Spacer()
                         Text(err)
@@ -1157,7 +1158,15 @@ struct MapPickerView: View {
 
     @ViewBuilder
     private var rideConnectControl: some View {
-        if Self.offersConnectMidRide(status.bikeLink.state) { connectControl }
+        if status.rejoinInFlight {
+            HStack { ProgressView(); Text("Joining Wi-Fi…") }
+                .frame(maxWidth: .infinity).padding()
+                .background(Color.yellow.opacity(0.15))
+        } else if Self.offersConnectMidRide(status.bikeLink.state) {
+            connectControl
+        } else if status.bikeLink.state == .connecting || status.bikeLink.state == .handshaking {
+            connectingControl
+        }
     }
 
     /// Connecting / handshaking progress + Cancel. When auto-start is

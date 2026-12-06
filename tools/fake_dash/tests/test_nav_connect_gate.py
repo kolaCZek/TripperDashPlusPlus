@@ -243,3 +243,27 @@ def test_swift_reconnect_resumes_navigation_on_the_dash():
              "await bikeLink.sendRouteCardKeepalive(", "s.start()"]
     idx = [start.index(t) for t in order]
     assert idx == sorted(idx)
+
+
+def test_swift_hand_rejoin_review_fixes():
+    # PR #279 review round 1, findings 1-4.
+    src = strip_comments(APP_STATUS.read_text(encoding="utf-8"))
+    body = decl_body(src, "func connect(to bike: SavedBike")
+    # 1: a failed mid-reconnect join is reported to the rider, not through
+    #    reportJoinFailure (which only acts on a fresh .connecting attempt).
+    arm = body[body.index("case .failed(let reason) where rejoin:"):]
+    arm = arm[:arm.index("case .failed(let reason):")]
+    assert "rejoinFailure =" in arm and "reportJoinFailure" not in arm
+    # 2: progress while the tap's join runs (link stays .reconnecting).
+    assert "rejoinInFlight = true" in body
+    assert "defer { if rejoin { rejoinInFlight = false } }" in body
+    # 3: a hand tap renews the reconnect budget before waking the loop.
+    ok = body[body.index("case .alreadyJoined, .joined:"):]
+    assert ok.index("if rejoin { bikeLink.renewReconnectBudget() }") < ok.index("bikeLink.connect()")
+    # 4: mid-ride connecting/handshaking shows progress + Cancel.
+    ride = decl_body(_picker(), "private var rideConnectControl")
+    assert "status.rejoinInFlight" in ride
+    assert ride.index("status.rejoinInFlight") < ride.index("Self.offersConnectMidRide")
+    assert "connectingControl" in ride
+    # The failure text is shown only while still reconnecting.
+    assert "status.bikeLink.state == .reconnecting ? status.rejoinFailure : nil" in _picker()
