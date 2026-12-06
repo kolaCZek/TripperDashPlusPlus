@@ -261,7 +261,7 @@ def test_swift_hand_rejoin_review_fixes():
     # Round 2: a failure belongs to its outage; cleared once the link leaves
     # .reconnecting, so a later drop doesn't show the old message.
     obs = decl_body(src, "private func observeBikeLink")
-    assert "if state != .reconnecting { self.rejoinFailure = nil }" in obs
+    assert "if state != .reconnecting { self.rejoinFailure = nil; self.rejoinInFlight = false }" in obs
     # 3: a hand tap renews the reconnect budget before waking the loop.
     ok = body[body.index("case .alreadyJoined, .joined:"):]
     assert ok.index("if rejoin { bikeLink.renewReconnectBudget() }") < ok.index("bikeLink.connect()")

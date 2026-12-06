@@ -320,8 +320,9 @@ final class AppStatus {
             guard let self else { return }
             Task { @MainActor in
                 let state = self.bikeLink.state
-                // A hand-rejoin failure belongs to that outage only.
-                if state != .reconnecting { self.rejoinFailure = nil }
+                // A hand-rejoin (its failure, its Joining row) belongs to
+                // that outage only; its outcome is dropped once we leave it.
+                if state != .reconnecting { self.rejoinFailure = nil; self.rejoinInFlight = false }
                 // Re-arm BEFORE any await below: a resume awaits
                 // `startStreaming()` for ~1.5 s, and a drop inside that window
                 // must still be seen (and torn down). Re-entrancy is safe —
