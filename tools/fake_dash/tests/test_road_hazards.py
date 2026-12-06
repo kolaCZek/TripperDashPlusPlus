@@ -31,8 +31,8 @@ def _src(rel: str) -> str:
 # --- Mirror ---------------------------------------------------------------
 
 BUMP_VALUES = {"bump", "hump", "table", "cushion", "mini_bumps", "dip", "double_dip"}
-MAX_LATERAL = 25.0
-BUMP_WARN, WARN, CLUSTER, BUMP_QUIET = 200.0, 400.0, 150.0, 500.0
+MAX_LATERAL = 15.0
+BUMP_WARN, WARN, CLUSTER, BUMP_QUIET, FORGET = 200.0, 400.0, 150.0, 500.0, 600.0
 HAZARD_MAX_BOX_KM2 = 5_000.0
 
 
@@ -106,6 +106,9 @@ class Announcer:
     def on_tick(self, rider, route, hazards, skip=None):
         r_along, _ = _project(route, *rider)
         dist = lambda h, lat, lon: haversine(h["lat"], h["lon"], lat, lon)
+        self.handled = [x for x in self.handled if dist(x, *rider) <= FORGET]
+        if self.last_bump is not None and dist(self.last_bump, *rider) > FORGET:
+            self.last_bump = None
         in_range = []
         for h in hazards:
             if any(x["id"] == h["id"] for x in self.handled) or dist(h, *rider) > WARN:
@@ -165,19 +168,20 @@ def test_tags_to_kind():
 
 
 def test_only_route_hazards_are_kept():
-    kept = along(ROUTE, [hz(1, 0.005), hz(2, 0.005, dlon=0.00028), hz(3, 0.005, dlon=0.00084), hz(4, 0.03)])
+    kept = along(ROUTE, [hz(1, 0.005), hz(2, 0.005, dlon=0.00014), hz(5, 0.005, dlon=0.00028),
+                         hz(3, 0.005, dlon=0.00084), hz(4, 0.03)])
     assert [h["id"] for h in kept] == [1, 2]
 
 
 def test_along_is_fast_on_a_town_sized_set():
-    # 8k hazards (a Praha-Brno box) against a 200 km route: grid, not O(n*m).
+    # 8k hazards (more than the Praha-Plzen box's 6.7k) against a 200 km route: grid, not O(n*m).
     import time
     route = [(50.0 + i * 0.0018, 14.0) for i in range(1000)]
     hazards = [hz(i, (i % 1800) * 0.001, dlon=(i % 7) * 0.0002) for i in range(8000)]
     t = time.perf_counter()
     kept = along(route, hazards)
     assert time.perf_counter() - t < 10
-    assert {h["id"] % 7 for h in kept} == {0, 1}   # 0, 14, 29, 43 … m off; 25 m gate
+    assert {h["id"] % 7 for h in kept} == {0, 1}   # 0, 14, 29, 43 … m off; 15 m gate
 
 
 def test_warn_distances():
@@ -214,6 +218,15 @@ def test_busy_voice_retries():
     assert a.on_tick((50.0004, 14.0), ROUTE, [hz(1, 0.001)]) is None
 
 
+def test_announced_hazard_stays_quiet_until_left_behind():
+    a, b = Announcer(), hz(1, 0.0017)
+    assert a.on_tick((50.0, 14.0), ROUTE, [b])["id"] == 1
+    a.did_speak(b)
+    assert a.on_tick((50.0001, 14.0), ROUTE, [b]) is None      # reroute, still near
+    a.on_tick((50.008, 14.0), ROUTE, [b])                       # ~700 m past: forgotten
+    assert a.on_tick((50.0, 14.0), ROUTE, [b])["id"] == 1       # a later pass warns again
+
+
 def _area_km2(s, w, n, e):
     return (n - s) * 111.32 * (e - w) * 111.32 * math.cos(math.radians((n + s) / 2))
 
@@ -240,6 +253,7 @@ def test_mirror_constants_match_swift():
     for name, val in (("bumpWarnMeters", BUMP_WARN), ("warnMeters", WARN),
                       ("clusterMeters", CLUSTER), ("bumpQuietMeters", BUMP_QUIET)):
         assert _num(decl_body(ann, "struct RoadHazardAnnouncer"), name) == val, name
+    assert _num(decl_body(ann, "struct RoadHazardAnnouncer"), "forgetMeters") == FORGET
     vals = re.search(r"bumpValues: Set<String> = \[(.*?)\]", svc, re.S).group(1)
     assert set(re.findall(r'"(\w+)"', vals)) == BUMP_VALUES
     kind_body = strip_comments(decl_body(svc, "static func kind(tags:"))
@@ -250,11 +264,18 @@ def test_mirror_constants_match_swift():
 
 def test_hazards_ride_in_the_camera_query_and_cache():
     svc = strip_comments(_src("RideAlerts/SpeedCameraService.swift"))
-    fetch = decl_body(svc, "private func fetch(box: BBox) async throws -> SpeedCameraData")
+    fetch = decl_body(svc, "private func fetch(box: BBox, hazards withHazards: Bool = true) async throws -> SpeedCameraData")
     assert fetch.count("overpass(") == 1, "one request for cameras + hazards"
     for needle in ('node["traffic_calming"]', 'node["railway"="level_crossing"]', 'node["ford"="yes"]',
-                   "box.areaKm2 <= Self.hazardMaxBoxKm2", "hazards: Self.makeHazards(elements)"):
+                   "withHazards && box.areaKm2 <= Self.hazardMaxBoxKm2", "hazards: Self.makeHazards(elements)"):
         assert needle in fetch, needle
+    # A dense box can time out with the hazard block: cameras alone, not cached.
+    along = decl_body(svc, "func camerasAlong(route coords:")
+    retry = along[along.index("} catch {"):]
+    assert "try? await fetch(box: box, hazards: false)" in retry and "saveCache" not in retry
+    # Free ride shows no hazards: none fetched, under a key of its own.
+    around = decl_body(svc, "func camerasAround(center:")
+    assert "fetch(box: box, hazards: false)" in around and 'box.cacheKey + "-cameras"' in around
     assert "private static let cacheSchema = 3" in svc
     assert "hazards: env.hazards ?? []" in svc and "hazards: data.hazards" in svc
     assert "hazards: hazards + other.hazards.filter" in svc
@@ -288,7 +309,8 @@ def test_voice_and_map_wiring():
         assert needle in emit, needle
     tick = loop[loop.index("if !isRerouting {"):]
     assert tick.index("emitCameraVoice()") < tick.index("emitHazardVoice(kind: kind, arrivingStep: arrivingStep)")
-    assert "hazardAnnouncer.reset()" in decl_body(loop, "func setRoadHazards(")
+    # A reroute / leg change hands the same hazards again: not re-armed.
+    assert "hazardAnnouncer.reset()" not in decl_body(loop, "func setRoadHazards(")
 
     app = strip_comments(_src("App/AppStatus.swift"))
     pf = decl_body(app, "func prefetchSpeedCameras(for route: MKRoute, extending: Bool = false)")
@@ -296,6 +318,12 @@ def test_voice_and_map_wiring():
     covered = pf[pf.index("if extending, speedCameraCoverage.contains"):]
     assert covered.index("installRoadHazards()") < covered.index("return")
     assert "dashNavSettings.speedCamerasEnabled || dashNavSettings.roadHazardsEnabled" in pf
+    # Re-matched to the new route before any fetch (old triangles gone).
+    fresh = pf[pf.index("if !extending {"):]
+    assert fresh.index("speedCameraCoverage = []") < fresh.index("installRoadHazards()") < fresh.index("guard dashNavSettings")
+    # Cameras off + a box over the hazard cap: no fetch at all.
+    assert pf.index("!dashNavSettings.speedCamerasEnabled, box.areaKm2 > SpeedCameraService.hazardMaxBoxKm2 { return }") \
+        < pf.index("speedCameraCoverage.append(box)")
     inst = decl_body(app, "private func installRoadHazards()")
     assert "RoadHazard.along(route: hazardRoute" in inst and "dashNavSettings.roadHazardsEnabled" in inst
     obs = decl_body(app, "private func observeSpeedCameraToggle()")

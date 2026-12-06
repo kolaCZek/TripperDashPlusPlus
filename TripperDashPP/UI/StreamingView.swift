@@ -402,7 +402,7 @@ private struct NavigationSettings: View {
             } header: {
                 Text("Alerts")
             } footer: {
-                Text("Speed cameras, road hazards (speed bumps, railway crossings, fords) and limits come from OpenStreetMap data. Coverage varies and untagged roads show no sign, so treat a missing sign as unknown, not zero."
+                Text("Speed cameras, road hazards (speed bumps, railway crossings, fords) and limits come from OpenStreetMap data. Road hazards: on routes up to about 70 km across, not in free ride. Coverage varies and untagged roads show no sign, so treat a missing sign as unknown, not zero."
                      + (status.dashNavSettings.voiceEnabled ? "" : " Turn on spoken turn-by-turn to hear them too."))
             }
 
@@ -708,7 +708,7 @@ struct WhatsNewView: View {
 
     private let items: [(icon: String, title: String, text: String)] = [
         ("exclamationmark.triangle", "Road hazards",
-         "Speed bumps, railway crossings and fords on your route, on the dash map and, with voice guidance on, spoken. Settings → Navigation → Alerts."),
+         "Speed bumps, railway crossings and fords on routes up to about 70 km across, on the dash map and, with voice guidance on, spoken. Settings → Navigation → Alerts."),
     ]
 
     var body: some View {

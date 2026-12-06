@@ -3710,7 +3710,7 @@ nonisolated extension MapFrame {
     /// One upright road-hazard marker centred at `p`: the European warning
     /// sign (white triangle, red rim, white outline like the camera disc)
     /// with a black glyph: a hump for a speed bump, a St Andrew's cross for
-    /// a level crossing, two waves for a ford. 35 px wide, the camera disc's
+    /// a level crossing, two waves for a ford. 40 px wide, the camera disc's
     /// size, so both read at the same glance after H.264.
     private func drawHazardMarker(into ctx: CGContext, at p: CGPoint, kind: RoadHazard.Kind) {
         ctx.saveGState()

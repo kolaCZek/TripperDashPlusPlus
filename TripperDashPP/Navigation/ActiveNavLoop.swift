@@ -214,11 +214,12 @@ final class ActiveNavLoop {
         cameraAnnouncer.reset()
     }
 
-    /// Hazards on the current route; a fresh set re-arms the announcer, like
-    /// the cameras. `[]` (toggle off) silences them.
+    /// Hazards on the current route. `[]` (toggle off) silences them. Unlike
+    /// the cameras, a fresh set does NOT re-arm the announcer: a reroute or
+    /// leg change hands the same hazards again, and the bump just announced
+    /// must stay quiet (the announcer forgets hazards left behind itself).
     func setRoadHazards(_ hazards: [RoadHazard]) {
         roadHazards = hazards
-        hazardAnnouncer.reset()
     }
 
     private func tick() async {

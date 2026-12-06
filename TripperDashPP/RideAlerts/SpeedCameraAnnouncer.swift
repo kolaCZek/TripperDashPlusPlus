@@ -285,7 +285,7 @@ struct SpeedCameraAnnouncer {
 /// fix, the route ahead and the hazards on the route; returns the hazard to
 /// announce, or nil. Rules:
 ///   - Distance ALONG the route, like the cameras, and only hazards within
-///     `RoadHazard.maxLateralMeters` (25 m) of the line.
+///     `RoadHazard.maxLateralMeters` (15 m) of the line.
 ///   - Bumps at `bumpWarnMeters` (200 m: ~14 s at 50 km/h, the town speed
 ///     they sit at; earlier and the rider forgets it by the bump). Level
 ///     crossings and fords at `warnMeters` (400 m, the camera distance):
@@ -300,6 +300,9 @@ struct SpeedCameraAnnouncer {
 ///   - `skipCrossingNear`: the node of a MapKit railroad step, whose own
 ///     prompt already says "caution, railway crossing"; crossings within
 ///     `clusterMeters` of it stay silent.
+///   - A hazard is announced once, also across reroutes and leg changes
+///     (the same set is handed again); it is forgotten once the rider is
+///     `forgetMeters` (600 m) from it, so a later pass warns again.
 /// `onTick` handles the silent ones itself; the one it returns only counts
 /// once `didSpeak` is called, so a busy voice retries it on the next tick.
 struct RoadHazardAnnouncer {
@@ -307,6 +310,7 @@ struct RoadHazardAnnouncer {
     static let warnMeters: Double = 400
     static let clusterMeters: Double = 150
     static let bumpQuietMeters: Double = 500
+    static let forgetMeters: Double = 600
 
     /// Spoken or silenced since the last `reset()`.
     private var handled: [RoadHazard] = []
@@ -323,14 +327,21 @@ struct RoadHazardAnnouncer {
                          routeAhead: [(lat: Double, lon: Double)],
                          hazards: [RoadHazard],
                          skipCrossingNear: (lat: Double, lon: Double)? = nil) -> RoadHazard? {
+        // Only the first stretch: on a loop or out-and-back route the
+        // return leg would otherwise claim a hazard on the way out.
         let projection = RouteProjection(coords: routeAhead.map {
             RouteProjection.Point(latitude: $0.lat, longitude: $0.lon)
-        })
+        }, trimmedTo: Self.warnMeters + 200)
         guard projection.isUsable, riderLat.isFinite, riderLon.isFinite else { return nil }
         let rider = RouteProjection.Point(latitude: riderLat, longitude: riderLon)
         func meters(_ h: RoadHazard, _ lat: Double, _ lon: Double) -> Double {
             RouteProjection.haversineMeters(lat1: h.lat, lon1: h.lon, lat2: lat, lon2: lon)
         }
+        if !handled.isEmpty {
+            handled.removeAll { meters($0, riderLat, riderLon) > Self.forgetMeters }
+            handledIDs = Set(handled.map(\.id))
+        }
+        if let b = lastSpokenBump, meters(b, riderLat, riderLon) > Self.forgetMeters { lastSpokenBump = nil }
         // The straight line is never longer than the road, so this cheap
         // cut drops nothing in range before the O(route) projection.
         let inRange = hazards.compactMap { h -> (RoadHazard, Double)? in

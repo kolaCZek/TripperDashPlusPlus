@@ -168,7 +168,7 @@ enum VoicePhrase {
         case .ford: return lex.ford
         case .levelCrossing:
             let s = lex.action(.railroad)
-            return s.prefix(1).uppercased() + String(s.dropFirst()) + "."
+            return s.prefix(1).uppercased() + String(s.dropFirst()) + (language == .hindi ? "।" : ".")
         }
     }
 

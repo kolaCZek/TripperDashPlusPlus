@@ -92,9 +92,11 @@ nonisolated struct RoadHazard: Equatable, Sendable, Codable {
 
     /// Max distance (m) of a hazard node from the route line to count as
     /// on it. The node sits on the OSM centreline, the MapKit line within a
-    /// few metres of it; 25 m (not the cameras' 60 m, which sit on poles and
-    /// across dual carriageways) keeps the bumps of a parallel street out.
-    static let maxLateralMeters: Double = 25
+    /// few metres of it; 15 m (not the cameras' 60 m, which sit on poles and
+    /// across dual carriageways) keeps out the bumps of a parallel street,
+    /// of the other carriageway, and the side-street crossings of a railway
+    /// running beside the road. ponytail: not tuned on a ride yet.
+    static let maxLateralMeters: Double = 15
 
     /// `traffic_calming` values that lift or drop the wheel: what a rider
     /// feels. Left out: horizontal calming (chicane, choker, island), only
@@ -115,7 +117,7 @@ nonisolated struct RoadHazard: Equatable, Sendable, Codable {
     }
 
     /// Hazards within `maxMeters` of the route polyline. The fetch box holds
-    /// every bump in every town it covers (8k nodes for a Praha–Brno box), so
+    /// every bump in every town it covers (6.7k nodes for the Praha–Plzeň box), so
     /// the map and the announcer only get the ones on this route. Grid of
     /// 0.001° cells (≥ 38 m up to 70° N, more than `maxMeters`) over the route
     /// densified to ≤ 10 m steps; a hazard checks its own and the 8 adjacent
@@ -211,6 +213,8 @@ actor SpeedCameraService {
     private static let cacheTTL: TimeInterval = 30 * 24 * 3600
     /// Bump when `fetch`'s query shape changes (2: section `device` nodes,
     /// 3: road hazards — older caches have none, so they count as a miss).
+    /// Also bump it when raising `hazardMaxBoxKm2`: a box over the old cap is
+    /// cached as complete with no hazards.
     private static let cacheSchema = 3
 
     private lazy var session: URLSession = {
@@ -248,6 +252,15 @@ actor SpeedCameraService {
             return data
         } catch {
             log.warning("Speed cameras fetch failed: \(String(describing: error), privacy: .public)")
+            // The hazard block can push a dense box (a whole conurbation)
+            // past the server timeout, cameras and all: ask for the cameras
+            // alone, not cached, so the next ride asks for the hazards again.
+            // ponytail: this ride then has no hazards; return a `complete`
+            // flag and keep retrying them if a log shows this happening.
+            if box.areaKm2 <= Self.hazardMaxBoxKm2, let data = try? await fetch(box: box, hazards: false) {
+                log.info("Speed cameras: fetched \(data.cameras.count, privacy: .public) without hazards for \(key, privacy: .private)")
+                return data
+            }
             return cached?.data
         }
     }
@@ -266,7 +279,9 @@ actor SpeedCameraService {
                        radiusMeters: Double) async -> [SpeedCamera] {
         guard center.latitude.isFinite, center.longitude.isFinite else { return [] }
         let box = Self.boundingBox(around: center, radiusMeters: radiusMeters)
-        let key = box.cacheKey
+        // Free ride shows no hazards, so it doesn't fetch them; its own key
+        // keeps that hazard-less answer out of a route's cache.
+        let key = box.cacheKey + "-cameras"
 
         // Section devices are cameras too, so an older-schema cache is
         // re-fetched here as well; it still serves as the offline fallback.
@@ -277,7 +292,7 @@ actor SpeedCameraService {
         }
 
         do {
-            let data = try await fetch(box: box)
+            let data = try await fetch(box: box, hazards: false)
             saveCache(key: key, data: data)
             log.info("Speed cameras (around): fetched \(data.cameras.count, privacy: .public) for \(key, privacy: .private)")
             return data.cameras
@@ -332,9 +347,9 @@ actor SpeedCameraService {
     /// `device` nodes; bare `from` / `to` nodes are not cameras.
     /// `traffic_calming` is fetched by key and its value filtered here
     /// (`RoadHazard.kind`): that is the query shape measured above.
-    private func fetch(box: BBox) async throws -> SpeedCameraData {
+    private func fetch(box: BBox, hazards withHazards: Bool = true) async throws -> SpeedCameraData {
         let bbox = "(\(box.south),\(box.west),\(box.north),\(box.east))"
-        let hazards = box.areaKm2 <= Self.hazardMaxBoxKm2 ? """
+        let hazards = withHazards && box.areaKm2 <= Self.hazardMaxBoxKm2 ? """
         (node["traffic_calming"]\(bbox); node["railway"="level_crossing"]\(bbox); node["ford"="yes"]\(bbox););
         out body;
         """ : ""

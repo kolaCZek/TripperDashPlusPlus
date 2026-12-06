@@ -2508,6 +2508,9 @@ final class AppStatus {
             speedCameraData = .empty
             speedCameraCoverage = []
         }
+        // Re-match to the new route now, not only when a fetch lands (it may
+        // never): no triangles of the last ride or of the old route.
+        installRoadHazards()
         guard dashNavSettings.speedCamerasEnabled || dashNavSettings.roadHazardsEnabled else {
             speedCameraGeneration += 1
             speedCameraData = .empty
@@ -2522,6 +2525,8 @@ final class AppStatus {
         // route) doesn't queue a duplicate fetch of the same corridor.
         let box = SpeedCameraService.boundingBox(of: coords,
                                                  bufferMeters: SpeedCameraService.corridorBufferMeters)
+        // Cameras off and a box too big for hazards: nothing to fetch.
+        if !dashNavSettings.speedCamerasEnabled, box.areaKm2 > SpeedCameraService.hazardMaxBoxKm2 { return }
         speedCameraCoverage.append(box)
         let generation = speedCameraGeneration
         // Extending fetches don't cancel each other (or the start fetch):

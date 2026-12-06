@@ -431,7 +431,8 @@ struct RoadHazardTests {
     @Test func onlyHazardsOnTheRouteAreKept() {
         let kept = RoadHazard.along(route: route, [
             bump(1, 0.005),             // on the line
-            bump(2, 0.005, 0.00028),    // ~20 m off: same road, other lane
+            bump(2, 0.005, 0.00014),    // ~10 m off: same road, other lane
+            bump(5, 0.005, 0.00028),    // ~20 m off: the other carriageway
             bump(3, 0.005, 0.00084),    // ~60 m off: the parallel street
             bump(4, 0.03),              // past the route's end
         ])
@@ -523,6 +524,28 @@ struct RoadHazardTests {
         #expect(after == nil)
     }
 
+    @Test func announcedHazardStaysQuietUntilLeftBehind() {
+        var a = RoadHazardAnnouncer()
+        let b = bump(1, 0.0017)
+        #expect(a.onTick(riderLat: 50.0, riderLon: 14.0, routeAhead: route, hazards: [b])?.id == 1)
+        a.didSpeak(b)
+        // A reroute hands the same hazard again, the rider still near it: quiet.
+        #expect(a.onTick(riderLat: 50.0001, riderLon: 14.0, routeAhead: route, hazards: [b]) == nil)
+        // ~700 m past it it is forgotten; a later ride towards it warns again.
+        _ = a.onTick(riderLat: 50.008, riderLon: 14.0, routeAhead: route, hazards: [b])
+        #expect(a.onTick(riderLat: 50.0, riderLon: 14.0, routeAhead: route, hazards: [b])?.id == 1)
+    }
+
+    @Test func outAndBackLegDoesNotHideTheWayOut() {
+        // Out ~700 m and back, the return line ~1.4 m east (MapKit draws
+        // the two directions apart): the bump on the way out sits exactly on
+        // the return line, and must not be projected onto it (~1.2 km ahead).
+        let outAndBack = [(lat: 50.0, lon: 14.0), (lat: 50.0063, lon: 14.0), (lat: 50.0, lon: 14.00002)]
+        var a = RoadHazardAnnouncer()
+        #expect(a.onTick(riderLat: 50.0, riderLon: 14.0, routeAhead: outAndBack,
+                         hazards: [bump(1, 0.0015, 0.00002)])?.id == 1)
+    }
+
     @Test func hazardTogglesDefaultOnForOlderSettings() {
         let d = UserDefaults(suiteName: "test.hazards.\(UUID().uuidString)")!
         // A blob written before the hazard toggles existed (imperial proves it decoded).
@@ -541,6 +564,7 @@ struct RoadHazardTests {
         #expect(VoicePhrase.roadHazard(.levelCrossing, language: .english) == "Caution, railway crossing.")
         #expect(VoicePhrase.roadHazard(.levelCrossing, language: .czech) == "Pozor, železniční přejezd.")
         #expect(VoicePhrase.roadHazard(.ford, language: .czech) == "Pozor, brod.")
+        #expect(VoicePhrase.roadHazard(.levelCrossing, language: .hindi).hasSuffix("।"))
         for lang in VoiceLanguage.allCases {
             for kind in [RoadHazard.Kind.bump, .levelCrossing, .ford] {
                 #expect(VoicePhrase.roadHazard(kind, language: lang).count > 4, "\(lang.rawValue) \(kind)")
