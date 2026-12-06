@@ -264,18 +264,19 @@ def test_mirror_constants_match_swift():
 
 def test_hazards_ride_in_the_camera_query_and_cache():
     svc = strip_comments(_src("RideAlerts/SpeedCameraService.swift"))
-    fetch = decl_body(svc, "private func fetch(box: BBox, hazards withHazards: Bool = true) async throws -> SpeedCameraData")
+    fetch = decl_body(svc, "private func fetch(box: BBox, hazards kinds: Set<RoadHazard.Kind> = Set(RoadHazard.Kind.allCases))")
     assert fetch.count("overpass(") == 1, "one request for cameras + hazards"
     for needle in ('node["traffic_calming"]', 'node["railway"="level_crossing"]', 'node["ford"="yes"]',
-                   "withHazards && box.areaKm2 <= Self.hazardMaxBoxKm2", "hazards: Self.makeHazards(elements)"):
+                   "!union.isEmpty && box.areaKm2 <= Self.hazardMaxBoxKm2", "hazards: Self.makeHazards(elements)"):
         assert needle in fetch, needle
     # A dense box can time out with the hazard block: cameras alone, not cached.
     along = decl_body(svc, "func camerasAlong(route coords:")
     retry = along[along.index("} catch {"):]
-    assert "try? await fetch(box: box, hazards: false)" in retry and "saveCache" not in retry
-    # Free ride shows no hazards: none fetched, under a key of its own.
+    assert "try? await fetch(box: box, hazards: [])" in retry and "saveCache" not in retry
+    # Free ride: crossings and fords around the rider, no bumps (a town's
+    # every side street), under a key of its own.
     around = decl_body(svc, "func camerasAround(center:")
-    assert "fetch(box: box, hazards: false)" in around and 'box.cacheKey + "-cameras"' in around
+    assert "fetch(box: box, hazards: [.levelCrossing, .ford])" in around and 'box.cacheKey + "-around"' in around
     assert "private static let cacheSchema = 3" in svc
     assert "hazards: env.hazards ?? []" in svc and "hazards: data.hazards" in svc
     assert "hazards: hazards + other.hazards.filter" in svc
@@ -283,7 +284,8 @@ def test_hazards_ride_in_the_camera_query_and_cache():
 
 def test_settings_default_on_and_decode_old_blobs():
     s = _src("Navigation/Models/DashNavSettings.swift")
-    for name in ("roadHazardsEnabled", "voiceRoadHazardsEnabled"):
+    for name in ("roadHazardsEnabled", "voiceRoadHazardsEnabled",
+                 "hazardBumpsEnabled", "hazardCrossingsEnabled", "hazardFordsEnabled"):
         assert f"var {name}: Bool = true" in s
         assert f"var {name}: Bool?" in s
         assert f"self.{name} = p.{name} ?? true" in s
@@ -294,6 +296,7 @@ def test_toggles_sit_with_the_camera_toggles():
     ui = strip_comments(_src("UI/StreamingView.swift"))
     nav = decl_body(ui, "private struct NavigationSettings: View")
     order = ['Text("Speed cameras")', 'Text("Speak speed-camera alerts")', 'Text("Road hazards")',
+             'Label("Speed bumps"', 'Label("Railway crossings"', 'Label("Fords"',
              'Text("Speak road-hazard alerts")', 'Picker("Speed limit"']
     assert [nav.index(x) for x in order] == sorted(nav.index(x) for x in order)
     speak = nav[:nav.index('Text("Speak road-hazard alerts")')]
@@ -326,6 +329,14 @@ def test_voice_and_map_wiring():
         < pf.index("speedCameraCoverage.append(box)")
     inst = decl_body(app, "private func installRoadHazards()")
     assert "RoadHazard.along(route: hazardRoute" in inst and "dashNavSettings.roadHazardsEnabled" in inst
+    # Only the ticked kinds reach the map and the voice, on a route and in free ride.
+    assert "speedCameraData.hazards.filter { kinds.contains($0.kind) }" in inst
+    kinds = decl_body(app, "private var shownHazardKinds: Set<RoadHazard.Kind>")
+    for flag, kind in (("hazardBumpsEnabled", ".bump"), ("hazardCrossingsEnabled", ".levelCrossing"),
+                       ("hazardFordsEnabled", ".ford")):
+        assert f"if s.{flag} {{ kinds.insert({kind}) }}" in kinds, flag
+    free = decl_body(app, "private func prefetchFreeRideCameras(around center: CLLocationCoordinate2D)")
+    assert "setRoadHazards(data.hazards.filter { kinds.contains($0.kind) })" in free
     obs = decl_body(app, "private func observeSpeedCameraToggle()")
     assert "_ = dashNavSettings.roadHazardsEnabled" in obs
 

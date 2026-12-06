@@ -85,7 +85,7 @@ nonisolated struct SpeedSection: Equatable, Sendable {
 /// a ford. Announced along the route (`RoadHazardAnnouncer`) and drawn as
 /// a warning-triangle pictograph on the dash map.
 nonisolated struct RoadHazard: Equatable, Sendable, Codable {
-    enum Kind: String, Codable, Sendable { case bump, levelCrossing, ford }
+    enum Kind: String, Codable, Sendable, CaseIterable { case bump, levelCrossing, ford }
     let id: Int64
     let lat: Double, lon: Double
     let kind: Kind
@@ -257,7 +257,7 @@ actor SpeedCameraService {
             // alone, not cached, so the next ride asks for the hazards again.
             // ponytail: this ride then has no hazards; return a `complete`
             // flag and keep retrying them if a log shows this happening.
-            if box.areaKm2 <= Self.hazardMaxBoxKm2, let data = try? await fetch(box: box, hazards: false) {
+            if box.areaKm2 <= Self.hazardMaxBoxKm2, let data = try? await fetch(box: box, hazards: []) {
                 log.info("Speed cameras: fetched \(data.cameras.count, privacy: .public) without hazards for \(key, privacy: .private)")
                 return data
             }
@@ -267,38 +267,39 @@ actor SpeedCameraService {
 
     // MARK: - Network
 
-    /// Fetch every speed camera within a square bbox of `radiusMeters`
-    /// around `center`. Used by FREE-RIDE (`AppStatus.refreshFreeRideAlerts`),
-    /// which has no route corridor to query along — instead it shows all
-    /// cameras in the rider's vicinity on the map (map overlay only, NO
-    /// voice: free-ride has no turn-by-turn, so the announcer is never
-    /// fed this set). Same fetch / disk-cache / `makeCameras` path as
-    /// `camerasAlong`; only the bbox construction differs (a square around
-    /// a point vs. a route corridor). Returns `[]` on total failure.
+    /// Fetch every speed camera, railway level crossing and ford within a
+    /// square bbox of `radiusMeters` around `center`. Used by FREE-RIDE
+    /// (`AppStatus.refreshFreeRideAlerts`), which has no route corridor to
+    /// query along — instead it shows them all in the rider's vicinity on
+    /// the map (map overlay only, NO voice: free-ride has no turn-by-turn,
+    /// so the announcer is never fed this set). No speed bumps: without a
+    /// route every side street's bumps would be drawn (thousands in a town).
+    /// Same fetch / disk-cache / `makeCameras` path as `camerasAlong`; only
+    /// the bbox construction differs (a square around a point vs. a route
+    /// corridor). Returns `.empty` on total failure.
     func camerasAround(center: CLLocationCoordinate2D,
-                       radiusMeters: Double) async -> [SpeedCamera] {
-        guard center.latitude.isFinite, center.longitude.isFinite else { return [] }
+                       radiusMeters: Double) async -> SpeedCameraData {
+        guard center.latitude.isFinite, center.longitude.isFinite else { return .empty }
         let box = Self.boundingBox(around: center, radiusMeters: radiusMeters)
-        // Free ride shows no hazards, so it doesn't fetch them; its own key
-        // keeps that hazard-less answer out of a route's cache.
-        let key = box.cacheKey + "-cameras"
+        // Its own key: this answer has no bumps, a route's must.
+        let key = box.cacheKey + "-around"
 
         // Section devices are cameras too, so an older-schema cache is
         // re-fetched here as well; it still serves as the offline fallback.
         let cached = loadCache(key: key)
         if let cached, cached.complete {
-            log.info("Speed cameras (around): disk-cache hit \(key, privacy: .private) (\(cached.data.cameras.count, privacy: .public))")
-            return cached.data.cameras
+            log.info("Speed cameras (around): disk-cache hit \(key, privacy: .private) (\(cached.data.cameras.count, privacy: .public) + \(cached.data.hazards.count, privacy: .public) hazards)")
+            return cached.data
         }
 
         do {
-            let data = try await fetch(box: box, hazards: false)
+            let data = try await fetch(box: box, hazards: [.levelCrossing, .ford])
             saveCache(key: key, data: data)
-            log.info("Speed cameras (around): fetched \(data.cameras.count, privacy: .public) for \(key, privacy: .private)")
-            return data.cameras
+            log.info("Speed cameras (around): fetched \(data.cameras.count, privacy: .public) + \(data.hazards.count, privacy: .public) hazards for \(key, privacy: .private)")
+            return data
         } catch {
             log.warning("Speed cameras (around) fetch failed: \(String(describing: error), privacy: .public)")
-            return cached?.data.cameras ?? []
+            return cached?.data ?? .empty
         }
     }
 
@@ -347,10 +348,14 @@ actor SpeedCameraService {
     /// `device` nodes; bare `from` / `to` nodes are not cameras.
     /// `traffic_calming` is fetched by key and its value filtered here
     /// (`RoadHazard.kind`): that is the query shape measured above.
-    private func fetch(box: BBox, hazards withHazards: Bool = true) async throws -> SpeedCameraData {
+    private func fetch(box: BBox, hazards kinds: Set<RoadHazard.Kind> = Set(RoadHazard.Kind.allCases)) async throws -> SpeedCameraData {
         let bbox = "(\(box.south),\(box.west),\(box.north),\(box.east))"
-        let hazards = withHazards && box.areaKm2 <= Self.hazardMaxBoxKm2 ? """
-        (node["traffic_calming"]\(bbox); node["railway"="level_crossing"]\(bbox); node["ford"="yes"]\(bbox););
+        let filters: [(RoadHazard.Kind, String)] = [(.bump, #"node["traffic_calming"]"#),
+                                                    (.levelCrossing, #"node["railway"="level_crossing"]"#),
+                                                    (.ford, #"node["ford"="yes"]"#)]
+        let union = filters.filter { kinds.contains($0.0) }.map { $0.1 + bbox + ";" }.joined(separator: " ")
+        let hazards = !union.isEmpty && box.areaKm2 <= Self.hazardMaxBoxKm2 ? """
+        (\(union));
         out body;
         """ : ""
         let query = """

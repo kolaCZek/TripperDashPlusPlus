@@ -238,6 +238,18 @@ final class DashNavSettings {
         didSet { persist() }
     }
 
+    /// Which hazard kinds to show and speak (`roadHazardsEnabled` gates all
+    /// three). All default ON.
+    var hazardBumpsEnabled: Bool = true {
+        didSet { persist() }
+    }
+    var hazardCrossingsEnabled: Bool = true {
+        didSet { persist() }
+    }
+    var hazardFordsEnabled: Bool = true {
+        didSet { persist() }
+    }
+
     /// Also speak "Speed limit N" once when the rider goes over the posted
     /// limit (same over-limit state as the dash sign, see
     /// `SpeedLimitWarner`). Needs `voiceEnabled` and a speed-limit sign that
@@ -537,6 +549,9 @@ final class DashNavSettings {
         var voiceFewerPrompts: Bool?
         var roadHazardsEnabled: Bool?
         var voiceRoadHazardsEnabled: Bool?
+        var hazardBumpsEnabled: Bool?
+        var hazardCrossingsEnabled: Bool?
+        var hazardFordsEnabled: Bool?
         var trafficRerouteEnabled: Bool?
         var trafficRerouteSavingSeconds: TimeInterval?
         var progressBarEnabled: Bool?
@@ -572,6 +587,9 @@ final class DashNavSettings {
         self.voiceFewerPrompts = p.voiceFewerPrompts ?? false
         self.roadHazardsEnabled = p.roadHazardsEnabled ?? true
         self.voiceRoadHazardsEnabled = p.voiceRoadHazardsEnabled ?? true
+        self.hazardBumpsEnabled = p.hazardBumpsEnabled ?? true
+        self.hazardCrossingsEnabled = p.hazardCrossingsEnabled ?? true
+        self.hazardFordsEnabled = p.hazardFordsEnabled ?? true
         self.trafficRerouteEnabled = p.trafficRerouteEnabled ?? false
         self.trafficRerouteSavingSeconds = p.trafficRerouteSavingSeconds ?? 300
         self.bottomRow = BottomRow.resolve(p.bottomRow, legacyProgressBar: p.progressBarEnabled)
@@ -596,6 +614,9 @@ final class DashNavSettings {
             voiceFewerPrompts: voiceFewerPrompts,
             roadHazardsEnabled: roadHazardsEnabled,
             voiceRoadHazardsEnabled: voiceRoadHazardsEnabled,
+            hazardBumpsEnabled: hazardBumpsEnabled,
+            hazardCrossingsEnabled: hazardCrossingsEnabled,
+            hazardFordsEnabled: hazardFordsEnabled,
             trafficRerouteEnabled: trafficRerouteEnabled,
             trafficRerouteSavingSeconds: trafficRerouteSavingSeconds,
             // Still written so a downgrade to 1.0.5 keeps the bar choice.
