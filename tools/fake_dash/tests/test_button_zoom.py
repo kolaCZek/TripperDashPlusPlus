@@ -153,7 +153,12 @@ def test_volume_codes_and_swift_routing():
     assert "case .volumeDown:\n                self.dashMediaControl.changeVolume(up: false)" in app
     media = (root / "TripperDashPP" / "Tripper" / "DashMediaControl.swift").read_text()
     change = media.split("func changeVolume(up: Bool)", 1)[1].split("\n    }\n", 1)[0]
-    assert "min(1, max(0, player.volume + Float(up ? 1 : -1) / 16))" in change
+    assert "let target = min(1, max(0, before + Float(up ? 1 : -1) / 16))" in change
+    # `volume` is unavailable to Swift (CI: "'volume' is unavailable in iOS"):
+    # KVC only, guarded so a missing property can't raise an ObjC exception.
+    assert "player.volume" not in change
+    assert change.index('player.responds(to: NSSelectorFromString("setVolume:"))') < change.index('player.setValue(target, forKey: "volume")')
+    assert change.index('player.responds(to: NSSelectorFromString("volume"))') < change.index('player.value(forKey: "volume")')
 
 
 def test_swift_dashbutton_enum_has_context_cases():

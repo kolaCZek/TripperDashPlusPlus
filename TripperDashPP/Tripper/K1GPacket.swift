@@ -612,7 +612,6 @@ extension K1GPacket {
     /// the official app shows it toggling play/pause for this code, and
     /// which dash control sends it is unverified (likely the now-playing
     /// click). Before it was mapped it was acked and dropped as unmapped.
-    /// 0x06 / 0x07 (volume up / down, same source) stay unmapped: acked only.
     enum DashButton: UInt8, Equatable, Sendable {
         case right         = 0x13
         case left          = 0x14
