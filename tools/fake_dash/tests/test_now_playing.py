@@ -187,3 +187,15 @@ def test_swift_leaves_other_apps_audio_alone_and_retries_failed_sends():
     assert send.index("lastMusic = now") < send.index("musicUnknown = false")
     flow = _src("Tripper/BikeLink.swift").split("private func runConnectFlow(", 1)[1].split("let s = DashSocket(", 1)[0]
     assert "musicUnknown = false" in flow
+
+
+def test_swift_music_observer_runs_on_main_without_a_task():
+    # A `Task { @MainActor in self?... }` inside the observer captures the
+    # weak `self` var in concurrently-executing code (Swift 6 error, Xcode
+    # warning on 1.2.0 build 2). The observer is on `queue: .main`, so assume
+    # the main actor instead, like DeviceTelemetry.
+    media = _src("Tripper/DashMediaControl.swift")
+    init = media.split("init() {", 1)[1].split("\n    }\n", 1)[0]
+    assert "queue: .main) { [weak self] _ in" in init
+    assert "MainActor.assumeIsolated { self?.onChange?() }" in init
+    assert "Task {" not in init
