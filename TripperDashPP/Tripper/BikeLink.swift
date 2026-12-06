@@ -1114,6 +1114,7 @@ final class BikeLink {
     func renewReconnectBudget() {
         guard state == .reconnecting else { return }
         reconnectDeadline = Date().addingTimeInterval(K1G.reconnectMaxDuration)
+        log.info("Reconnect budget renewed — \(Int(K1G.reconnectMaxDuration), privacy: .public) s from now")
     }
 
     /// A `.connected` link the dash stopped answering (the app was suspended

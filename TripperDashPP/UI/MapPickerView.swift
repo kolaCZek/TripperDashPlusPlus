@@ -188,7 +188,7 @@ struct MapPickerView: View {
                 case .transitioning: transitioningBody
                 }
 
-                if case .error = status.bikeLink.state, let err = status.lastError {
+                if let err = linkErrorText {
                     VStack {
                         Spacer()
                         Text(err)
@@ -1041,12 +1041,18 @@ struct MapPickerView: View {
         // Hold-to-stop: a gloved or mount-bumped tap must not end the ride
         // (no undo — re-plan, new MKDirections, new prerender).
         case (.navigating, _):
-            HoldToConfirmButton(title: "Hold to stop navigation", spokenTitle: "Stop navigation",
-                                systemImage: "stop.circle.fill") { stopNavigation() }
+            VStack(spacing: 8) {
+                rideConnectControl
+                HoldToConfirmButton(title: "Hold to stop navigation", spokenTitle: "Stop navigation",
+                                    systemImage: "stop.circle.fill") { stopNavigation() }
+            }
 
         case (.freeRiding, _):
-            HoldToConfirmButton(title: "Hold to stop free ride", spokenTitle: "Stop free ride",
-                                systemImage: "stop.circle.fill") { status.stopFreeRide() }
+            VStack(spacing: 8) {
+                rideConnectControl
+                HoldToConfirmButton(title: "Hold to stop free ride", spokenTitle: "Stop free ride",
+                                    systemImage: "stop.circle.fill") { status.stopFreeRide() }
+            }
 
         // Connection-in-progress takes precedence over the planning UI:
         // a rider who tapped "Connect & start navigation" from the plan screen must
@@ -1133,6 +1139,42 @@ struct MapPickerView: View {
                 Button(bike.displayName) { beginConnect(to: bike) }
             }
             Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    /// Mid-ride (navigating / free ride) with the link down or still
+    /// reconnecting: Connect above Stop. The bar used to show Stop only, so
+    /// getting the dash back by hand meant ending the ride first (TestFlight
+    /// report). `connect(to:)` joins the bike's Wi-Fi, which the reconnect
+    /// loop never forces, and `.connected` puts the ride back on the dash
+    /// (`AppStatus.observeBikeLink`).
+    static func offersConnectMidRide(_ state: BikeLink.LinkState) -> Bool {
+        switch state {
+        case .idle, .error, .reconnecting: true
+        case .connecting, .handshaking, .connected: false
+        }
+    }
+
+    /// The red pill: the link error, or why a mid-reconnect join failed
+    /// (only while still reconnecting).
+    private var linkErrorText: String? {
+        switch status.bikeLink.state {
+        case .error: status.lastError
+        case .reconnecting: status.rejoinFailure
+        default: nil
+        }
+    }
+
+    @ViewBuilder
+    private var rideConnectControl: some View {
+        if status.rejoinInFlight {
+            HStack { ProgressView(); Text("Joining Wi-Fi…") }
+                .frame(maxWidth: .infinity).padding()
+                .background(Color.yellow.opacity(0.15))
+        } else if Self.offersConnectMidRide(status.bikeLink.state) {
+            connectControl
+        } else if status.bikeLink.state == .connecting || status.bikeLink.state == .handshaking {
+            connectingControl
         }
     }
 
