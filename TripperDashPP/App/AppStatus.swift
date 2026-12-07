@@ -2584,8 +2584,13 @@ final class AppStatus {
                 try? await Task.sleep(for: .seconds(retryDelay))
                 retryDelay = min(retryDelay * 2, AppStatus.speedLimitRetryMaxSeconds)
                 guard !Task.isCancelled, generation == self.speedCameraGeneration,
-                      self.activeNavigator.isNavigating,
-                      self.dashNavSettings.speedCamerasEnabled else { return }
+                      self.activeNavigator.isNavigating else { return }
+                // Cameras off: release the claim, so turning them back on
+                // takes the fetch path instead of a covered no-op.
+                guard self.dashNavSettings.speedCamerasEnabled else {
+                    self.speedCameraCoverage.removeAll { $0 == box }
+                    return
+                }
             }
         }
         if !extending { speedCameraPrefetchTask = task }
@@ -2850,9 +2855,9 @@ final class AppStatus {
     }
 
     /// The camera and the road-hazard toggles. Mid-ride, inside the covered
-    /// area a flip only re-filters what was fetched (and fetches the hazard
-    /// pieces not yet in); outside it, or with both layers off, it re-runs
-    /// the fetch.
+    /// area (cameras off: always, while a kind is shown) a flip only
+    /// re-filters what was fetched and fetches the hazard pieces not yet in;
+    /// outside it, or with both layers off, it re-runs the fetch.
     private func observeSpeedCameraToggle() {
         withObservationTracking {
             _ = dashNavSettings.speedCamerasEnabled
@@ -2885,7 +2890,9 @@ final class AppStatus {
                         self.installRoadHazards()
                         self.prefetchHazardPieces()   // hazards turned on
                     } else {
-                        self.prefetchSpeedCameras(for: route)
+                        // Cameras turned on with hazards shown: add the
+                        // cameras, keep the hazards (no fresh start).
+                        self.prefetchSpeedCameras(for: route, extending: !self.shownHazardKinds.isEmpty)
                     }
                 } else if self.isFreeRiding {
                     // A layer turned off goes at once; the next fix refetches

@@ -412,7 +412,7 @@ def test_voice_and_map_wiring():
     # Fetch only for a layer that shows something: cameras, or a ticked kind.
     assert "guard dashNavSettings.speedCamerasEnabled || !shownHazardKinds.isEmpty else {" in pf
     # The camera retry is for the cameras only (the route query has no hazards).
-    assert "self.dashNavSettings.speedCamerasEnabled else { return }" in pf
+    assert "guard self.dashNavSettings.speedCamerasEnabled else {" in pf
     # Re-matched to the new route before any fetch (old triangles gone).
     fresh = pf[pf.index("if !extending {"):]
     assert fresh.index("speedCameraCoverage = []") < fresh.index("installRoadHazards()") < fresh.index("guard dashNavSettings")
@@ -438,9 +438,15 @@ def test_voice_and_map_wiring():
                    "with: SpeedCameraData(cameras: [], sections: [], hazards: hazards))"):
         assert needle in hp, needle
     assert hp.index("if !self.hazardRoute.contains") < hp.index("await SpeedCameraService.shared.hazards(in: box)")
+    # Each piece leaves `pending` on both paths (else the skip spins the main
+    # actor with no await, and a merged piece is fetched forever).
+    skip = hp[hp.index("if !self.hazardRoute.contains"):]
+    assert skip.index("pending.removeFirst()") < skip.index("continue")
+    merged = hp[hp.index("with: SpeedCameraData(cameras: [], sections: [], hazards: hazards))"):]
+    assert merged.index("self.installRoadHazards()") < merged.index("pending.removeFirst()") < merged.index("if pending.isEmpty { return }")
     # A hazard kind turned on mid-ride inside the covered area fetches its pieces.
     obs = decl_body(app, "private func observeSpeedCameraToggle()")
-    assert obs.index("self.installRoadHazards()") < obs.index("self.prefetchHazardPieces()") < obs.index("self.prefetchSpeedCameras(for: route)")
+    assert obs.index("self.installRoadHazards()") < obs.index("self.prefetchHazardPieces()") < obs.index("self.prefetchSpeedCameras(for: route")
     # A ride's end re-arms the hazard announcer (not a reroute: setRoadHazards).
     assert loop.count("cameraAnnouncer.reset()\n        hazardAnnouncer.reset()") == 1
     assert loop.count("cameraAnnouncer.reset()\n            hazardAnnouncer.reset()") == 1
@@ -473,8 +479,10 @@ def test_voice_and_map_wiring():
     # re-armed the camera voice and emptied the section panel).
     nav = obs[obs.index("if self.activeNavigator.isNavigating"):obs.index("} else if self.isFreeRiding")]
     covered = nav[nav.index("? self.speedCameraCoverage.contains"):]
-    assert covered.index("self.installRoadHazards()") < covered.index("} else {") < covered.index("self.prefetchSpeedCameras(for: route)")
+    assert covered.index("self.installRoadHazards()") < covered.index("} else {") < covered.index("self.prefetchSpeedCameras(for: route")
     assert "self.dashNavSettings.speedCamerasEnabled ? self.speedCameraData.cameras : []" in covered
+    # Cameras turned on with hazards shown: added, the hazards kept.
+    assert "self.prefetchSpeedCameras(for: route, extending: !self.shownHazardKinds.isEmpty)" in covered
     # Cameras on: covered = inside the camera coverage; cameras off: a kind
     # shown is enough (the pieces track their own claims). Both layers off
     # takes the fetch path (it clears the coverage).

@@ -1151,14 +1151,17 @@ def test_nav_camera_fetch_retries_after_total_failure():
     ok = loop.index("if let fetched {")
     sleep = loop.index("try? await Task.sleep(for: .seconds(retryDelay))")
     back = loop.index("retryDelay = min(retryDelay * 2, AppStatus.speedLimitRetryMaxSeconds)")
-    stop = loop.index("self.activeNavigator.isNavigating,")
+    stop = loop.index("self.activeNavigator.isNavigating else { return }")
     assert fetch < gen < ok < sleep < back < stop
-    # Cameras only (the hazards come per piece): retry while they are on.
-    assert "self.dashNavSettings.speedCamerasEnabled else { return }" in loop[stop:]
+    # Cameras only (the hazards come per piece): retry while they are on;
+    # turned off, the claim goes, so turning them on fetches again.
+    off = loop[loop.index("guard self.dashNavSettings.speedCamerasEnabled else {"):]
+    assert off.index("self.speedCameraCoverage.removeAll { $0 == box }") < off.index("return")
     assert "guard !Task.isCancelled, generation == self.speedCameraGeneration," in loop[back:]
     # Success returns; the claim is no longer released on failure.
     assert "return" in loop[ok:sleep]
-    assert "speedCameraCoverage.removeAll" not in body
+    # ... except with cameras turned off (above).
+    assert body.count("speedCameraCoverage.removeAll") == 1
 
 
 def test_overpass_logs_every_mirror_failure():
