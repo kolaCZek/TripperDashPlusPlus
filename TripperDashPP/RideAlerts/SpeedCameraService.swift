@@ -285,8 +285,9 @@ actor SpeedCameraService {
     /// The road hazards (every kind) in one route piece's box, disk-cached
     /// per box: a piece is under `hazardMaxBoxKm2`, so its answer is whole
     /// and serves any route through it. nil on failure, so the caller retries.
-    /// ponytail: the query also brings the piece's cameras, dropped here
-    /// (a few nodes); a hazards-only query if Overpass time shows it.
+    /// ponytail: the query also re-runs the piece's cameras and its
+    /// average-speed relations with their members, all dropped here; a
+    /// hazards-only query if Overpass time shows it.
     func hazards(in box: BBox) async -> [RoadHazard]? {
         let key = box.cacheKey + "-hazards"
         if let cached = loadCache(key: key), cached.complete { return cached.data.hazards }
@@ -631,7 +632,8 @@ actor SpeedCameraService {
         /// Query shape the cache was written with; older caches (nil) lack
         /// section `device` nodes, so they count as incomplete too.
         let schema: Int?
-        /// Since schema 3; nil (or empty, for a box over `hazardMaxBoxKm2`) before.
+        /// Since schema 3; nil before. Empty for a route box: a route's
+        /// hazards are cached per piece (`hazards(in:)`).
         let hazards: [RoadHazard]?
         struct Cam: Codable {
             let id: Int64, lat: Double, lon: Double

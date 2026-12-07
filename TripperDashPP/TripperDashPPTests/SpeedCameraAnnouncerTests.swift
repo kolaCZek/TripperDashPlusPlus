@@ -396,9 +396,10 @@ struct RoadHazardTests {
     }
 
     @Test func longRouteFetchesHazardsPerPiece() {
-        // ~100 km north-east from (50.0, 14.0), 1 km steps: its whole box
-        // (~73×74 km) is over the cap; the pieces are each under it.
-        let long = (0...100).map { CLLocationCoordinate2D(latitude: 50 + Double($0) * 0.0064,
+        // ~110 km north-east from (50.0, 14.0), 1 km steps (five 20 km
+        // pieces and a 10 km tail): its whole box (~80×81 km) is over the
+        // cap; the pieces are each under it.
+        let long = (0...110).map { CLLocationCoordinate2D(latitude: 50 + Double($0) * 0.0064,
                                                           longitude: 14 + Double($0) * 0.01) }
         #expect(SpeedCameraService.boundingBox(of: long, bufferMeters: SpeedCameraService.corridorBufferMeters)
             .areaKm2 > SpeedCameraService.hazardMaxBoxKm2)

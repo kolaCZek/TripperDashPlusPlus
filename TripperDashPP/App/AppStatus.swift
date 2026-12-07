@@ -2542,8 +2542,6 @@ final class AppStatus {
             activeNavLoop?.setSpeedSections([])
             return
         }
-        // Claimed up front so the hook firing right after nav start (same
-        // route) doesn't queue a duplicate fetch of the same corridor.
         let box = SpeedCameraService.boundingBox(of: coords,
                                                  bufferMeters: SpeedCameraService.corridorBufferMeters)
         // Cameras off: this query has nothing else (the hazards come per
@@ -2552,6 +2550,8 @@ final class AppStatus {
             installRideAlerts()
             return
         }
+        // Claimed up front so the hook firing right after nav start (same
+        // route) doesn't queue a duplicate fetch of the same corridor.
         speedCameraCoverage.append(box)
         let generation = speedCameraGeneration
         // Extending fetches don't cancel each other (or the start fetch):
@@ -2585,7 +2585,7 @@ final class AppStatus {
                 retryDelay = min(retryDelay * 2, AppStatus.speedLimitRetryMaxSeconds)
                 guard !Task.isCancelled, generation == self.speedCameraGeneration,
                       self.activeNavigator.isNavigating,
-                      self.dashNavSettings.speedCamerasEnabled || !self.shownHazardKinds.isEmpty else { return }
+                      self.dashNavSettings.speedCamerasEnabled else { return }
             }
         }
         if !extending { speedCameraPrefetchTask = task }
@@ -2655,13 +2655,24 @@ final class AppStatus {
             var pending = boxes
             var retryDelay = AppStatus.speedLimitRetrySeconds
             while true {
-                while let box = pending.first,
-                      let hazards = await SpeedCameraService.shared.hazards(in: box) {
+                while let box = pending.first {
+                    // A new ride has reset the claims. No ride or no kind
+                    // shown: unclaim, so turning the hazards back on fetches.
                     guard let self, generation == self.speedCameraGeneration else { return }
-                    guard self.activeNavigator.isNavigating else {
+                    guard self.activeNavigator.isNavigating, !self.shownHazardKinds.isEmpty else {
                         self.hazardPiecesClaimed.removeAll { pending.contains($0) }
                         return
                     }
+                    // A reroute left this piece: skip it (the new road's
+                    // pieces have their own pass).
+                    if !self.hazardRoute.contains(where: { box.contains($0) }) {
+                        self.hazardPiecesClaimed.removeAll { $0 == box }
+                        pending.removeFirst()
+                        continue
+                    }
+                    guard let hazards = await SpeedCameraService.shared.hazards(in: box) else { break }
+                    // Ride over or replaced meanwhile: the checks above end it.
+                    guard generation == self.speedCameraGeneration, self.activeNavigator.isNavigating else { continue }
                     self.speedCameraData = self.speedCameraData.merged(
                         with: SpeedCameraData(cameras: [], sections: [], hazards: hazards))
                     self.installRoadHazards()
@@ -2670,12 +2681,6 @@ final class AppStatus {
                 if pending.isEmpty { return }
                 try? await Task.sleep(for: .seconds(retryDelay))
                 retryDelay = min(retryDelay * 2, AppStatus.speedLimitRetryMaxSeconds)
-                guard let self, generation == self.speedCameraGeneration else { return }
-                guard self.activeNavigator.isNavigating, !self.shownHazardKinds.isEmpty else {
-                    // Unclaimed, so turning the hazards back on fetches them.
-                    self.hazardPiecesClaimed.removeAll { pending.contains($0) }
-                    return
-                }
             }
         }
     }
@@ -2869,9 +2874,12 @@ final class AppStatus {
                     // Both layers off goes through the fetch path too: it
                     // clears the coverage, so turning them back on refetches
                     // (a failed first fetch whose retry loop gave up meanwhile).
+                    // Cameras off: no route query to cover; the hazard
+                    // pieces track their own claims.
                     let box = SpeedCameraService.boundingBox(of: route.polyline.coordinateList(), bufferMeters: 0)
-                    if self.dashNavSettings.speedCamerasEnabled || !self.shownHazardKinds.isEmpty,
-                       self.speedCameraCoverage.contains(where: { $0.contains(box) }) {
+                    if self.dashNavSettings.speedCamerasEnabled
+                        ? self.speedCameraCoverage.contains(where: { $0.contains(box) })
+                        : !self.shownHazardKinds.isEmpty {
                         self.mapViewSource.setSpeedCameras(
                             self.dashNavSettings.speedCamerasEnabled ? self.speedCameraData.cameras : [])
                         self.installRoadHazards()
