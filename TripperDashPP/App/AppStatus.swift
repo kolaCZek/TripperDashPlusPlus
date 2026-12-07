@@ -2540,12 +2540,8 @@ final class AppStatus {
         // route) doesn't queue a duplicate fetch of the same corridor.
         let box = SpeedCameraService.boundingBox(of: coords,
                                                  bufferMeters: SpeedCameraService.corridorBufferMeters)
-        // Cameras off and a box too big for hazards: nothing to fetch.
-        // (Install first: cameras turned off mid-ride must leave the map.)
-        if !dashNavSettings.speedCamerasEnabled, box.areaKm2 > SpeedCameraService.hazardMaxBoxKm2 {
-            installRideAlerts()
-            return
-        }
+        // ponytail: cameras off still fetches the route box's cameras (one
+        // cached query) before the hazard pieces; skip it if it shows.
         speedCameraCoverage.append(box)
         let generation = speedCameraGeneration
         // Extending fetches don't cancel each other (or the start fetch):

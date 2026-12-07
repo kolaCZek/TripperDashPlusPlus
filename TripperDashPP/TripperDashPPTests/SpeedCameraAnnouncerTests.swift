@@ -18,6 +18,7 @@
 //  predictable.
 //
 
+import CoreLocation
 import Foundation
 import Testing
 @testable import TripperDashPP
@@ -392,6 +393,22 @@ struct RoadHazardTests {
     private let route: [(lat: Double, lon: Double)] = [(50.0, 14.0), (50.02, 14.0)]
     private func bump(_ id: Int64, _ dLat: Double, _ dLon: Double = 0) -> RoadHazard {
         RoadHazard(id: id, lat: 50.0 + dLat, lon: 14.0 + dLon, kind: .bump)
+    }
+
+    @Test func longRouteFetchesHazardsPerPiece() {
+        // ~100 km north-east from (50.0, 14.0), 1 km steps: its box (~73×74 km)
+        // is over the cap, so the hazards come in pieces, each under it.
+        let long = (0...100).map { CLLocationCoordinate2D(latitude: 50 + Double($0) * 0.0064,
+                                                          longitude: 14 + Double($0) * 0.01) }
+        let boxes = SpeedCameraService.hazardChunkBoxes(of: long)
+        #expect(boxes.count >= 4)
+        #expect(boxes.allSatisfy { $0.areaKm2 <= SpeedCameraService.hazardMaxBoxKm2 })
+        // The whole route is covered, the end included.
+        #expect(long.allSatisfy { p in boxes.contains {
+            $0.south <= p.latitude && p.latitude <= $0.north && $0.west <= p.longitude && p.longitude <= $0.east
+        } })
+        // A ~20 km route keeps the one query.
+        #expect(SpeedCameraService.hazardChunkBoxes(of: Array(long.prefix(21))).isEmpty)
     }
 
     @Test func tagsToKind() {
