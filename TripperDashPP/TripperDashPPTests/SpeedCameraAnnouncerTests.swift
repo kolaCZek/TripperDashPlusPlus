@@ -396,19 +396,28 @@ struct RoadHazardTests {
     }
 
     @Test func longRouteFetchesHazardsPerPiece() {
-        // ~100 km north-east from (50.0, 14.0), 1 km steps: its box (~73×74 km)
-        // is over the cap, so the hazards come in pieces, each under it.
+        // ~100 km north-east from (50.0, 14.0), 1 km steps: its whole box
+        // (~73×74 km) is over the cap; the pieces are each under it.
         let long = (0...100).map { CLLocationCoordinate2D(latitude: 50 + Double($0) * 0.0064,
                                                           longitude: 14 + Double($0) * 0.01) }
-        let boxes = SpeedCameraService.hazardChunkBoxes(of: long)
+        #expect(SpeedCameraService.boundingBox(of: long, bufferMeters: SpeedCameraService.corridorBufferMeters)
+            .areaKm2 > SpeedCameraService.hazardMaxBoxKm2)
+        let boxes = SpeedCameraService.hazardPieces(of: long)
         #expect(boxes.count >= 4)
         #expect(boxes.allSatisfy { $0.areaKm2 <= SpeedCameraService.hazardMaxBoxKm2 })
         // The whole route is covered, the end included.
         #expect(long.allSatisfy { p in boxes.contains {
             $0.south <= p.latitude && p.latitude <= $0.north && $0.west <= p.longitude && p.longitude <= $0.east
         } })
-        // A ~20 km route keeps the one query.
-        #expect(SpeedCameraService.hazardChunkBoxes(of: Array(long.prefix(21))).isEmpty)
+
+        // Claimed: the same route fetches nothing again; a reroute that
+        // leaves it 30 km in for a parallel road 10 km east fetches only
+        // the new road's pieces.
+        #expect(SpeedCameraService.hazardPieces(of: long, notIn: boxes).isEmpty)
+        let reroute = long.prefix(31) + (0...40).map { CLLocationCoordinate2D(latitude: 50.192 + Double($0) * 0.0064,
+                                                                           longitude: 14.44 + Double($0) * 0.01) }
+        let fresh = SpeedCameraService.hazardPieces(of: Array(reroute), notIn: boxes)
+        #expect(!fresh.isEmpty && fresh.count < SpeedCameraService.hazardPieces(of: Array(reroute)).count)
     }
 
     @Test func tagsToKind() {

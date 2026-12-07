@@ -1194,6 +1194,10 @@ final class AppStatus {
     /// Bumped on every fresh start / toggle-off so a late fetch from an
     /// earlier ride can't merge into the current one.
     @ObservationIgnored private var speedCameraGeneration = 0
+    /// Route-piece boxes whose hazards are loaded or being fetched
+    /// (`prefetchHazardPieces`), for the ride of `hazardPieceGeneration`.
+    @ObservationIgnored private var hazardPiecesClaimed: [SpeedCameraService.BBox] = []
+    @ObservationIgnored private var hazardPieceGeneration = -1
 
     /// Live Activity controller (Lock Screen + Dynamic Island ride card).
     /// Created on `startStreaming` (real and demo), fed by `ActiveNavLoop`,
@@ -2511,9 +2515,11 @@ final class AppStatus {
         let coords = route.polyline.coordinateList()
         guard coords.count >= 2 else { return }
         let routeBox = SpeedCameraService.boundingBox(of: coords, bufferMeters: 0)
-        // Hazards are kept for the whole box but shown along this route only,
-        // so a reroute inside the box re-matches them without a fetch.
+        // The hazards fetched are shown along this route only.
         hazardRoute = coords
+        // The hazards come per route piece, on every path out of here (after
+        // a fresh start's reset): only the pieces not yet fetched.
+        defer { prefetchHazardPieces() }
         if extending, speedCameraCoverage.contains(where: { $0.contains(routeBox) }) {
             installRoadHazards()
             return
@@ -2540,8 +2546,12 @@ final class AppStatus {
         // route) doesn't queue a duplicate fetch of the same corridor.
         let box = SpeedCameraService.boundingBox(of: coords,
                                                  bufferMeters: SpeedCameraService.corridorBufferMeters)
-        // ponytail: cameras off still fetches the route box's cameras (one
-        // cached query) before the hazard pieces; skip it if it shows.
+        // Cameras off: this query has nothing else (the hazards come per
+        // piece). (Install first: cameras turned off mid-ride must leave the map.)
+        if !dashNavSettings.speedCamerasEnabled {
+            installRideAlerts()
+            return
+        }
         speedCameraCoverage.append(box)
         let generation = speedCameraGeneration
         // Extending fetches don't cancel each other (or the start fetch):
@@ -2617,6 +2627,57 @@ final class AppStatus {
             : []
         mapViewSource.setRoadHazards(roadHazardsOnRoute)
         activeNavLoop?.setRoadHazards(roadHazardsOnRoute)
+    }
+
+    /// Fetch the road hazards along `hazardRoute` per ~20 km piece
+    /// (`SpeedCameraService.hazardPieces`, disk-cached per piece), in route
+    /// order (the rider's piece first), installing each as it lands. A one
+    /// query over a long route's box timed out; per piece any length works,
+    /// and the cameras don't wait for it. Pieces already loaded or in flight
+    /// for this ride are skipped (every segment inside one claimed box), so a
+    /// reroute, an alternative or the next leg fetches only its new road.
+    /// A failed piece ends the pass (Overpass busy: don't fire the rest at
+    /// it); it resumes there after `speedLimitRetrySeconds`, doubling up to
+    /// `speedLimitRetryMaxSeconds`, while navigating with a kind shown. A new
+    /// ride / free ride / both layers off bump `speedCameraGeneration`: the
+    /// claims reset and a running pass stops after its current piece.
+    private func prefetchHazardPieces() {
+        if hazardPieceGeneration != speedCameraGeneration {
+            hazardPieceGeneration = speedCameraGeneration
+            hazardPiecesClaimed = []
+        }
+        guard !shownHazardKinds.isEmpty else { return }
+        let boxes = SpeedCameraService.hazardPieces(of: hazardRoute, notIn: hazardPiecesClaimed)
+        guard !boxes.isEmpty else { return }
+        hazardPiecesClaimed += boxes
+        let generation = speedCameraGeneration
+        Task { @MainActor [weak self] in
+            var pending = boxes
+            var retryDelay = AppStatus.speedLimitRetrySeconds
+            while true {
+                while let box = pending.first,
+                      let hazards = await SpeedCameraService.shared.hazards(in: box) {
+                    guard let self, generation == self.speedCameraGeneration else { return }
+                    guard self.activeNavigator.isNavigating else {
+                        self.hazardPiecesClaimed.removeAll { pending.contains($0) }
+                        return
+                    }
+                    self.speedCameraData = self.speedCameraData.merged(
+                        with: SpeedCameraData(cameras: [], sections: [], hazards: hazards))
+                    self.installRoadHazards()
+                    pending.removeFirst()
+                }
+                if pending.isEmpty { return }
+                try? await Task.sleep(for: .seconds(retryDelay))
+                retryDelay = min(retryDelay * 2, AppStatus.speedLimitRetryMaxSeconds)
+                guard let self, generation == self.speedCameraGeneration else { return }
+                guard self.activeNavigator.isNavigating, !self.shownHazardKinds.isEmpty else {
+                    // Unclaimed, so turning the hazards back on fetches them.
+                    self.hazardPiecesClaimed.removeAll { pending.contains($0) }
+                    return
+                }
+            }
+        }
     }
 
     /// Prefetch OSM `maxspeed` ways along the freshly-installed route so
@@ -2783,9 +2844,10 @@ final class AppStatus {
         }
     }
 
-    /// The camera and the road-hazard toggles share one fetch. Mid-ride,
-    /// inside the covered area a flip only re-filters what was fetched;
-    /// outside it, or with both layers off, it re-runs the fetch.
+    /// The camera and the road-hazard toggles. Mid-ride, inside the covered
+    /// area a flip only re-filters what was fetched (and fetches the hazard
+    /// pieces not yet in); outside it, or with both layers off, it re-runs
+    /// the fetch.
     private func observeSpeedCameraToggle() {
         withObservationTracking {
             _ = dashNavSettings.speedCamerasEnabled
@@ -2813,6 +2875,7 @@ final class AppStatus {
                         self.mapViewSource.setSpeedCameras(
                             self.dashNavSettings.speedCamerasEnabled ? self.speedCameraData.cameras : [])
                         self.installRoadHazards()
+                        self.prefetchHazardPieces()   // hazards turned on
                     } else {
                         self.prefetchSpeedCameras(for: route)
                     }
