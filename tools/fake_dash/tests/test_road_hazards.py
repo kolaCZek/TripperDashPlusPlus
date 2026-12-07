@@ -6,8 +6,9 @@ source drift guards on its wiring:
   - `RoadHazardAnnouncer` (warn distances, cluster, town rule, MapKit
     railroad step), mirrored 1:1 and pinned on the same scenarios as the
     Swift tests in `SpeedCameraAnnouncerTests.swift`,
-  - the hazards ride in the camera query (no extra request), only for boxes
-    up to `hazardMaxBoxKm2`, and the cache schema is bumped,
+  - the hazards ride in the camera query (no extra request) for boxes up
+    to `hazardMaxBoxKm2`, a bigger route box gets them per route piece, and
+    the cache schema is bumped,
   - settings default ON with backward-compatible decoding, the toggles sit
     with the camera toggles, the voice is gated and retried, the map setter
     marks the frame dirty, every language has the phrases.
@@ -307,7 +308,16 @@ def test_hazards_ride_in_the_camera_query_and_cache():
     for needle in ('(.warning, #"node["hazard"~"^("# + signs + #")$"]"#)', '(.toll, #"node["barrier"="toll_booth"]"#)',
                    '(.border, #"node["barrier"="border_control"]"#)', 'RoadHazard.warningSigns.sorted().joined(separator: "|")'):
         assert needle in fetch, needle
-    assert "private static let cacheSchema = 4" in svc
+    assert "private static let cacheSchema = 5" in svc
+    # A route box over the cap: hazards per ~20 km piece, merged; cached only
+    # when every piece landed.
+    ok = along[:along.index("} catch {")]
+    assert "for piece in Self.hazardChunkBoxes(of: coords)" in ok
+    assert "data = data.merged(with: more)" in ok and "complete = false" in ok
+    assert "if complete { saveCache(key: key, data: data) }" in ok
+    pieces = decl_body(svc, "nonisolated static func hazardChunkBoxes(")
+    assert "areaKm2 > hazardMaxBoxKm2 else { return [] }" in pieces
+    assert "SpeedLimitService.chunks(of: coords, meters: SpeedLimitService.chunkMeters)" in pieces
     assert "hazards: env.hazards ?? []" in svc and "hazards: data.hazards" in svc
     assert "hazards: hazards + other.hazards.filter" in svc
 
@@ -371,10 +381,9 @@ def test_voice_and_map_wiring():
     # Re-matched to the new route before any fetch (old triangles gone).
     fresh = pf[pf.index("if !extending {"):]
     assert fresh.index("speedCameraCoverage = []") < fresh.index("installRoadHazards()") < fresh.index("guard dashNavSettings")
-    # Cameras off + a box over the hazard cap: no fetch at all.
-    # (after clearing the layers: cameras turned off mid-ride leave the map)
-    skip = pf[pf.index("!dashNavSettings.speedCamerasEnabled, box.areaKm2 > SpeedCameraService.hazardMaxBoxKm2 {"):]
-    assert skip.index("installRideAlerts()") < skip.index("return") < skip.index("speedCameraCoverage.append(box)")
+    # A box over the hazard cap is fetched too (its hazards come per piece),
+    # with cameras off as well.
+    assert "hazardMaxBoxKm2" not in pf
     # A ride's end re-arms the hazard announcer (not a reroute: setRoadHazards).
     assert loop.count("cameraAnnouncer.reset()\n        hazardAnnouncer.reset()") == 1
     assert loop.count("cameraAnnouncer.reset()\n            hazardAnnouncer.reset()") == 1

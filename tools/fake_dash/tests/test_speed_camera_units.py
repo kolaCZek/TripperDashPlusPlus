@@ -202,9 +202,10 @@ def test_section_devices_are_fetched_and_drawn():
     assert 'node(r.sec:"device");' in cam
     assert 'm.role == "device"' in cam
     # Older caches were written without device nodes (schema 2), road
-    # hazards (schema 3) or signs / tolls / borders (schema 4) -> re-fetch.
+    # hazards (schema 3), signs / tolls / borders (schema 4) or the hazards
+    # of a box over the cap (schema 5) -> re-fetch.
     assert "env.schema == Self.cacheSchema" in cam
-    assert "private static let cacheSchema = 4" in cam
+    assert "private static let cacheSchema = 5" in cam
 
 
 def test_eta_bubble_measures_text_without_ctx_text_position():
