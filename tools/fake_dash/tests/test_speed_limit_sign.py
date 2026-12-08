@@ -1156,6 +1156,9 @@ def test_nav_camera_fetch_retries_after_total_failure():
     # Cameras only (the hazards come per piece): retry while they are on;
     # turned off, the claim goes, so turning them on fetches again.
     off = loop[loop.index("guard self.dashNavSettings.speedCamerasEnabled else {"):]
+    # The ride check first: an older ride's task must not release the new
+    # ride's identical claim.
+    assert stop < loop.index("guard self.dashNavSettings.speedCamerasEnabled else {")
     assert off.index("self.speedCameraCoverage.removeAll { $0 == box }") < off.index("return")
     assert "guard !Task.isCancelled, generation == self.speedCameraGeneration," in loop[back:]
     # Success returns; the claim is no longer released on failure.

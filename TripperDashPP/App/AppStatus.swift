@@ -2573,9 +2573,10 @@ final class AppStatus {
                 // whose start fetch timed out (field log 2026-09-28 21:11)
                 // had no cameras at all. Retry on the speed limits' cadence
                 // (60 s, doubling to 600 s) while navigating with the toggle
-                // on. The claim is held meanwhile, so route changes inside
-                // this box don't start parallel fetches; a new ride / free
-                // ride bumps the generation and ends the loop.
+                // on. The claim is held meanwhile (released if cameras are
+                // off when the retry wakes), so route changes inside this box
+                // don't start parallel fetches; a new ride / free ride bumps
+                // the generation and ends the loop.
                 // ponytail: a failed box stays claimed, so a reroute inside it
                 // won't try its own smaller box; only the whole-route box
                 // retries. Track retrying boxes separately and exclude them
