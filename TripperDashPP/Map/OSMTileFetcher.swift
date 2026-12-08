@@ -119,6 +119,9 @@ actor OSMTileFetcher {
     /// continuation in `waitForSlot`.
     private var inFlight: Int = 0
     private var waiters: [CheckedContinuation<Void, Never>] = []
+    /// Served before `waiters`: tiles the dash shows right now (the bake
+    /// around the rider), ahead of the corridor's look-ahead.
+    private var urgentWaiters: [CheckedContinuation<Void, Never>] = []
 
     /// Dedupe map — if two callers ask for the same tile at the same
     /// time (which happens when overlapping anchors converge on the
@@ -130,7 +133,11 @@ actor OSMTileFetcher {
     /// Returns the raw PNG data — caller is responsible for caching to
     /// disk (via TileDiskCache, keyed by the same style) and decoding to
     /// CGImage.
-    func fetch(style: MapStyle, z: Int, x: Int, y: Int) async throws -> Data {
+    /// `urgent`: the tile is on the dash now; it skips the queued look-ahead.
+    /// ponytail: a request that joins an already-queued normal fetch of the
+    /// same tile (dedupe below) keeps that fetch's place; promote it if the
+    /// rider tile still waits behind the corridor in the field.
+    func fetch(style: MapStyle, z: Int, x: Int, y: Int, urgent: Bool = false) async throws -> Data {
         // Sanity-clamp y to valid range (Web Mercator). x wraps around
         // the antimeridian but we don't expect any real-world route
         // to hit longitude ±180 within the lateral buffer.
@@ -159,7 +166,7 @@ actor OSMTileFetcher {
 
         let task = Task<Data, Error> { [weak self] in
             guard let self else { throw OSMTileFetchError.cancelled }
-            return try await self.fetchWithSlot(style: style, z: z, x: xWrapped, y: y, key: key)
+            return try await self.fetchWithSlot(style: style, z: z, x: xWrapped, y: y, key: key, urgent: urgent)
         }
         inFlightTasks[key] = task
 
@@ -181,8 +188,8 @@ actor OSMTileFetcher {
 
     /// Wrap a single fetch with the concurrency-gate dance + retry
     /// loop. Split out so the dedupe wrapper above can share it.
-    private func fetchWithSlot(style: MapStyle, z: Int, x: Int, y: Int, key: String) async throws -> Data {
-        await waitForSlot()
+    private func fetchWithSlot(style: MapStyle, z: Int, x: Int, y: Int, key: String, urgent: Bool) async throws -> Data {
+        await waitForSlot(urgent: urgent)
         defer { releaseSlot() }
 
         var template = style.tileURLTemplate
@@ -246,23 +253,24 @@ actor OSMTileFetcher {
     }
 
     /// Suspend until a concurrency slot is free, then claim it.
-    private func waitForSlot() async {
+    private func waitForSlot(urgent: Bool) async {
         if inFlight < maxConcurrent {
             inFlight += 1
             return
         }
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            waiters.append(cont)
+            if urgent { urgentWaiters.append(cont) } else { waiters.append(cont) }
         }
         inFlight += 1
     }
 
-    /// Release a slot, waking the next waiter if any.
+    /// Release a slot, waking the next waiter if any (urgent ones first).
     private func releaseSlot() {
         inFlight -= 1
-        if let cont = waiters.first {
-            waiters.removeFirst()
-            cont.resume()
+        if !urgentWaiters.isEmpty {
+            urgentWaiters.removeFirst().resume()
+        } else if !waiters.isEmpty {
+            waiters.removeFirst().resume()
         }
     }
 }

@@ -87,7 +87,7 @@ def test_swift_image_memo_is_keyed_by_anchor_index_and_not_purged():
     assert "let key = NSNumber(value: tileAnchorIndex[idx])" in image
     assert "NSNumber(value: idx)" not in image
     # A new route on the same instance invalidates anchor indices.
-    for anchor in ["func prerender(\n        route: MKRoute,\n        progress:",
+    for anchor in ["func prerender(\n        route: MKRoute,\n        firstBatch:",
                    "func prerender(\n        route: MKRoute,\n        around coord:"]:
         body = decl_body(cache, anchor)
         assert "tileAnchorIndex.removeAll(" in body

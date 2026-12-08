@@ -1375,10 +1375,12 @@ struct MapPickerView: View {
     /// racing at the exact same moment — field-confirmed regression
     /// (8/2026, day after the rescue-tile fix shipped): "grey background"
     /// on the dash on the first attempt, an outright connection **timeout**
-    /// on the second. Deferring `buildLayers` to fire only after the full
-    /// corridor bake completes (a second `setTileCache` call, same timing
-    /// this had before the rescue-tile change) keeps the instant rescue
-    /// tile while no longer contending with the handshake for the main
+    /// on the second. Deferring `buildLayers` to a second `setTileCache`
+    /// call keeps the instant rescue tile while no longer contending with
+    /// the handshake. That call now fires after the bake's first batch (the
+    /// route row of the first `RouteTileCache.firstBatchMeters`), not after
+    /// the whole window and its wing rows: the fine layer is the map the
+    /// dash shows below ~65 km/h, and the stitch no longer runs on the main
     /// actor.
     private func prerenderRouteTiles(_ route: MKRoute) async {
         // A reroute / alternative switch can land before or during this
@@ -1390,16 +1392,16 @@ struct MapPickerView: View {
         status.mapViewSource.setTileCache(cache, buildLayers: false)
         // No progress UI: the dash already shows the map (rescue tile) and
         // the bake finishes in the background; the rider can ride off.
-        await cache.prerender(route: route) { _ in }
-        // Re-install now that the corridor bake is done: same cache
-        // object (no visual change), but this time kicks off the
-        // fine sibling layer (coarse bakes on zoom-out) — safe now that the handshake/
-        // stream-start race is long over.
-        // A Light/Dark switch mid-bake already started its own re-bake in
-        // the new palette; installing this one would mix palettes.
-        guard status.mapViewSource.isCurrentRoute(route),
-              cache.style == status.mapViewSource.currentStyle else { return }
-        status.mapViewSource.setTileCache(cache, buildLayers: true)
+        await cache.prerender(route: route, firstBatch: {
+            // Re-install once the route row under the rider is baked: same
+            // cache object (no visual change), but this time kicks off the
+            // fine sibling layer (coarse bakes on zoom-out).
+            // A Light/Dark switch mid-bake already started its own re-bake in
+            // the new palette; installing this one would mix palettes.
+            guard status.mapViewSource.isCurrentRoute(route),
+                  cache.style == status.mapViewSource.currentStyle else { return }
+            status.mapViewSource.setTileCache(cache, buildLayers: true)
+        }) { _ in }
     }
 
     /// Concatenate the selected-option polylines of the legs still ahead

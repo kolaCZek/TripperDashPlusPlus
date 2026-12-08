@@ -49,7 +49,7 @@ def test_ride_start_bake_runs_without_a_blocking_cover():
     picker = strip_comments(_picker())
     assert "fullScreenCover" not in picker
     bake = decl_body(picker, "private func prerenderRouteTiles(")
-    assert "await cache.prerender(route: route)" in bake
+    assert "await cache.prerender(route: route," in bake
 
 
 def test_active_bike_cannot_be_deleted():

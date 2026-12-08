@@ -466,11 +466,13 @@ def test_late_bakes_never_install_a_stale_route_or_palette():
     pre = decl_body(picker, "private func prerenderRouteTiles(")
     early = "guard status.mapViewSource.isCurrentRoute(route) else { return }"
     late = ("guard status.mapViewSource.isCurrentRoute(route),\n"
-            "              cache.style == status.mapViewSource.currentStyle else { return }")
+            "                  cache.style == status.mapViewSource.currentStyle else { return }")
     assert pre.index(early) < pre.index("setTileCache(cache, buildLayers: false)")
-    # The late check must follow the bake (before it, it guards nothing).
-    assert pre.index("await cache.prerender(") < pre.index(late) \
-        < pre.index("setTileCache(cache, buildLayers: true)")
+    # The late check runs in the `firstBatch` callback, i.e. after the first
+    # baked batch (before any bake it would guard nothing).
+    first = pre.index("firstBatch: {")
+    assert pre.index("await cache.prerender(") < first < pre.index(late) \
+        < pre.index("setTileCache(cache, buildLayers: true)") < pre.index("}) { _ in }")
     assert "currentRoute === route" in decl_body(src, "func isCurrentRoute(")
     rebake = decl_body(src, "private func performPendingRebake(")
     restyle = rebake.index("if fresh.style != currentStyle {")
