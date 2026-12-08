@@ -43,12 +43,13 @@ def test_arrival_dismiss_is_cancelled_by_stop_navigation():
     assert "arrivalTask?.cancel()" in stop
 
 
-def test_prerender_cover_is_dismissable_and_cleared_on_stop():
-    stop = decl_body(_picker(), "private func stopNavigation(")
-    assert "prerenderActive = false" in stop
-    cover = decl_body(_src("UI/Navigation/PrerenderProgressView.swift"),
-                      "var body: some View")
-    assert 'Button("Continue") { dismiss() }' in cover
+def test_ride_start_bake_runs_without_a_blocking_cover():
+    # The corridor bake runs in the background: no full-screen progress
+    # cover in front of the HUD, and the bake itself still runs.
+    picker = strip_comments(_picker())
+    assert "fullScreenCover" not in picker
+    bake = decl_body(picker, "private func prerenderRouteTiles(")
+    assert "await cache.prerender(route: route)" in bake
 
 
 def test_active_bike_cannot_be_deleted():

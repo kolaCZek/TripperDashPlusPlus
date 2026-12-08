@@ -10,7 +10,7 @@ UI/          SwiftUI views (RootView, MapPickerView, StreamingView, InteractiveM
              DashPreviewPanel, AddBikeSheet, PermissionsView, SupportView)
   Navigation/  destination search / route preview / favorite-editor / saved-routes sheets, NavigationHUD, FreeRideHUD,
              PlanningMapView, WaypointListView, EditRouteSheet (mid-ride stop editing), RoutePreferencesView, QuickAccessTiles,
-             RouteProgressMap, PrerenderProgressView
+             RouteProgressMap
 Tripper/     K1G control plane — BikeLink, DashSocket (BSD UDP), K1GPacket, K1GConstants, RsaHandshake, HeartbeatLoop,
              DeviceTelemetry (phone status), CallStateObserver (OEM call card), DashMediaControl (track skip),
              WiFiJoiner (NEHotspotConfiguration AP join), SavedBikesStore (bike garage), String+DashSafe

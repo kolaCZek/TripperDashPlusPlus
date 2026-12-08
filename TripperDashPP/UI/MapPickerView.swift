@@ -52,11 +52,6 @@ struct MapPickerView: View {
     /// Connect with more than one saved bike.
     @State private var showBikePicker = false
 
-    /// Tile pre-render progress (0.0 = idle/done, 0…<1 = in flight).
-    /// A single full-screen cover (`PrerenderProgressView`) watches
-    /// `prerenderActive`.
-    @State private var prerenderActive = false
-    @State private var prerenderProgress: Double = 0
     /// The 4 s arrival auto-dismiss. Cancelled whenever navigation ends or
     /// restarts first, so a late `finishArrival()` can't start a free ride
     /// after the rider pressed Stop.
@@ -137,7 +132,7 @@ struct MapPickerView: View {
     /// Another sheet/cover/dialog is up; SwiftUI would drop an alert
     /// presented now (and the save with it).
     private var anotherModalUp: Bool {
-        showSettings || showSavedRoutes || showRideHistory || prerenderActive
+        showSettings || showSavedRoutes || showRideHistory
             || showSearch || showFavoriteEditor || showRoutePreferences
             || showLongPressDialog || showBikePicker || showDiscardPlanDialog
             || showEditRoute || showWhatsNew
@@ -261,9 +256,6 @@ struct MapPickerView: View {
         .sheet(isPresented: $showRideHistory) {
             RideHistoryView()
                 .environment(status)
-        }
-        .fullScreenCover(isPresented: $prerenderActive) {
-            PrerenderProgressView(progress: prerenderProgress)
         }
         .sheet(isPresented: $showSearch, onDismiss: {
             // Clear the one-shot routing flags. Both are set BEFORE the
@@ -509,8 +501,8 @@ struct MapPickerView: View {
     private func tryAutoStartNavigation() {
         guard pendingAutoStart else { return }
         guard status.bikeLink.state == .connected else { return }
-        // Not under the Save route prompt: the prerender cover can't be
-        // presented over it, and the ride shouldn't start mid-typing. If
+        // Not under the Save route prompt: the ride shouldn't start
+        // mid-typing. If
         // SwiftUI dropped that alert (flag stuck true), this holds auto-start
         // until the next bookmark tap resets it; "Start navigation" still works.
         // Same for "Discard this plan?": don't launch the plan being discarded.
@@ -817,9 +809,8 @@ struct MapPickerView: View {
                                 let stops = Self.stopsSnapshot(draft.plan)
                                 if anotherModalUp || transitioning || showPlanSaveAlert
                                     || status.plannedRoute !== draft.plan {
-                                    // Start tapped (the prerender cover is
-                                    // ~500 ms away and an alert would block
-                                    // it) / planning cancelled / another
+                                    // Start tapped (an alert would block
+                                    // the ride start) / planning cancelled / another
                                     // screen opened during the geocode: no
                                     // prompt, save under the suggested name
                                     // (rename in the library). A flag still
@@ -1397,16 +1388,13 @@ struct MapPickerView: View {
         guard status.mapViewSource.isCurrentRoute(route) else { return }
         let cache = RouteTileCache(style: status.mapViewSource.currentStyle)
         status.mapViewSource.setTileCache(cache, buildLayers: false)
-        prerenderProgress = 0
-        prerenderActive = true
-        await cache.prerender(route: route) { p in
-            prerenderProgress = p
-        }
+        // No progress UI: the dash already shows the map (rescue tile) and
+        // the bake finishes in the background; the rider can ride off.
+        await cache.prerender(route: route) { _ in }
         // Re-install now that the corridor bake is done: same cache
         // object (no visual change), but this time kicks off the
         // fine sibling layer (coarse bakes on zoom-out) — safe now that the handshake/
         // stream-start race is long over.
-        prerenderActive = false
         // A Light/Dark switch mid-bake already started its own re-bake in
         // the new palette; installing this one would mix palettes.
         guard status.mapViewSource.isCurrentRoute(route),
@@ -1697,9 +1685,6 @@ struct MapPickerView: View {
     private func stopNavigation() {
         arrivalTask?.cancel()
         arrivalTask = nil
-        // The corridor bake may still be running; its cover must not
-        // outlive the ride (e.g. stopped from the dash button).
-        prerenderActive = false
         status.activeNavigator.stop()
         status.clearWeather()
         status.activeNavigator.onActiveRouteChanged = nil
