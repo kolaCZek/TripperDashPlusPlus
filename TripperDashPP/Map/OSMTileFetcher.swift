@@ -123,6 +123,9 @@ actor OSMTileFetcher {
     /// Served before `waiters`: tiles the dash shows right now (the bake
     /// around the rider), ahead of the corridor's look-ahead.
     private var urgentWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Promoted before their fetch reached `waitForSlot` (or while it holds
+    /// a slot); cleared when the fetch ends.
+    private var promotedKeys: Set<String> = []
 
     /// Dedupe map — if two callers ask for the same tile at the same
     /// time (which happens when overlapping anchors converge on the
@@ -171,7 +174,7 @@ actor OSMTileFetcher {
         }
         inFlightTasks[key] = task
 
-        defer { inFlightTasks[key] = nil }
+        defer { inFlightTasks[key] = nil; promotedKeys.remove(key) }
         return try await task.value
     }
 
@@ -261,15 +264,20 @@ actor OSMTileFetcher {
             inFlight += 1
             return
         }
+        let urgent = urgent || promotedKeys.contains(key)
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             if urgent { urgentWaiters.append(cont) } else { waiters.append((key, cont)) }
         }
     }
 
-    /// Move `key`'s queued normal fetch to the urgent lane. No-op once it
-    /// holds a slot.
+    /// Move `key`'s queued normal fetch to the urgent lane. If its task has
+    /// not queued yet, `waitForSlot` picks the mark up; once it holds a
+    /// slot there is nothing to do.
     private func promote(_ key: String) {
-        guard let i = waiters.firstIndex(where: { $0.key == key }) else { return }
+        guard let i = waiters.firstIndex(where: { $0.key == key }) else {
+            promotedKeys.insert(key)
+            return
+        }
         urgentWaiters.append(waiters.remove(at: i).cont)
     }
 

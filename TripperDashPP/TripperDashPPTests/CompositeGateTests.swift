@@ -17,19 +17,29 @@ private actor GateOrder {
 
 struct CompositeGateTests {
 
-    @Test func urgentWaiterGetsTheSlotBeforeEarlierNormalOnes() async {
+    /// Polls without holding the main actor (other suites share it).
+    private func waitUntil(_ gate: CompositeGate, queued n: Int) async {
+        while await gate.queued < n { try? await Task.sleep(for: .milliseconds(2)) }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func urgentWaiterGetsTheSlotBeforeEarlierNormalOnes() async {
         let gate = CompositeGate(limit: 1)
         await gate.acquire()                       // the slot is taken
         let order = GateOrder()
         let normal = Task { await gate.acquire(); await order.add("normal"); await gate.release() }
-        while await gate.queued < 1 { await Task.yield() }
+        await waitUntil(gate, queued: 1)
         let urgent = Task { await gate.acquire(urgent: true); await order.add("urgent"); await gate.release() }
-        while await gate.queued < 2 { await Task.yield() }
+        await waitUntil(gate, queued: 2)
         await gate.release()
+        // Hand-off: the released slot went to `urgent`, so a newcomer queues
+        // behind `normal` instead of slipping in.
+        let late = Task { await gate.acquire(); await order.add("late"); await gate.release() }
         await normal.value
         await urgent.value
-        #expect(await order.names == ["urgent", "normal"])
-        // Both slots came back: a fresh acquire doesn't wait.
+        await late.value
+        #expect(await order.names == ["urgent", "normal", "late"])
+        // The slot came back.
         await gate.acquire()
         #expect(await gate.queued == 0)
     }
