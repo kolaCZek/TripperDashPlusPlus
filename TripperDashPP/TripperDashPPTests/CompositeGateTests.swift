@@ -12,7 +12,9 @@ import Testing
 
 private actor GateOrder {
     private(set) var names: [String] = []
+    private(set) var open = false
     func add(_ name: String) { names.append(name) }
+    func openLatch() { open = true }
 }
 
 struct CompositeGateTests {
@@ -29,12 +31,23 @@ struct CompositeGateTests {
         let order = GateOrder()
         let normal = Task { await gate.acquire(); await order.add("normal"); await gate.release() }
         await waitUntil(gate, queued: 1)
-        let urgent = Task { await gate.acquire(urgent: true); await order.add("urgent"); await gate.release() }
+        let urgent = Task {
+            await gate.acquire(urgent: true)
+            await order.add("urgent")
+            while !(await order.open) { try? await Task.sleep(for: .milliseconds(2)) }
+            await gate.release()
+        }
         await waitUntil(gate, queued: 2)
-        await gate.release()
-        // Hand-off: the released slot went to `urgent`, so a newcomer queues
-        // behind `normal` instead of slipping in.
+        await gate.release()                       // handed to `urgent`, which holds it
+        while await order.names.isEmpty { try? await Task.sleep(for: .milliseconds(2)) }
+        // Hand-off: the slot is still taken, so a newcomer queues (behind
+        // `normal`) instead of slipping in.
         let late = Task { await gate.acquire(); await order.add("late"); await gate.release() }
+        while await gate.queued < 2, await order.names.count < 2 {
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(await gate.queued == 2)
+        await order.openLatch()
         await normal.value
         await urgent.value
         await late.value

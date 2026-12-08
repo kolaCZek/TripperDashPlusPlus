@@ -174,7 +174,11 @@ actor OSMTileFetcher {
         }
         inFlightTasks[key] = task
 
-        defer { inFlightTasks[key] = nil; promotedKeys.remove(key) }
+        // Only our own entry: a failed-peer retry may have replaced it (and
+        // been promoted) by the time we finish.
+        defer {
+            if inFlightTasks[key] == task { inFlightTasks[key] = nil; promotedKeys.remove(key) }
+        }
         return try await task.value
     }
 

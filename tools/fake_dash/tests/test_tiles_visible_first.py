@@ -47,7 +47,7 @@ def test_fetcher_and_stitch_gate_serve_urgent_first():
     # Not queued yet: the mark is picked up by `waitForSlot`, cleared at the end.
     assert "promotedKeys.insert(key)" in promote
     assert "let urgent = urgent || promotedKeys.contains(key)" in wait
-    assert "defer { inFlightTasks[key] = nil; promotedKeys.remove(key) }" in fetch
+    assert "if inFlightTasks[key] == task { inFlightTasks[key] = nil; promotedKeys.remove(key) }" in fetch
     cache = _src("Map/RouteTileCache.swift")
     _serves_urgent_first(decl_body(cache, "func release("))
     assert "if urgent { urgentWaiters.append(cont) } else { waiters.append(cont) }" in decl_body(cache, "func acquire(")
