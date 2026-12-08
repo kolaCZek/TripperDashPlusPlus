@@ -1035,12 +1035,13 @@ final class AppStatus {
     /// changes, the ride intent or a pending Shortcuts request changes, or
     /// `bikeLink.state` flips. The keepers only burn battery while:
     ///   1. user wants screen-off survival, AND
-    ///   2. the bike link is up or reconnecting — with or without a ride, so
-    ///      the dash's music controls and phone-status cards keep working
-    ///      with the phone locked — or coming up for a wanted ride (streaming,
-    ///      `hasStreamingIntent`, `pendingRideRequest`) or a shortcut's own
-    ///      connect (`shortcutConnect`). Otherwise we'd be shoving UDP into a
-    ///      black hole and holding the app alive for no reason.
+    ///   2. a real (non-demo) dash is connected, with or without a ride, so
+    ///      its music controls and phone-status cards keep working with the
+    ///      phone locked; or the link is up, reconnecting or coming up for a
+    ///      wanted ride (streaming, `hasStreamingIntent`, `pendingRideRequest`)
+    ///      or a shortcut's own connect (`shortcutConnect`). Otherwise we'd be
+    ///      shoving UDP into a black hole and holding the app alive for no
+    ///      reason.
     private func applyKeepAwake() {
         // `isStreaming` alone is the WRONG gate here, and it caused a
         // self-sustaining deadlock in the field (log 1/9/2026):
