@@ -3577,7 +3577,7 @@ nonisolated extension MapFrame {
     /// route, geo-anchored to its `bubbleAnchor` but rendered UPRIGHT and
     /// constant-size in the flat outer ctx — same hand-rolled projection as
     /// `drawSpeedCameras` (forward bias → heading rotation → zoom → geo
-    /// delta). Bubbles whose anchor projects off-frame are culled.
+    /// delta). The pill sits clear of the junction, connected by a leader.
     fileprivate func drawAlternativeBubbles(into ctx: CGContext,
                                             centerLat: Double, centerLon: Double,
                                             pxPerDegLon: Double, pxPerDegLat: Double,
@@ -3588,6 +3588,27 @@ nonisolated extension MapFrame {
         let z = Double(zoom)
         let w = Double(frameSize.width), h = Double(frameSize.height)
 
+        func project(_ c: CLLocationCoordinate2D) -> CGPoint? {
+            let dx = (c.longitude - centerLon) * pxPerDegLon * z
+            let dy = -(c.latitude - centerLat) * pxPerDegLat * z
+            let flat = CGPoint(x: dx * cosT - dy * sinT, y: dx * sinT + dy * cosT)
+            if let perspective = framePerspective {
+                // Retain sky-side endpoints for road collision tests.
+                return perspective.screen(fromFlat: flat)
+            }
+            return CGPoint(x: puckCenter.x + flat.x, y: puckCenter.y + flat.y)
+        }
+        let routes = [routeDrawCoords] + alternativeRoutes.map(\.coords)
+        let segments: [(CGPoint, CGPoint)] = routes.flatMap { coords in
+            let points = coords.map(project)
+            return zip(points, points.dropFirst()).compactMap { a, b -> (CGPoint, CGPoint)? in
+                guard let a, let b else { return nil }
+                return (a, b)
+            }
+        }
+        var occupied = [CGRect(x: puckCenter.x - 24, y: puckCenter.y - 24,
+                               width: 48, height: 48)]
+
         for alt in alternativeRoutes {
             // Belt-and-braces: never draw a bubble for an alt whose line the
             // renderer skips (< 2 points). `pushAlternativeRenders` already
@@ -3595,21 +3616,59 @@ nonisolated extension MapFrame {
             // means a bubble can never orphan itself from its grey line
             // regardless of how the render list was built.
             guard alt.coords.count > 1 else { continue }
-            let c = alt.bubbleAnchor
-            let dx = (c.longitude - centerLon) * pxPerDegLon
-            let dy = -(c.latitude - centerLat) * pxPerDegLat   // Y-DOWN
-            let zx = dx * z, zy = dy * z
-            let rx = zx * cosT - zy * sinT
-            let ry = zx * sinT + zy * cosT
-            guard let p = screenPoint(flatX: rx, flatY: ry) else { continue }
+            guard let p = project(alt.bubbleAnchor) else { continue }
             let sx = Double(p.x), sy = Double(p.y)
-            guard sx > -80, sx < w + 80, sy > -32, sy < h + 32 else { continue }
-            drawEtaBubble(into: ctx, at: CGPoint(x: sx, y: sy), label: alt.etaDeltaLabel)
+            guard sx > -80, sx < w + 80, sy >= (framePerspective?.skyRow ?? 0),
+                  sy < h + 32 else { continue }
+            if let pill = drawEtaBubble(into: ctx, at: p, label: alt.etaDeltaLabel,
+                                       routeSegments: segments, occupied: occupied) {
+                occupied.append(pill.insetBy(dx: -4, dy: -4))
+            }
         }
     }
 
-    /// One upright rounded pill centred at `p` carrying the ETA-delta text.
-    private func drawEtaBubble(into ctx: CGContext, at p: CGPoint, label: String) {
+    /// Prefer the sides of the fork; omit a label rather than cover a road.
+    static func etaBubbleRect(anchor: CGPoint, size: CGSize, frame: CGRect,
+                              routeSegments: [(CGPoint, CGPoint)], occupied: [CGRect]) -> CGRect? {
+        let dx = size.width / 2 + 24, dy = size.height / 2 + 24
+        let offsets: [(CGFloat, CGFloat)] = [
+            (dx, 0), (-dx, 0), (dx, -dy), (-dx, -dy),
+            (0, -dy), (dx, dy), (-dx, dy), (0, dy),
+        ]
+        for (x, y) in offsets {
+            let rect = CGRect(x: anchor.x + x - size.width / 2,
+                              y: anchor.y + y - size.height / 2,
+                              width: size.width, height: size.height)
+            let span = visibleSpan(minY: rect.minY, maxY: rect.maxY)
+            guard frame.insetBy(dx: 4, dy: 4).contains(rect),
+                  rect.minX >= span.lowerBound, rect.maxX <= span.upperBound,
+                  !occupied.contains(where: { $0.intersects(rect) }) else { continue }
+            let cardX = min(max(navCardCenter.x, rect.minX), rect.maxX)
+            let cardY = min(max(navCardCenter.y, rect.minY), rect.maxY)
+            guard hypot(cardX - navCardCenter.x, cardY - navCardCenter.y)
+                    > navCardRadius + overlayClearance else { continue }
+            let clearance = rect.insetBy(dx: -8, dy: -8)
+            guard !routeSegments.contains(where: {
+                segment($0.0, $0.1, intersects: clearance)
+            }) else { continue }
+            return rect
+        }
+        return nil
+    }
+
+    private static func segment(_ a: CGPoint, _ b: CGPoint, intersects rect: CGRect) -> Bool {
+        // Separating-axis test, including sparse segments that cross the
+        // entire pill without either endpoint lying inside it.
+        let dx = (b.x - a.x) / 2, dy = (b.y - a.y) / 2
+        let mx = (a.x + b.x) / 2 - rect.midX
+        let my = (a.y + b.y) / 2 - rect.midY
+        return abs(mx) <= rect.width / 2 + abs(dx)
+            && abs(my) <= rect.height / 2 + abs(dy)
+            && abs(dx * my - dy * mx) <= rect.width / 2 * abs(dy) + rect.height / 2 * abs(dx)
+    }
+
+    private func drawEtaBubble(into ctx: CGContext, at anchor: CGPoint, label: String,
+                               routeSegments: [(CGPoint, CGPoint)], occupied: [CGRect]) -> CGRect? {
         let fontSize: CGFloat = 18
         let ink = UIColor(cgColor: currentStyle.alternativeBubbleInk)
         let attrs: [NSAttributedString.Key: Any] = [
@@ -3626,10 +3685,21 @@ nonisolated extension MapFrame {
         let padX: CGFloat = 9, padY: CGFloat = 5
         let pillW = textBounds.width + padX * 2
         let pillH = fontSize + padY * 2
-        let pill = CGRect(x: p.x - pillW / 2, y: p.y - pillH / 2,
-                          width: pillW, height: pillH)
+        let sky = CGFloat(framePerspective?.skyRow ?? 0)
+        guard let pill = Self.etaBubbleRect(
+            anchor: anchor, size: CGSize(width: pillW, height: pillH),
+            frame: CGRect(x: 0, y: sky, width: frameSize.width, height: frameSize.height - sky),
+            routeSegments: routeSegments, occupied: occupied
+        ) else { return nil }
+        let p = CGPoint(x: pill.midX, y: pill.midY)
 
         ctx.saveGState()
+        ctx.setStrokeColor(currentStyle.alternativeBubbleInk)
+        ctx.setLineWidth(1)
+        ctx.move(to: anchor)
+        ctx.addLine(to: CGPoint(x: min(max(anchor.x, pill.minX), pill.maxX),
+                               y: min(max(anchor.y, pill.minY), pill.maxY)))
+        ctx.strokePath()
         // Pill background.
         ctx.setFillColor(currentStyle.alternativeBubbleFill)
         ctx.addPath(CGPath(roundedRect: pill, cornerWidth: pillH / 2,
@@ -3645,6 +3715,7 @@ nonisolated extension MapFrame {
         ctx.textPosition = .zero
         CTLineDraw(line, ctx)
         ctx.restoreGState()
+        return pill
     }
 
     // MARK: Speed cameras
