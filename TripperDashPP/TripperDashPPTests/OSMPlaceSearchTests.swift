@@ -46,6 +46,7 @@ struct OSMPlaceSearchTests {
         // street is dropped; an address-only hit is named by its street.
         // A house number without a street names nothing and adds nothing.
         #expect(d.map(\.name) == ["Lopez Paradise Homestay", "Bailuru Road 12", "Beach Shack"])
+        try #require(d.count == 3)
         #expect(d[1].addressLine == "Bhatkal taluk, India")
         #expect(d[2].addressLine == "Honnavar, India")
     }

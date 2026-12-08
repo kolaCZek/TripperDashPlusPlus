@@ -32,7 +32,7 @@ Location is used only to place the bike on the map, advance the route and render
 Background modes: "location" (keeps the dash live with the screen off) and "audio" (spoken turn-by-turn guidance with AVSpeechSynthesizer).
 
 WI-FI (Hotspot Configuration and Wi-Fi Info entitlements)
-In real use the app joins the bike's Wi-Fi with NEHotspotConfiguration, so the rider doesn't need Settings with gloves on, and reads the current SSID to confirm it is on the bike's network. Not needed in Demo mode. The bike's Wi-Fi has no internet; maps (OpenStreetMap), routing (Apple MapKit), weather (Open-Meteo) and speed cameras (OpenStreetMap) use cellular. Both networks at once are by design.
+In real use the app joins the bike's Wi-Fi with NEHotspotConfiguration, so the rider doesn't need Settings with gloves on, and reads the current SSID to confirm it is on the bike's network. Not needed in Demo mode. The bike's Wi-Fi has no internet; maps (OpenStreetMap), routing and search (Apple MapKit, Photon), weather (Open-Meteo) and speed cameras (OpenStreetMap) use cellular. Both networks at once are by design.
 
 TESTFLIGHT / REVIEW BUILDS ONLY: Settings > Diagnostics > Export log
 Shares the app's own log through the share sheet, only when the user taps it. Hidden in App Store downloads (StoreKit app-transaction environment check).
