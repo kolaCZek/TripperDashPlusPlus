@@ -122,7 +122,6 @@
 		B1DEA1E700000000000000F3 /* RouteProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DEA1E700000000000000F2 /* RouteProjection.swift */; };
 		B7DA00000000000000000001 /* DashMediaControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7DA00000000000000000002 /* DashMediaControl.swift */; };
 		ED17000000000000000000A1 /* EditRouteSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED17000000000000000000A0 /* EditRouteSheet.swift */; };
-		EFEF1002000000000000A001 /* PrerenderProgressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFEF1001000000000000A001 /* PrerenderProgressView.swift */; };
 		F00DBABE00000000DEADBEEF /* MapViewSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEFEED00000000DEADBEEF /* MapViewSource.swift */; };
 		F00DBABE00000000DEADBEF1 /* RouteTileCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEFEED00000000DEADBEF1 /* RouteTileCache.swift */; };
 		F00DBABE00000000DEADBEF2 /* SnapshotterPark.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEFEED00000000DEADBEF2 /* SnapshotterPark.swift */; };
@@ -317,7 +316,6 @@
 		CAFEFEED00000000DEADBF04 /* TileColorTransform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TileColorTransform.swift; sourceTree = "<group>"; };
 		CAFEFEED00000000DEADC001 /* DashNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashNotice.swift; sourceTree = "<group>"; };
 		ED17000000000000000000A0 /* EditRouteSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditRouteSheet.swift; sourceTree = "<group>"; };
-		EFEF1001000000000000A001 /* PrerenderProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrerenderProgressView.swift; sourceTree = "<group>"; };
 		FE70000000000000000000A0 /* GPXParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPXParser.swift; sourceTree = "<group>"; };
 		FE70000000000000000000B0 /* SavedRoutesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedRoutesStore.swift; sourceTree = "<group>"; };
 		FE70000000000000000000B3 /* SavedRoutePreviewMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedRoutePreviewMap.swift; sourceTree = "<group>"; };
@@ -599,7 +597,6 @@
 			children = (
 				A4F000000000000000000080 /* DestinationSearchSheet.swift */,
 				A4F000000000000000000090 /* FavoriteEditorSheet.swift */,
-				EFEF1001000000000000A001 /* PrerenderProgressView.swift */,
 				A4F0000000000000000000A0 /* DestinationPreviewCard.swift */,
 				A4F0000000000000000000B0 /* UserPuckAnnotationView.swift */,
 				A4F0000000000000000000C0 /* NavigationHUD.swift */,
@@ -913,7 +910,6 @@
 				F00DBABE00000000DEADBEF8 /* WebMercator.swift in Sources */,
 				F00DBABE00000000DEADBEF9 /* OSMTileFetcher.swift in Sources */,
 				F00DBABE00000000DEADBEF2 /* SnapshotterPark.swift in Sources */,
-				EFEF1002000000000000A001 /* PrerenderProgressView.swift in Sources */,
 				A4E71CA32FE3128D00CFD473 /* FrameSource.swift in Sources */,
 				A4E71CA42FE3128D00CFD473 /* RtpPacketizer.swift in Sources */,
 				A4E71CA52FE3128D00CFD473 /* H264Encoder.swift in Sources */,

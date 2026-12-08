@@ -128,7 +128,7 @@ TripperDashPP/TripperDashPP.xcodeproj/   # Xcode project (committed; xcuserdata 
 TripperDashPP/                           # App source
 ├── App/          # @main, AppStatus (shared observable state), RideIntents (Shortcuts / Siri), LocationService, VoiceNavigator (offline spoken turn-by-turn), DemoDashModel (demo mode)
 ├── UI/           # SwiftUI views (RootView, MapPickerView, StreamingView, RideStatsPanel, RideHistoryView, InteractiveMapView, DashPreviewPanel, AddBikeSheet, PermissionsView, SupportView)
-│   └── Navigation/   # search / preview / favorites / saved-routes sheets, NavigationHUD, FreeRideHUD, PlanningMapView, WaypointListView, EditRouteSheet (mid-ride stop editing), RoutePreferencesView, RouteProgressMap, QuickAccessTiles, PrerenderProgressView
+│   └── Navigation/   # search / preview / favorites / saved-routes sheets, NavigationHUD, FreeRideHUD, PlanningMapView, WaypointListView, EditRouteSheet (mid-ride stop editing), RoutePreferencesView, RouteProgressMap, QuickAccessTiles
 ├── Tripper/      # K1G control plane (BikeLink, DashSocket, K1GPacket, RsaHandshake, HeartbeatLoop, K1GConstants),
 │   #              plus DeviceTelemetry (phone status), CallStateObserver (OEM incoming-call mirror),
 │   #              DashMediaControl (dash buttons → next/prev track, play/pause, volume; song details), WiFiJoiner (AP auto-join), SavedBikesStore (bike garage), String+DashSafe (ASCII fold for dash text)
