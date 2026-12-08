@@ -5,7 +5,9 @@
 //  Phase 7b — wrapper around MKLocalSearchCompleter for live
 //  autocomplete + MKLocalSearch for resolving a completion to a real
 //  coordinate. Owns its region bias (200 km box around the current
-//  GPS, whole world without a fix).
+//  GPS, whole world without a fix). Also asks Photon (an OpenStreetMap
+//  geocoder) for the same query, for places Apple Maps doesn't know
+//  (issue #267: rural India).
 //
 
 import CoreLocation
@@ -23,6 +25,11 @@ final class LocalSearchService: NSObject {
     private(set) var completions: [MKLocalSearchCompletion] = []
     /// Any error from the most recent completer update.
     private(set) var lastError: String?
+    /// OpenStreetMap matches (Photon) for the same query, already with
+    /// coordinates. The previous query's rows stay until the next Photon
+    /// answer (no flicker while typing); empty offline or when Photon fails.
+    /// The Apple results never wait for it.
+    private(set) var osmResults: [Destination] = []
 
     /// Free-form text the user has typed. Setting this triggers the
     /// underlying MKLocalSearchCompleter.
@@ -42,6 +49,7 @@ final class LocalSearchService: NSObject {
     }
 
     private let completer = MKLocalSearchCompleter()
+    private var osmTask: Task<Void, Never>?
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "LocalSearch")
 
     override init() {
@@ -62,9 +70,73 @@ final class LocalSearchService: NSObject {
             applyCompletions([])
             completer.cancel()
             completer.queryFragment = ""
+            osmTask?.cancel()
+            applyOSM([])
             return
         }
         completer.queryFragment = trimmed
+        searchOSM(trimmed)
+    }
+
+    /// Photon allows search-as-you-type (public Nominatim forbids it), but
+    /// it's a free fair-use service: one request 0.5 s after the last key,
+    /// from 3 characters, the previous one cancelled.
+    /// ponytail: Photon has no SLA; on failure the OSM section just stays
+    /// empty. Self-host or switch endpoint if it ever throttles us.
+    private func searchOSM(_ text: String) {
+        osmTask?.cancel()
+        guard text.count >= 3 else { applyOSM([]); return }
+        var c = URLComponents(string: "https://photon.komoot.io/api/")!
+        c.queryItems = [URLQueryItem(name: "q", value: text), URLQueryItem(name: "limit", value: "8")]
+        if let b = biasCenter {
+            c.queryItems! += [URLQueryItem(name: "lat", value: String(format: "%.2f", b.latitude)),
+                              URLQueryItem(name: "lon", value: String(format: "%.2f", b.longitude))]   // ~1 km: bias only
+        }
+        var req = URLRequest(url: c.url!, timeoutInterval: 10)
+        req.setValue("TripperDashPP/1.0 (https://github.com/kolaCZek/TripperDashPlusPlus)", forHTTPHeaderField: "User-Agent")
+        osmTask = Task { [req] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            do {
+                let (data, _) = try await URLSession.shared.data(for: req)
+                guard !Task.isCancelled else { return }
+                applyOSM(try Self.photonDestinations(data))
+            } catch {
+                guard !Task.isCancelled else { return }
+                log.debug("photon failed: \(error.localizedDescription, privacy: .public)")
+                applyOSM([])
+            }
+        }
+    }
+
+    /// Photon GeoJSON → destinations. Unnamed hits use "street number";
+    /// hits with neither, and repeats of the same name + address (OSM often
+    /// has a node and a building for one place), are dropped.
+    static func photonDestinations(_ data: Data) throws -> [Destination] {
+        let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        var seen = Set<String>()
+        return (root?["features"] as? [[String: Any]] ?? []).compactMap { f in
+            let p = f["properties"] as? [String: Any] ?? [:]
+            func s(_ k: String) -> String? { (p[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+            guard let ll = (f["geometry"] as? [String: Any])?["coordinates"] as? [Double], ll.count == 2
+            else { return nil }   // [lon, lat]
+            let street = s("street").map { [$0, s("housenumber")].compactMap { $0 }.joined(separator: " ") } ?? ""
+            guard let name = s("name") ?? (street.isEmpty ? nil : street) else { return nil }
+            let address = [s("name") == nil || street.isEmpty ? nil : street,
+                           s("city") ?? s("county"), s("state"), s("country")]
+                .compactMap { $0 }.joined(separator: ", ")
+            guard seen.insert("\(name)\u{1F}\(address)").inserted else { return nil }
+            return Destination(name: name, addressLine: address.isEmpty ? nil : address,
+                               coordinate: CLLocationCoordinate2D(latitude: ll[1], longitude: ll[0]))
+        }
+    }
+
+    /// OSM hits Apple's suggestions don't already list (same title,
+    /// case-insensitive), so the OSM section only adds places.
+    var osmOnly: [Destination] {
+        osmResults.filter { r in
+            !completions.contains { $0.title.caseInsensitiveCompare(r.name) == .orderedSame }
+        }
     }
 
     private func applyRegion() {
@@ -281,6 +353,17 @@ private extension LocalSearchService {
         var tx = Transaction()
         tx.disablesAnimations = true
         withTransaction(tx) { completions = new }
+    }
+
+    /// Same crash guard as `applyCompletions`: skip unchanged snapshots,
+    /// swap rows without animation.
+    func applyOSM(_ new: [Destination]) {
+        let unchanged = new.map(\.name) == osmResults.map(\.name)
+            && new.map(\.addressLine) == osmResults.map(\.addressLine)
+        guard !unchanged else { return }
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) { osmResults = new }
     }
 }
 

@@ -53,6 +53,7 @@ Field-tested on a **Royal Enfield Guerrilla 450**. See [`docs/maneuver-glyphs/`]
 - **Swift 6 toolchain** (Swift 5 language mode) **/ SwiftUI**, **iOS 18.6+**, **Xcode 26**
 - **OSM Carto raster basemap** for the map (keyless; no SDK, no API key), with a **Light / Dark / Auto** appearance setting — Light is the OSM raster with a contrast lift; Dark is the *same* tile recoloured at composite time (CPU invert + 180° hue-rotate, so water stays blue not orange); Auto follows sunrise/sunset from GPS — plus **Apple MapKit** for routing and place search (`MKDirections`, `MKLocalSearch`)
 - Apple frameworks: `Network`, `VideoToolbox`, `Security` (RSA handshake), `CoreLocation`, `MapKit`, `Accelerate`/vImage (dark-map recolour), `AVFoundation` (offline `AVSpeechSynthesizer` voice nav), `CallKit` (incoming-call mirror), `MediaPlayer` (dash-button track skip), `NetworkExtension` (Wi-Fi auto-join), `ActivityKit`/`WidgetKit` (Live Activity + Quick Ride widget), `AppIntents` (Shortcuts / Siri), `UIKit`
+- Place search: Apple Maps plus OpenStreetMap places via Photon (komoot), shown as their own section
 - Keyless ride-data: Open-Meteo (weather pill) + OpenStreetMap Overpass (speed cameras, average-speed sections, road hazards, posted speed limits) — no account, fetched over cellular
 - **Zero** third-party SPM dependencies
 - Python 3.11+ for the `fake_dash` test harness (CI and the Docker image use 3.12; decode RTP, simulate the dash on a laptop)

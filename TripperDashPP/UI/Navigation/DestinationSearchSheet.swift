@@ -86,7 +86,7 @@ struct DestinationSearchSheet: View {
                             }
                         }
                     }
-                } else if search.completions.isEmpty && !resolving {
+                } else if search.completions.isEmpty && search.osmOnly.isEmpty && !resolving {
                     Section {
                         Text("No results yet…")
                             .font(.footnote)
@@ -135,6 +135,7 @@ struct DestinationSearchSheet: View {
                     .contentShape(Rectangle())
                     .disabled(resolving)
                 }
+                osmSection
             }
             .searchable(text: $search.query, prompt: "Where to?")
             .navigationTitle("Search")
@@ -151,6 +152,8 @@ struct DestinationSearchSheet: View {
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
+            // Cancels a pending Photon request once the sheet is gone.
+            .onDisappear { search.query = "" }
             // The first fix can land after the sheet opened (cold launch):
             // bias to it then. Keyed on nil-ness, not the fix itself, so
             // later fixes don't reset the region and re-run the query.
@@ -168,6 +171,39 @@ struct DestinationSearchSheet: View {
                     search.query = seed
                     didSeed = true
                 }
+            }
+        }
+    }
+
+    @ViewBuilder private var osmSection: some View {
+        // Places Apple Maps doesn't know (#267). Photon hits carry
+        // coordinates, so a tap picks directly, no resolve step.
+        // Row ids fold offset + content, as for `CompletionRow`.
+        let osm = search.osmOnly
+        if !search.query.isEmpty && !osm.isEmpty {
+            Section {
+                ForEach(osm.enumerated().map { ("\($0.offset)\u{1F}\($0.element.name)\u{1F}\($0.element.addressLine ?? "")", $0.element) },
+                        id: \.0) { _, d in
+                    Button {
+                        status.recentDestinationsStore.record(d)
+                        onPick(d)
+                        dismiss()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(d.name).foregroundStyle(.primary)
+                            if let line = d.addressLine {
+                                Text(line).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .contentShape(Rectangle())
+                    .disabled(resolving)
+                }
+            } header: {
+                Text("OpenStreetMap")
+            } footer: {
+                Text("© OpenStreetMap contributors")
             }
         }
     }
