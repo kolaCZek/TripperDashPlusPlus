@@ -502,9 +502,9 @@ struct MapPickerView: View {
         guard pendingAutoStart else { return }
         guard status.bikeLink.state == .connected else { return }
         // Not under the Save route prompt: the ride shouldn't start
-        // mid-typing. If
-        // SwiftUI dropped that alert (flag stuck true), this holds auto-start
-        // until the next bookmark tap resets it; "Start navigation" still works.
+        // mid-typing. If SwiftUI dropped that alert (flag stuck true), this
+        // holds auto-start until the next bookmark tap resets it; "Start
+        // navigation" still works.
         // Same for "Discard this plan?": don't launch the plan being discarded.
         guard !showPlanSaveAlert, !showDiscardPlanDialog else { return }
         guard mode == .picking,
@@ -809,8 +809,8 @@ struct MapPickerView: View {
                                 let stops = Self.stopsSnapshot(draft.plan)
                                 if anotherModalUp || transitioning || showPlanSaveAlert
                                     || status.plannedRoute !== draft.plan {
-                                    // Start tapped (an alert would block
-                                    // the ride start) / planning cancelled / another
+                                    // Start tapped (the plan is consumed) /
+                                    // planning cancelled / another
                                     // screen opened during the geocode: no
                                     // prompt, save under the suggested name
                                     // (rename in the library). A flag still
