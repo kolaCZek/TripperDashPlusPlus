@@ -6,8 +6,9 @@ source drift guards on its wiring:
   - `RoadHazardAnnouncer` (warn distances, cluster, town rule, MapKit
     railroad step), mirrored 1:1 and pinned on the same scenarios as the
     Swift tests in `SpeedCameraAnnouncerTests.swift`,
-  - the hazards ride in the camera query (no extra request), only for boxes
-    up to `hazardMaxBoxKm2`, and the cache schema is bumped,
+  - free ride gets the hazards in the camera query (no extra request), a
+    route per ~20 km piece (any length; a reroute fetches only its new
+    road), and the cache schema is bumped,
   - settings default ON with backward-compatible decoding, the toggles sit
     with the camera toggles, the voice is gated and retried, the map setter
     marks the frame dirty, every language has the phrases.
@@ -286,6 +287,40 @@ def test_mirror_constants_match_swift():
         assert needle in kind_body, needle
 
 
+def _hazard_pieces(points, claimed=()):
+    """Mirror of SpeedCameraService.hazardPieces (planar metres, 1 km
+    buffer): a box per ~20 km piece, minus pieces with every segment inside
+    one claimed box."""
+    from tests.test_speed_limit_sign import _chunks
+
+    def box(c):
+        xs, ys = [p[0] for p in c], [p[1] for p in c]
+        return (min(xs) - 1000, min(ys) - 1000, max(xs) + 1000, max(ys) + 1000)
+
+    def inside(b, p):
+        return b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3]
+
+    return [box(c) for c in _chunks(points, 20_000)
+            if not all(any(inside(b, a) and inside(b, q) for b in claimed) for a, q in zip(c, c[1:]))]
+
+
+def test_route_hazards_come_per_piece_and_a_reroute_fetches_only_new_road():
+    # Same scenario as the Swift test: 100 km diagonal, its box 72x72 km
+    # (over the cap), each piece under it, the whole route covered.
+    long = [(i * 707, i * 707) for i in range(101)]
+    boxes = _hazard_pieces(long)
+    assert len(boxes) >= 4
+    assert all((b[2] - b[0]) * (b[3] - b[1]) / 1e6 <= HAZARD_MAX_BOX_KM2 for b in boxes)
+    assert all(any(b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3] for b in boxes) for p in long)
+    # Claimed: nothing again; a reroute 30 km in onto a road 10 km east
+    # fetches its new pieces only.
+    assert _hazard_pieces(long, boxes) == []
+    x0 = 30 * 707
+    reroute = long[:31] + [(x0 + 10_000 + i * 707, x0 + i * 707) for i in range(41)]
+    fresh = _hazard_pieces(reroute, boxes)
+    assert 0 < len(fresh) < len(_hazard_pieces(reroute))
+
+
 def test_hazards_ride_in_the_camera_query_and_cache():
     svc = strip_comments(_src("RideAlerts/SpeedCameraService.swift"))
     fetch = decl_body(svc, "private func fetch(box: BBox, hazards kinds: Set<RoadHazard.Kind> = Set(RoadHazard.Kind.allCases))")
@@ -293,10 +328,10 @@ def test_hazards_ride_in_the_camera_query_and_cache():
     for needle in ('node["traffic_calming"]', 'node["railway"="level_crossing"]', 'node["ford"="yes"]',
                    "!union.isEmpty && box.areaKm2 <= Self.hazardMaxBoxKm2", "hazards: Self.makeHazards(elements)"):
         assert needle in fetch, needle
-    # A dense box can time out with the hazard block: cameras alone, not cached.
+    # A route's query is cameras + sections only; its hazards come per piece.
     along = decl_body(svc, "func camerasAlong(route coords:")
-    retry = along[along.index("} catch {"):]
-    assert "try? await fetch(box: box, hazards: [])" in retry and "saveCache" not in retry
+    assert along.count("fetch(box:") == 1 and "try await fetch(box: box, hazards: [])" in along
+    assert "saveCache" not in along[along.index("} catch {"):]
     # Free ride: crossings, fords, toll booths and borders around the rider;
     # no bumps (a town's every side street) and no warning signs (no route to
     # gate them on); under a key of its own.
@@ -308,6 +343,15 @@ def test_hazards_ride_in_the_camera_query_and_cache():
                    '(.border, #"node["barrier"="border_control"]"#)', 'RoadHazard.warningSigns.sorted().joined(separator: "|")'):
         assert needle in fetch, needle
     assert "private static let cacheSchema = 4" in svc
+    # A route's hazards: per piece (every kind), cached under the piece's own
+    # key, nil on failure so the caller retries.
+    piece = decl_body(svc, "func hazards(in box: BBox)")
+    assert 'let key = box.cacheKey + "-hazards"' in piece
+    assert "try await fetch(box: box)" in piece and "saveCache(key: key, data: data)" in piece
+    assert "return nil" in piece[piece.index("} catch {"):]
+    pieces = decl_body(svc, "nonisolated static func hazardPieces(")
+    assert "SpeedLimitService.chunks(of: coords, meters: SpeedLimitService.chunkMeters)" in pieces
+    assert "claimed.contains { $0.contains(a) && $0.contains(b) }" in pieces
     assert "hazards: env.hazards ?? []" in svc and "hazards: data.hazards" in svc
     assert "hazards: hazards + other.hazards.filter" in svc
 
@@ -367,14 +411,42 @@ def test_voice_and_map_wiring():
     assert covered.index("installRoadHazards()") < covered.index("return")
     # Fetch only for a layer that shows something: cameras, or a ticked kind.
     assert "guard dashNavSettings.speedCamerasEnabled || !shownHazardKinds.isEmpty else {" in pf
-    assert "self.dashNavSettings.speedCamerasEnabled || !self.shownHazardKinds.isEmpty else { return }" in pf
+    # The camera retry is for the cameras only (the route query has no hazards).
+    assert "guard self.dashNavSettings.speedCamerasEnabled else {" in pf
     # Re-matched to the new route before any fetch (old triangles gone).
     fresh = pf[pf.index("if !extending {"):]
     assert fresh.index("speedCameraCoverage = []") < fresh.index("installRoadHazards()") < fresh.index("guard dashNavSettings")
-    # Cameras off + a box over the hazard cap: no fetch at all.
-    # (after clearing the layers: cameras turned off mid-ride leave the map)
-    skip = pf[pf.index("!dashNavSettings.speedCamerasEnabled, box.areaKm2 > SpeedCameraService.hazardMaxBoxKm2 {"):]
+    # The hazard pieces on every path out (after a fresh start's reset);
+    # cameras off: no route query (it has only cameras), hazards still come.
+    assert "defer { prefetchHazardPieces() }" in pf
+    assert pf.index("hazardRoute = coords") < pf.index("defer { prefetchHazardPieces() }") < pf.index("if extending,")
+    skip = pf[pf.index("if !dashNavSettings.speedCamerasEnabled {"):]
     assert skip.index("installRideAlerts()") < skip.index("return") < skip.index("speedCameraCoverage.append(box)")
+    hp = decl_body(app, "private func prefetchHazardPieces()")
+    for needle in ("hazardPiecesClaimed = []", "guard !shownHazardKinds.isEmpty else { return }",
+                   "SpeedCameraService.hazardPieces(of: hazardRoute, notIn: hazardPiecesClaimed)",
+                   "hazardPiecesClaimed += boxes", "await SpeedCameraService.shared.hazards(in: box)",
+                   "generation == self.speedCameraGeneration", "self.installRoadHazards()",
+                   "retryDelay = min(retryDelay * 2, AppStatus.speedLimitRetryMaxSeconds)",
+                   "self.hazardPiecesClaimed.removeAll { pending.contains($0) }",
+                   # Stops on a ride's end or the layer off, before each piece.
+                   "guard self.activeNavigator.isNavigating, !self.shownHazardKinds.isEmpty else {",
+                   # A piece a reroute left is skipped and unclaimed.
+                   "if !self.hazardRoute.contains(where: { box.contains($0) }) {",
+                   "self.hazardPiecesClaimed.removeAll { $0 == box }",
+                   "guard generation == self.speedCameraGeneration, self.activeNavigator.isNavigating else { continue }",
+                   "with: SpeedCameraData(cameras: [], sections: [], hazards: hazards))"):
+        assert needle in hp, needle
+    assert hp.index("if !self.hazardRoute.contains") < hp.index("await SpeedCameraService.shared.hazards(in: box)")
+    # Each piece leaves `pending` on both paths (else the skip spins the main
+    # actor with no await, and a merged piece is fetched forever).
+    skip = hp[hp.index("if !self.hazardRoute.contains"):]
+    assert skip.index("pending.removeFirst()") < skip.index("continue")
+    merged = hp[hp.index("with: SpeedCameraData(cameras: [], sections: [], hazards: hazards))"):]
+    assert merged.index("self.installRoadHazards()") < merged.index("pending.removeFirst()") < merged.index("if pending.isEmpty { return }")
+    # A hazard kind turned on mid-ride inside the covered area fetches its pieces.
+    obs = decl_body(app, "private func observeSpeedCameraToggle()")
+    assert obs.index("self.installRoadHazards()") < obs.index("self.prefetchHazardPieces()") < obs.index("self.prefetchSpeedCameras(for: route")
     # A ride's end re-arms the hazard announcer (not a reroute: setRoadHazards).
     assert loop.count("cameraAnnouncer.reset()\n        hazardAnnouncer.reset()") == 1
     assert loop.count("cameraAnnouncer.reset()\n            hazardAnnouncer.reset()") == 1
@@ -406,11 +478,15 @@ def test_voice_and_map_wiring():
     # Mid-ride flip inside the covered area: re-filter, no refetch (that
     # re-armed the camera voice and emptied the section panel).
     nav = obs[obs.index("if self.activeNavigator.isNavigating"):obs.index("} else if self.isFreeRiding")]
-    covered = nav[nav.index("self.speedCameraCoverage.contains"):]
-    assert covered.index("self.installRoadHazards()") < covered.index("} else {") < covered.index("self.prefetchSpeedCameras(for: route)")
+    covered = nav[nav.index("? self.speedCameraCoverage.contains"):]
+    assert covered.index("self.installRoadHazards()") < covered.index("} else {") < covered.index("self.prefetchSpeedCameras(for: route")
     assert "self.dashNavSettings.speedCamerasEnabled ? self.speedCameraData.cameras : []" in covered
-    # Both layers off takes the fetch path (it clears the coverage).
-    assert "if self.dashNavSettings.speedCamerasEnabled || !self.shownHazardKinds.isEmpty,\n" in nav
+    # Cameras turned on with hazards shown: added, the hazards kept.
+    assert "self.prefetchSpeedCameras(for: route, extending: !self.shownHazardKinds.isEmpty)" in covered
+    # Cameras on: covered = inside the camera coverage; cameras off: a kind
+    # shown is enough (the pieces track their own claims). Both layers off
+    # takes the fetch path (it clears the coverage).
+    assert nav.index("if self.dashNavSettings.speedCamerasEnabled") < nav.index("? self.speedCameraCoverage.contains(where: { $0.contains(box) })") < nav.index(": !self.shownHazardKinds.isEmpty {")
     # Free ride: a kind unticked is cleared even when the gate skips the fetch.
     assert ("if shownHazardKinds.isDisjoint(with: SpeedCameraService.aroundHazardKinds) { mapViewSource.setRoadHazards([]) }"
             in decl_body(app, "private func prefetchFreeRideCameras(around center: CLLocationCoordinate2D)"))

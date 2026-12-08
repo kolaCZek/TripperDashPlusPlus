@@ -33,10 +33,12 @@
 //                                 maxspeed?, direction?, note? } }, … ] }
 //      The live query (`fetch`) also pulls average-speed relations and
 //      their from/to/device nodes; see `makeCameras` / `makeSections`.
-//    - Road hazards ride in the SAME query (no extra request): speed bumps
-//      (`traffic_calming` nodes), road–rail level crossings
-//      (`railway=level_crossing`) and fords (`ford=yes` nodes); see
-//      `RoadHazard`. Only for boxes up to `hazardMaxBoxKm2`.
+//    - Road hazards: speed bumps (`traffic_calming` nodes), road–rail level
+//      crossings (`railway=level_crossing`), fords (`ford=yes` nodes) and
+//      more; see `RoadHazard`. Free ride gets them in the same query; a
+//      route gets them per ~20 km piece (`hazards(in:)`, `hazardPieces`),
+//      so a long route is covered too and a reroute fetches only its new
+//      pieces.
 //
 
 import CoreLocation
@@ -269,23 +271,51 @@ actor SpeedCameraService {
         }
 
         do {
-            let data = try await fetch(box: box)
+            // The hazards come per route piece (`hazards(in:)`).
+            let data = try await fetch(box: box, hazards: [])
             saveCache(key: key, data: data)
             log.info("Speed cameras: fetched \(data.cameras.count, privacy: .public) + \(data.sections.count, privacy: .public) sections for \(key, privacy: .private)")
             return data
         } catch {
             log.warning("Speed cameras fetch failed: \(String(describing: error), privacy: .public)")
-            // The hazard block can push a dense box (a whole conurbation)
-            // past the server timeout, cameras and all: ask for the cameras
-            // alone, not cached, so the next ride asks for the hazards again.
-            // ponytail: this ride then has no hazards; return a `complete`
-            // flag and keep retrying them if a log shows this happening.
-            if box.areaKm2 <= Self.hazardMaxBoxKm2, let data = try? await fetch(box: box, hazards: []) {
-                log.info("Speed cameras: fetched \(data.cameras.count, privacy: .public) without hazards for \(key, privacy: .private)")
-                return data
-            }
             return cached?.data
         }
+    }
+
+    /// The road hazards (every kind) in one route piece's box, disk-cached
+    /// per box: a piece is under `hazardMaxBoxKm2`, so its answer is whole
+    /// and serves any route through it. nil on failure, so the caller retries.
+    /// ponytail: the query also re-runs the piece's cameras and its
+    /// average-speed relations with their members, all dropped here; a
+    /// hazards-only query if Overpass time shows it.
+    func hazards(in box: BBox) async -> [RoadHazard]? {
+        let key = box.cacheKey + "-hazards"
+        if let cached = loadCache(key: key), cached.complete { return cached.data.hazards }
+        do {
+            let data = try await fetch(box: box)
+            saveCache(key: key, data: data)
+            return data.hazards
+        } catch {
+            log.warning("Road hazards fetch failed: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+    }
+
+    /// The query boxes of a route's hazard fetch: one per ~20 km piece (the
+    /// speed limits' `SpeedLimitService.chunks`), at most ~16×16 km with the
+    /// buffer even on a diagonal, so a dense town stays far under
+    /// `hazardMaxBoxKm2` and a route of any length is covered. Pieces with
+    /// every segment inside one of `claimed` (boxes are convex) are left
+    /// out, so a reroute gets only its new road.
+    nonisolated static func hazardPieces(of coords: [CLLocationCoordinate2D],
+                                         notIn claimed: [BBox] = []) -> [BBox] {
+        SpeedLimitService.chunks(of: coords, meters: SpeedLimitService.chunkMeters)
+            .filter { piece in
+                !zip(piece, piece.dropFirst()).allSatisfy { a, b in
+                    claimed.contains { $0.contains(a) && $0.contains(b) }
+                }
+            }
+            .map { boundingBox(of: $0, bufferMeters: corridorBufferMeters) }
     }
 
     // MARK: - Network
@@ -364,9 +394,8 @@ actor SpeedCameraService {
     /// Praha–Brno box (17,000 km², 8,191 hazard nodes, 1.33 MB) and a
     /// Praha–München box (46,000 km², 11,197 nodes, 1.9 MB) ran out of time
     /// at 10 s and at the 25 s the app asks for, and a runtime-error
-    /// remark fails the whole answer, cameras included.
-    /// ponytail: a longer route (bigger box) gets no hazards at all; fetch
-    /// them per ~20 km piece with the speed-limit chunks if riders ask.
+    /// remark fails the whole answer, cameras included. A route is fetched
+    /// per piece (`hazardPieces`), so this only guards odd boxes.
     static let hazardMaxBoxKm2: Double = 5_000
 
     /// ONE query for all layers: camera nodes, plus the average-speed
@@ -555,6 +584,9 @@ actor SpeedCameraService {
         func contains(_ o: BBox) -> Bool {
             o.south >= south && o.north <= north && o.west >= west && o.east <= east
         }
+        nonisolated func contains(_ p: CLLocationCoordinate2D) -> Bool {
+            p.latitude >= south && p.latitude <= north && p.longitude >= west && p.longitude <= east
+        }
         var areaKm2: Double {
             (north - south) * 111.32 * (east - west) * 111.32 * cos((north + south) / 2 * .pi / 180)
         }
@@ -600,7 +632,8 @@ actor SpeedCameraService {
         /// Query shape the cache was written with; older caches (nil) lack
         /// section `device` nodes, so they count as incomplete too.
         let schema: Int?
-        /// Since schema 3; nil (or empty, for a box over `hazardMaxBoxKm2`) before.
+        /// Since schema 3; nil before. Empty for a route box: a route's
+        /// hazards are cached per piece (`hazards(in:)`).
         let hazards: [RoadHazard]?
         struct Cam: Codable {
             let id: Int64, lat: Double, lon: Double
