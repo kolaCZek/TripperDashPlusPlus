@@ -172,6 +172,9 @@ actor CompositeGate {
         self.limit = limit
     }
 
+    /// Waiters in both lanes (tests).
+    var queued: Int { waiters.count + urgentWaiters.count }
+
     func acquire(urgent: Bool = false) async {
         if running < limit {
             running += 1
@@ -622,6 +625,10 @@ final class RouteTileCache {
     //        start: ~8 km of main anchors with their wing tiles.
     //        Typical: 12 main + 24 wing = ~36 composites = ~3-5 s
     //        on 4G, well under the rider's tolerance for "tap → go".
+    //        Baked in two batches: the route row of the first
+    //        `firstBatchMeters` first (published on its own, so the
+    //        corridor under the rider arrives in about a second), then
+    //        the rest of the window and the wings.
     //        (Mid-ride re-bakes — reroute, palette switch — use a 2 km
     //        window around the rider instead, see
     //        `MapViewSource.rerouteBakeAheadMeters`.)
@@ -802,10 +809,10 @@ final class RouteTileCache {
     /// bake. Subsequent `extend(near:)` calls top up the cache as
     /// the rider progresses.
     ///
-    /// `progress` callback fires `0…1` over the fast-start window
-    /// only. Once it reaches 1.0, the rider can press Go even though
-    /// most of the route still has no tiles. The rolling extender
-    /// keeps the buffer ahead of the rider from then on.
+    /// Two batches: the route row of the first `firstBatchMeters` (then
+    /// `firstBatch` fires), then the rest of the window and the wing
+    /// rows. `progress` fires `0…1` over that second batch only. The
+    /// rolling extender keeps the buffer ahead of the rider from then on.
     func prerender(
         route: MKRoute,
         firstBatch: (@MainActor () -> Void)? = nil,
@@ -851,7 +858,7 @@ final class RouteTileCache {
     /// need a fresh full bake of the new palette around where the rider
     /// actually is, not back at the origin they left an hour ago.
     ///
-    /// Mirrors `prerender(route:progress:)` but picks the initial window
+    /// Mirrors `prerender(route:firstBatch:progress:)` (in one batch) but picks the initial window
     /// by route-offset proximity to `coord`: `[snap - rollingTrailMeters,
     /// snap + bakeAheadMeters]`. Also used by the reroute re-bake and the
     /// fine/coarse sibling layers. The rolling `extend(near:)` then keeps

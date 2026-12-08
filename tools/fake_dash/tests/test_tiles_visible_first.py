@@ -22,16 +22,28 @@ def _src(rel: str) -> str:
 
 
 def _serves_urgent_first(body: str) -> None:
-    assert body.index("urgentWaiters.removeFirst().resume()") < body.index("waiters.removeFirst().resume()")
-    assert "if !urgentWaiters.isEmpty" in body
+    # Leading space: " waiters." never matches inside "urgentWaiters.".
+    assert body.index("urgentWaiters.removeFirst().resume()") < body.index(" waiters.removeFirst()")
+    assert body.index("if !urgentWaiters.isEmpty") < body.index("} else if !waiters.isEmpty")
 
 
 def test_fetcher_and_stitch_gate_serve_urgent_first():
     fetcher = _src("Map/OSMTileFetcher.swift")
-    _serves_urgent_first(decl_body(fetcher, "private func releaseSlot("))
+    release = decl_body(fetcher, "private func releaseSlot(")
+    _serves_urgent_first(release)
+    # The slot is handed to the woken waiter, never freed in between.
+    assert release.rstrip().endswith("inFlight -= 1\n        }\n    }")
     wait = decl_body(fetcher, "private func waitForSlot(")
-    assert "if urgent { urgentWaiters.append(cont) } else { waiters.append(cont) }" in wait
-    assert "await waitForSlot(urgent: urgent)" in decl_body(fetcher, "private func fetchWithSlot(")
+    assert "if urgent { urgentWaiters.append(cont) } else { waiters.append((key, cont)) }" in wait
+    assert wait.count("inFlight += 1") == 1
+    assert "await waitForSlot(key: key, urgent: urgent)" in decl_body(fetcher, "private func fetchWithSlot(")
+    # An urgent request joining a queued normal fetch of the same tile
+    # promotes it.
+    fetch = decl_body(fetcher, "func fetch(style: MapStyle, z: Int, x: Int, y: Int, urgent: Bool")
+    dedupe = fetch.index("if let existing = inFlightTasks[key] {")
+    assert "if urgent { promote(key) }" in fetch[dedupe:dedupe + 120]
+    promote = decl_body(fetcher, "private func promote(")
+    assert "urgentWaiters.append(waiters.remove(at: i).cont)" in promote
     cache = _src("Map/RouteTileCache.swift")
     _serves_urgent_first(decl_body(cache, "func release("))
     assert "if urgent { urgentWaiters.append(cont) } else { waiters.append(cont) }" in decl_body(cache, "func acquire(")
@@ -62,5 +74,7 @@ def test_ride_start_bakes_the_visible_route_row_first():
     picker = _src("UI/MapPickerView.swift")
     bake = decl_body(picker, "private func prerenderRouteTiles(")
     cb = bake.index("firstBatch: {")
-    assert cb < bake.index("setTileCache(cache, buildLayers: true)") < bake.index("}) { _ in }")
-    assert bake.count("setTileCache(cache, buildLayers: true)") == 1
+    assert cb < bake.index("status.mapViewSource.isInstalled(cache)") \
+        < bake.index("status.mapViewSource.startFineLayer()") < bake.index("}) { _ in }")
+    # Not a re-install: that would drop an already-baked coarse layer.
+    assert "buildLayers: true" not in bake

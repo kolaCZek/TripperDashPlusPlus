@@ -1375,13 +1375,12 @@ struct MapPickerView: View {
     /// racing at the exact same moment — field-confirmed regression
     /// (8/2026, day after the rescue-tile fix shipped): "grey background"
     /// on the dash on the first attempt, an outright connection **timeout**
-    /// on the second. Deferring `buildLayers` to a second `setTileCache`
-    /// call keeps the instant rescue tile while no longer contending with
-    /// the handshake. That call now fires after the bake's first batch (the
-    /// route row of the first `RouteTileCache.firstBatchMeters`), not after
-    /// the whole window and its wing rows: the fine layer is the map the
-    /// dash shows below ~65 km/h, and the stitch no longer runs on the main
-    /// actor.
+    /// on the second. Starting the fine layer later (`startFineLayer`)
+    /// keeps the instant rescue tile while no longer contending with the
+    /// handshake. It now starts after the bake's first batch (the route row
+    /// of the first `RouteTileCache.firstBatchMeters`), not after the whole
+    /// window and its wing rows: the fine layer is the map the dash shows
+    /// below ~65 km/h, and the stitch no longer runs on the main actor.
     private func prerenderRouteTiles(_ route: MKRoute) async {
         // A reroute / alternative switch can land before or during this
         // 8 km bake; its own (shorter, later-started) bake then owns the
@@ -1393,14 +1392,15 @@ struct MapPickerView: View {
         // No progress UI: the dash already shows the map (rescue tile) and
         // the bake finishes in the background; the rider can ride off.
         await cache.prerender(route: route, firstBatch: {
-            // Re-install once the route row under the rider is baked: same
-            // cache object (no visual change), but this time kicks off the
-            // fine sibling layer (coarse bakes on zoom-out).
-            // A Light/Dark switch mid-bake already started its own re-bake in
-            // the new palette; installing this one would mix palettes.
+            // The route row under the rider is baked: start the fine sibling
+            // layer (coarse bakes on zoom-out). A Light/Dark switch mid-bake
+            // already started its own re-bake (and fine) in the new palette,
+            // and a new ride installs its own cache: starting fine for this
+            // one would mix palettes or bake it twice.
             guard status.mapViewSource.isCurrentRoute(route),
+                  status.mapViewSource.isInstalled(cache),
                   cache.style == status.mapViewSource.currentStyle else { return }
-            status.mapViewSource.setTileCache(cache, buildLayers: true)
+            status.mapViewSource.startFineLayer()
         }) { _ in }
     }
 

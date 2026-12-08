@@ -118,7 +118,8 @@ actor OSMTileFetcher {
     /// increment/decrement; under contention they suspend on a
     /// continuation in `waitForSlot`.
     private var inFlight: Int = 0
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    /// Keyed so an urgent request for the same tile can promote it.
+    private var waiters: [(key: String, cont: CheckedContinuation<Void, Never>)] = []
     /// Served before `waiters`: tiles the dash shows right now (the bake
     /// around the rider), ahead of the corridor's look-ahead.
     private var urgentWaiters: [CheckedContinuation<Void, Never>] = []
@@ -133,10 +134,9 @@ actor OSMTileFetcher {
     /// Returns the raw PNG data — caller is responsible for caching to
     /// disk (via TileDiskCache, keyed by the same style) and decoding to
     /// CGImage.
-    /// `urgent`: the tile is on the dash now; it skips the queued look-ahead.
-    /// ponytail: a request that joins an already-queued normal fetch of the
-    /// same tile (dedupe below) keeps that fetch's place; promote it if the
-    /// rider tile still waits behind the corridor in the field.
+    /// `urgent`: the tile is on the dash now; it skips the queued look-ahead,
+    /// and promotes a queued normal fetch of the same tile it joins (the
+    /// rider's tiles overlap the route start's at ride start).
     func fetch(style: MapStyle, z: Int, x: Int, y: Int, urgent: Bool = false) async throws -> Data {
         // Sanity-clamp y to valid range (Web Mercator). x wraps around
         // the antimeridian but we don't expect any real-world route
@@ -154,6 +154,7 @@ actor OSMTileFetcher {
 
         // Dedupe — coalesce with any in-flight task for the same key.
         if let existing = inFlightTasks[key] {
+            if urgent { promote(key) }
             do {
                 return try await existing.value
             } catch {
@@ -189,7 +190,7 @@ actor OSMTileFetcher {
     /// Wrap a single fetch with the concurrency-gate dance + retry
     /// loop. Split out so the dedupe wrapper above can share it.
     private func fetchWithSlot(style: MapStyle, z: Int, x: Int, y: Int, key: String, urgent: Bool) async throws -> Data {
-        await waitForSlot(urgent: urgent)
+        await waitForSlot(key: key, urgent: urgent)
         defer { releaseSlot() }
 
         var template = style.tileURLTemplate
@@ -252,25 +253,35 @@ actor OSMTileFetcher {
         throw lastError ?? OSMTileFetchError.network(underlying: URLError(.unknown))
     }
 
-    /// Suspend until a concurrency slot is free, then claim it.
-    private func waitForSlot(urgent: Bool) async {
+    /// Suspend until a concurrency slot is free, then claim it. A woken
+    /// waiter inherits the releaser's slot (`inFlight` is not touched), so
+    /// no newcomer can take it between the release and the resume.
+    private func waitForSlot(key: String, urgent: Bool) async {
         if inFlight < maxConcurrent {
             inFlight += 1
             return
         }
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            if urgent { urgentWaiters.append(cont) } else { waiters.append(cont) }
+            if urgent { urgentWaiters.append(cont) } else { waiters.append((key, cont)) }
         }
-        inFlight += 1
     }
 
-    /// Release a slot, waking the next waiter if any (urgent ones first).
+    /// Move `key`'s queued normal fetch to the urgent lane. No-op once it
+    /// holds a slot.
+    private func promote(_ key: String) {
+        guard let i = waiters.firstIndex(where: { $0.key == key }) else { return }
+        urgentWaiters.append(waiters.remove(at: i).cont)
+    }
+
+    /// Release a slot: hand it to the next waiter (urgent ones first), or
+    /// free it.
     private func releaseSlot() {
-        inFlight -= 1
         if !urgentWaiters.isEmpty {
             urgentWaiters.removeFirst().resume()
         } else if !waiters.isEmpty {
-            waiters.removeFirst().resume()
+            waiters.removeFirst().cont.resume()
+        } else {
+            inFlight -= 1
         }
     }
 }

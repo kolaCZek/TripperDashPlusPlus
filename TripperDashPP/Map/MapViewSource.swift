@@ -696,6 +696,20 @@ final class MapViewSource: NSObject, FrameSource {
         currentRoute === route
     }
 
+    /// Whether `cache` is still the installed base cache (a restyle
+    /// re-bake or a new ride replaces it).
+    func isInstalled(_ cache: RouteTileCache) -> Bool {
+        routeTileCache === cache
+    }
+
+    /// Start the fine (z=16) layer for the current route without
+    /// re-installing the base cache, which would drop a coarse layer that
+    /// is already baked. The ride-start bake calls it after its first batch.
+    func startFineLayer() {
+        guard let route = currentRoute else { return }
+        buildFineLayer(route: route, around: lastFix?.coordinate)
+    }
+
     /// Switch the map palette (manual Light/Dark toggle, or Auto at
     /// dusk/dawn). Builds a FRESH style-bound `RouteTileCache`, bakes the
     /// fast-start window around the rider's current position, then swaps
