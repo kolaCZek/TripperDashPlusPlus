@@ -70,6 +70,13 @@ fixed shape; only its content changes.
 **Accuracy: about ±3 px.** Keep overlays at least 4 px inside the circle
 and outside the card.
 
+Alternative-route ETA labels keep their geographic anchor at the fork,
+but their pill is offset by at least 24 px from it and connected with a
+thin leader line. Placement keeps the pill clear of the active and
+alternative route strokes, the heading puck, other ETA labels, the sky,
+the glass edge and the dash navigation card. If no nearby placement fits,
+the label is omitted; the alternative route line remains visible.
+
 ## Re-measuring
 
 If a firmware update or another bike model moves things, re-run the same

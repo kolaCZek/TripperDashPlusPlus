@@ -36,6 +36,7 @@ Swift guards.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from pathlib import Path
 
 from tests.swift_source import decl_body, strip_comments
@@ -164,3 +165,96 @@ def test_swift_bubble_pass_has_symmetric_guard():
         "drawAlternativeBubbles lost its symmetric count > 1 guard — a "
         "degenerate alt could orphan a bubble from its line again"
     )
+
+
+# Screen-space mirror of MapFrame.etaBubbleRect. Rectangles use edge tuples.
+def _intersects(a, b):
+    return a[0] <= b[2] and a[2] >= b[0] and a[1] <= b[3] and a[3] >= b[1]
+
+
+def _segment_intersects(a, b, rect):
+    dx, dy = (b[0] - a[0]) / 2, (b[1] - a[1]) / 2
+    half_w, half_h = (rect[2] - rect[0]) / 2, (rect[3] - rect[1]) / 2
+    mx = (a[0] + b[0]) / 2 - (rect[0] + rect[2]) / 2
+    my = (a[1] + b[1]) / 2 - (rect[1] + rect[3]) / 2
+    return (abs(mx) <= half_w + abs(dx)
+            and abs(my) <= half_h + abs(dy)
+            and abs(dx * my - dy * mx) <= half_w * abs(dy) + half_h * abs(dx))
+
+
+def eta_bubble_rect(anchor, size=(80, 28), frame=(0, 0, 526, 300),
+                    segments=(), occupied=()):
+    dx, dy = size[0] / 2 + 24, size[1] / 2 + 24
+    offsets = [(dx, 0), (-dx, 0), (dx, -dy), (-dx, -dy),
+               (0, -dy), (dx, dy), (-dx, dy), (0, dy)]
+    for x, y in offsets:
+        rect = (anchor[0] + x - size[0] / 2, anchor[1] + y - size[1] / 2,
+                anchor[0] + x + size[0] / 2, anchor[1] + y + size[1] / 2)
+        if not (rect[0] >= frame[0] + 4 and rect[1] >= frame[1] + 4
+                and rect[2] <= frame[2] - 4 and rect[3] <= frame[3] - 4):
+            continue
+        edge_y = max(abs(rect[1] - 263), abs(rect[3] - 263))
+        half = math.sqrt(max(0, 260 ** 2 - edge_y ** 2))
+        if rect[0] < 262 - half or rect[2] > 262 + half:
+            continue
+        if any(_intersects(rect, other) for other in occupied):
+            continue
+        card_x, card_y = min(max(79, rect[0]), rect[2]), min(max(228, rect[1]), rect[3])
+        if math.hypot(card_x - 79, card_y - 228) <= 72:
+            continue
+        clearance = (rect[0] - 8, rect[1] - 8, rect[2] + 8, rect[3] + 8)
+        if any(_segment_intersects(a, b, clearance) for a, b in segments):
+            continue
+        return rect
+    return None
+
+
+def test_eta_pill_clears_junction_and_sparse_route_segments():
+    rect = eta_bubble_rect((263, 150), segments=[
+        ((263, 0), (263, 300)), ((0, 150), (526, 150)),
+    ])
+    assert rect is not None
+    assert rect[2] < 255 or rect[0] > 271
+    assert rect[3] < 142 or rect[1] > 158
+    # At least 24 pixels between the junction and the pill edge.
+    near_x, near_y = min(max(263, rect[0]), rect[2]), min(max(150, rect[1]), rect[3])
+    assert math.hypot(near_x - 263, near_y - 150) >= 24
+
+
+def test_eta_pills_do_not_overlap_each_other():
+    first = eta_bubble_rect((263, 150))
+    second = eta_bubble_rect((263, 150), occupied=[first])
+    assert first is not None and second is not None
+    assert not _intersects(first, second)
+
+
+def test_eta_pill_stays_on_glass_below_sky():
+    rect = eta_bubble_rect((490, 140), frame=(0, 50, 526, 300))
+    assert rect is not None
+    assert rect[1] >= 54 and rect[3] <= 296
+    assert all(math.hypot(x - 262, y - 263) <= 260
+               for x in (rect[0], rect[2]) for y in (rect[1], rect[3]))
+
+
+def test_eta_pill_hidden_when_every_placement_is_unsafe():
+    assert eta_bubble_rect((263, 150), occupied=[(0, 0, 526, 300)]) is None
+    assert eta_bubble_rect((79, 228)) is None
+
+
+def test_eta_render_path_uses_safe_placement_and_fork_leader():
+    src = strip_comments((_repo_root() / "TripperDashPP/Map/MapViewSource.swift").read_text("utf-8"))
+    bubbles = decl_body(src, "func drawAlternativeBubbles")
+    assert "[routeDrawCoords] + alternativeRoutes.map" in bubbles
+    assert "coords.map(project)" in bubbles
+    assert "zip(points, points.dropFirst())" in bubbles
+    assert "occupied.append(pill.insetBy(dx: -4, dy: -4))" in bubbles
+    draw = decl_body(src, "private func drawEtaBubble")
+    assert "Self.etaBubbleRect(" in draw
+    assert "else { return nil }" in draw
+    assert "ctx.move(to: anchor)" in draw
+    assert "framePerspective?.skyRow" in draw
+    placement = decl_body(src, "static func etaBubbleRect")
+    for token in ("+ 24", "visibleSpan(", "navCardRadius + overlayClearance",
+                  "occupied.contains", "rect.insetBy(dx: -8, dy: -8)",
+                  "segment($0.0, $0.1, intersects: clearance)"):
+        assert token in placement

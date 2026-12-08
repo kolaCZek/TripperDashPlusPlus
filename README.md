@@ -77,6 +77,19 @@ Building to a device needs a **paid Apple Developer Program** membership: the ap
 
 **No API keys, no service accounts, no SDK token plumbing.** OSM tiles are fetched anonymously and MapKit is built into iOS. Add your bike in Settings → Bikes by its Tripper Wi-Fi SSID (`RE_XXXX_XXXXXX`, shown on the dash's phone-pairing screen); the dash IP is fixed at `192.168.1.1`.
 
+## Sharing destinations
+
+In Google Maps or Apple Maps, choose **Share → TripperDash++** to open the
+route planner. Google short links are expanded before parsing; when an
+expanded place link includes a destination pin, that exact coordinate is
+used instead of the nearby map-view centre or a new place-name search.
+Links without a pin retain the coordinate/name fallback.
+
+For multiple stops, share a Google Maps directions link with the stops
+already arranged in order (`/maps/dir/…` or `saddr`/`daddr` links).
+The app preserves those stops rather than reducing the route to one pin.
+Sharing a separate place opens a new plan; it does not append to an existing one.
+
 ## Testing without the bike
 
 `tools/fake_dash/` is a Dockerized Python emulator of the dash. It speaks the K1G control plane on UDP/2000 and accepts the RTP H.264 stream on UDP/5000, so you can iterate on a laptop instead of parking the phone in front of the motorcycle.

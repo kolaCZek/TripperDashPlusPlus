@@ -271,12 +271,15 @@ enum SharedDestinationResolver {
             }
         }
 
-        // `@lat,lng,zoom` — the map center; good coordinates for a place.
-        if let c = parseAtCoord(full) {
+        // The embedded pin is the destination; @lat,lng is only the camera
+        // centre, often hundreds of metres away. Keep route parsing above
+        // this so a multi-stop share is never collapsed to a single pin.
+        if let c = parseBangCoord(full.removingPercentEncoding ?? full) {
             return [ResolvedWaypoint(coordinate: c, name: placeName)]
         }
-        // `!3dLAT!4dLNG` — the place's precise pin (better than @center).
-        if let c = parseBangCoord(full) {
+
+        // Camera-centre fallback for links without a destination pin.
+        if let c = parseAtCoord(full) {
             return [ResolvedWaypoint(coordinate: c, name: placeName)]
         }
         if let placeName { return [ResolvedWaypoint(name: placeName)] }
@@ -327,13 +330,12 @@ enum SharedDestinationResolver {
 
     /// `!3d50.0755!4d14.4378` → Google's embedded place pin.
     static func parseBangCoord(_ s: String) -> CLLocationCoordinate2D? {
-        func grab(_ tag: String) -> Double? {
-            guard let r = s.range(of: tag) else { return nil }
-            let tail = s[r.upperBound...]
-            let num = tail.prefix { $0.isNumber || $0 == "." || $0 == "-" }
-            return Double(num)
-        }
-        guard let lat = grab("!3d"), let lon = grab("!4d") else { return nil }
+        let pattern = #"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/?#]|$)"#
+        guard let pair = s.range(of: pattern, options: .regularExpression) else { return nil }
+        let fields = s[pair].components(separatedBy: "!4d")
+        guard fields.count == 2,
+              let lat = Double(fields[0].dropFirst(3)),
+              let lon = Double(fields[1]) else { return nil }
         return validCoord(lat: lat, lon: lon)
     }
 
