@@ -537,6 +537,7 @@ final class AppStatus {
                 liveActivity: liveAct
             )
             voiceNavigator.enabled = dashNavSettings.voiceEnabled
+            voiceNavigator.startSession()   // re-activate: a call while connected may have ended it
             loop.start()
             activeNavLoop = loop
             rideStats.begin()
@@ -706,6 +707,9 @@ final class AppStatus {
         // stale prompt can't slip out between ticks after the rider toggles
         // voice off. The loop also re-checks the flag each tick.
         voiceNavigator.enabled = dashNavSettings.voiceEnabled
+        // The wakelock (and its session) may date from the connect, before
+        // a call that deactivated it: re-activate for the ride's prompts.
+        voiceNavigator.startSession()
         loop.start()
         activeNavLoop = loop
         rideStats.begin()   // start folding GPS fixes into the trip computer
