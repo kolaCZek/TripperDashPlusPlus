@@ -34,6 +34,8 @@ def test_osm_search_respects_photon_fair_use():
     assert "Task.sleep(for: .milliseconds(500))" in body
     assert body.index("Task.sleep(") < body.index("URLSession.shared.data(")
     assert 'forHTTPHeaderField: "User-Agent"' in body
+    # Position rounded to ~1 km, as the privacy policy says.
+    assert '"%.2f"' in body and '"%.3f"' not in body
     # Clearing the field also drops the OSM rows.
     q = SRC[SRC.index("private func applyQuery()"):SRC.index("private func searchOSM(")]
     assert "osmTask?.cancel()" in q and "applyOSM([])" in q and "searchOSM(trimmed)" in q
@@ -50,3 +52,4 @@ def test_osm_rows_use_the_list_crash_guards():
     assert '"\\($0.offset)\\u{1F}\\($0.element.name)' in sec
     assert 'Text("© OpenStreetMap contributors")' in sec
     assert "search.osmOnly" in sec
+    assert '.onDisappear { search.query = "" }' in SHEET

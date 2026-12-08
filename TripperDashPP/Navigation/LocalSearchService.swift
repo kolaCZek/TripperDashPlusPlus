@@ -26,8 +26,9 @@ final class LocalSearchService: NSObject {
     /// Any error from the most recent completer update.
     private(set) var lastError: String?
     /// OpenStreetMap matches (Photon) for the same query, already with
-    /// coordinates. Empty while typing, offline or when Photon fails: the
-    /// Apple results never wait for it.
+    /// coordinates. The previous query's rows stay until the next Photon
+    /// answer (no flicker while typing); empty offline or when Photon fails.
+    /// The Apple results never wait for it.
     private(set) var osmResults: [Destination] = []
 
     /// Free-form text the user has typed. Setting this triggers the
@@ -88,8 +89,8 @@ final class LocalSearchService: NSObject {
         var c = URLComponents(string: "https://photon.komoot.io/api/")!
         c.queryItems = [URLQueryItem(name: "q", value: text), URLQueryItem(name: "limit", value: "8")]
         if let b = biasCenter {
-            c.queryItems! += [URLQueryItem(name: "lat", value: String(format: "%.3f", b.latitude)),
-                              URLQueryItem(name: "lon", value: String(format: "%.3f", b.longitude))]
+            c.queryItems! += [URLQueryItem(name: "lat", value: String(format: "%.2f", b.latitude)),
+                              URLQueryItem(name: "lon", value: String(format: "%.2f", b.longitude))]   // ~1 km: bias only
         }
         var req = URLRequest(url: c.url!, timeoutInterval: 10)
         req.setValue("TripperDashPP/1.0 (https://github.com/kolaCZek/TripperDashPlusPlus)", forHTTPHeaderField: "User-Agent")
@@ -119,7 +120,7 @@ final class LocalSearchService: NSObject {
             func s(_ k: String) -> String? { (p[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
             guard let ll = (f["geometry"] as? [String: Any])?["coordinates"] as? [Double], ll.count == 2
             else { return nil }   // [lon, lat]
-            let street = [s("street"), s("housenumber")].compactMap { $0 }.joined(separator: " ")
+            let street = s("street").map { [$0, s("housenumber")].compactMap { $0 }.joined(separator: " ") } ?? ""
             guard let name = s("name") ?? (street.isEmpty ? nil : street) else { return nil }
             let address = [s("name") == nil || street.isEmpty ? nil : street,
                            s("city") ?? s("county"), s("state"), s("country")]

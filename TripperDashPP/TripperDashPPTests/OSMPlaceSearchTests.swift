@@ -24,7 +24,11 @@ struct OSMPlaceSearchTests {
      {"type":"Feature","geometry":{"type":"Point","coordinates":[74.48,14.09]},
       "properties":{"street":"Bailuru Road","housenumber":"12","county":"Bhatkal taluk","country":"India"}},
      {"type":"Feature","geometry":{"type":"Point","coordinates":[74.5,14.1]},
-      "properties":{"osm_type":"N","osm_id":3,"country":"India"}}
+      "properties":{"osm_type":"N","osm_id":3,"country":"India"}},
+     {"type":"Feature","geometry":{"type":"Point","coordinates":[74.46,14.28]},
+      "properties":{"name":"Beach Shack","housenumber":"7","city":"Honnavar","country":"India"}},
+     {"type":"Feature","geometry":{"type":"Point","coordinates":[74.47,14.29]},
+      "properties":{"housenumber":"9","country":"India"}}
     ]}
     """
 
@@ -40,8 +44,10 @@ struct OSMPlaceSearchTests {
         let d = try LocalSearchService.photonDestinations(Data(json.utf8))
         // node + building of one place collapse; a hit with no name and no
         // street is dropped; an address-only hit is named by its street.
-        #expect(d.map(\.name) == ["Lopez Paradise Homestay", "Bailuru Road 12"])
-        #expect(d.last?.addressLine == "Bhatkal taluk, India")
+        // A house number without a street names nothing and adds nothing.
+        #expect(d.map(\.name) == ["Lopez Paradise Homestay", "Bailuru Road 12", "Beach Shack"])
+        #expect(d[1].addressLine == "Bhatkal taluk, India")
+        #expect(d[2].addressLine == "Honnavar, India")
     }
 
     @Test func emptyOrOddResponseGivesNoResults() throws {
