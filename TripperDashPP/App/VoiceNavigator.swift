@@ -16,9 +16,10 @@
 //  VoiceNavigator OWNS the shared `AVAudioSession` for spoken guidance.
 //  It configures the session as `.playback` + `.mixWithOthers` (so the
 //  rider's music/podcast keeps playing) and, crucially, keeps it ACTIVE
-//  for the whole ride so a prompt can play over the LOCKED screen — the
-//  `audio` UIBackgroundMode in Info.plist is what makes that legal, and
-//  it is backed by this real audio feature (not a silent-loop wakelock).
+//  for the whole ride (and while a real dash is connected) so a prompt
+//  can play over the LOCKED screen — the `audio` UIBackgroundMode in
+//  Info.plist is what makes that legal, and it is backed by this real
+//  audio feature (not a silent-loop wakelock).
 //  Right before it speaks it re-asserts the category WITH `.duckOthers`
 //  so music dips for the prompt, then restores plain `.mixWithOthers` on
 //  `didFinish`. The session is activated on `startSession()` (called when
@@ -146,7 +147,8 @@ final class VoiceNavigator: NSObject {
     // MARK: - Session lifecycle
 
     /// Activate the shared audio session for the ride. Called when
-    /// `AppStatus` takes the location wakelock. Configures `.playback` + `.mixWithOthers` and
+    /// `AppStatus` takes the location wakelock (also on a plain connect to a
+    /// real dash) and again at each ride start. Configures `.playback` + `.mixWithOthers` and
     /// activates it so spoken prompts can play over the locked screen
     /// (backed by the `audio` UIBackgroundMode). Idempotent — iOS
     /// tolerates re-activating an already-active session.
@@ -186,7 +188,8 @@ final class VoiceNavigator: NSObject {
 
     /// Re-assert the shared audio session's category with or without
     /// `.duckOthers`. We never call `setActive(false)` here — the session
-    /// stays active for the whole ride (see `startSession`/`stopSession`).
+    /// stays active for the whole ride, or while a real dash is connected
+    /// (see `startSession`/`stopSession`).
     /// We only flip the ducking option, which iOS applies live.
     ///
     /// Runs on `sessionQueue`, so the duck lands a moment after the

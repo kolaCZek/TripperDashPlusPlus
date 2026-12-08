@@ -196,7 +196,8 @@ final class AppStatus {
     // MARK: - Background keep-alive (Phase 6)
 
     /// Master switch for the wakelock: when true, we hold a CoreLocation
-    /// background wakelock while a ride is wanted (see `applyKeepAwake`) so
+    /// background wakelock while a ride is wanted or a dash is connected
+    /// (see `applyKeepAwake`) so
     /// the iPhone screen can lock without iOS suspending the app (which
     /// kills the VTCompressionSession with `kVTInvalidSessionErr` / -12903).
     /// Defaults to ON and no view changes it today.
@@ -536,6 +537,7 @@ final class AppStatus {
                 liveActivity: liveAct
             )
             voiceNavigator.enabled = dashNavSettings.voiceEnabled
+            voiceNavigator.startSession()   // re-activate: a call while connected may have ended it
             loop.start()
             activeNavLoop = loop
             rideStats.begin()
@@ -705,6 +707,9 @@ final class AppStatus {
         // stale prompt can't slip out between ticks after the rider toggles
         // voice off. The loop also re-checks the flag each tick.
         voiceNavigator.enabled = dashNavSettings.voiceEnabled
+        // The wakelock (and its session) may date from the connect, before
+        // a call that deactivated it: re-activate for the ride's prompts.
+        voiceNavigator.startSession()
         loop.start()
         activeNavLoop = loop
         rideStats.begin()   // start folding GPS fixes into the trip computer
@@ -1034,13 +1039,13 @@ final class AppStatus {
     /// changes, the ride intent or a pending Shortcuts request changes, or
     /// `bikeLink.state` flips. The keepers only burn battery while:
     ///   1. user wants screen-off survival, AND
-    ///   2. a ride is wanted — streaming, in progress (`hasStreamingIntent`)
-    ///      or requested by a shortcut (`pendingRideRequest`), AND
-    ///   3. the bike link is up, reconnecting, or (for a wanted ride) coming
-    ///      up — otherwise we'd be shoving UDP into a black hole and holding
-    ///      the app alive for no reason.
-    /// A shortcut's own connect (`shortcutConnect`) also holds it while the
-    /// link is coming up or reconnecting.
+    ///   2. a real (non-demo) dash is connected, with or without a ride, so
+    ///      its music controls and phone-status cards keep working with the
+    ///      phone locked; or the link is up, reconnecting or coming up for a
+    ///      wanted ride (streaming, `hasStreamingIntent`, `pendingRideRequest`)
+    ///      or a shortcut's own connect (`shortcutConnect`). Otherwise we'd be
+    ///      shoving UDP into a black hole and holding the app alive for no
+    ///      reason.
     private func applyKeepAwake() {
         // `isStreaming` alone is the WRONG gate here, and it caused a
         // self-sustaining deadlock in the field (log 1/9/2026):
@@ -1067,13 +1072,11 @@ final class AppStatus {
         // ride is in progress we must stay alive across the reconnect gap,
         // not just while frames happen to be flowing. Once the rider stops
         // (or arrives), intent goes false and the wakelock is released as
-        // before — an idle app still never holds it.
+        // before, unless a real dash is still connected (below).
         //
         // The link condition is relaxed the same way: `.reconnecting` is
         // precisely the state we must survive. `.idle`/`.error` are not —
         // there is nothing to come back to, so we stop burning battery.
-        let linkWorthStayingAwakeFor = bikeLink.state == .connected
-            || bikeLink.state == .reconnecting
         // A shortcut's connect (the Wi-Fi automation fires at AP-up, ~28 s
         // before the dash answers) or a ride's reconnect after a give-up
         // runs through these: a phone pocketed meanwhile was suspended
@@ -1081,8 +1084,18 @@ final class AppStatus {
         // it on to the ride's start (a navigation's clears when it runs).
         let linkComingUp = bikeLink.state == .connecting || bikeLink.state == .handshaking
         let rideWanted = isStreaming || hasStreamingIntent || pendingRideRequest != nil
+        // A real dash connected without a ride is held too (#286): a locked
+        // phone is suspended within seconds and the dash drops, taking its
+        // music controls with it. Only while it answers: a drop without a
+        // ride lets go (the 3 s Wi-Fi blip grace stays `.connected`), not
+        // after the 30 min reconnect budget. Demo mode never drops, so it
+        // holds only for a ride.
+        let idleDashUp = bikeLink.state == .connected && !bikeLink.demoMode
+        let linkWorthStayingAwakeFor = bikeLink.state == .connected
+            || bikeLink.state == .reconnecting
         let shouldRun = keepAwakeWhileStreaming
-            && ((rideWanted && (linkWorthStayingAwakeFor || linkComingUp))
+            && (idleDashUp
+                || (rideWanted && (linkWorthStayingAwakeFor || linkComingUp))
                 || (shortcutConnect && (linkComingUp || bikeLink.state == .reconnecting)))
         // The audio session follows the wakelock EDGES, not every call: a
         // re-assert here would run `setCategory` without `.duckOthers` and
@@ -1093,7 +1106,9 @@ final class AppStatus {
                 wakelockToken = locationService.start(mode: .wakelock)
                 voiceNavigator.startSession()
             }
-            UIApplication.shared.isIdleTimerDisabled = true
+            // Screen kept on only for a ride (as before): an idle connected
+            // app in the foreground still auto-locks.
+            UIApplication.shared.isIdleTimerDisabled = rideWanted || shortcutConnect
         } else {
             if let token = wakelockToken {
                 locationService.stop(token: token)
