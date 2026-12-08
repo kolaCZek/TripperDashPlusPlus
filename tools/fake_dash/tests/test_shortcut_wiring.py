@@ -50,7 +50,7 @@ class ShortcutWiringTests(unittest.TestCase):
         body = decl_body(STATUS, "private func applyKeepAwake(")
         self.assertIn("let linkComingUp = bikeLink.state == .connecting || bikeLink.state == .handshaking", body)
         self.assertIn("let rideWanted = isStreaming || hasStreamingIntent || pendingRideRequest != nil", body)
-        self.assertIn("|| (shortcutConnect && (linkComingUp || bikeLink.state == .reconnecting)))", body)
+        self.assertIn("&& (linkWorthStayingAwakeFor || ((rideWanted || shortcutConnect) && linkComingUp))", body)
         obs = decl_body(STATUS, "private func observeStreamingIntent(")
         self.assertIn("_ = pendingRideRequest", obs)
 

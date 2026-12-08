@@ -80,3 +80,12 @@ def test_audio_session_follows_wakelock_edges() -> None:
     assert "voiceNavigator.stopSession()" in release
     # Arrival mid-reconnect: keep the session so the prompt can finish.
     assert "!activeNavigator.hasArrived" in release
+
+
+def test_wakelock_held_while_connected_without_a_ride() -> None:
+    # #286 / music controls: a connected dash keeps the app alive with the
+    # phone locked even with no ride; the screen stays on only for a ride.
+    body = strip_comments(decl_body(APPSTATUS.read_text(), "private func applyKeepAwake"))
+    assert "let linkWorthStayingAwakeFor = bikeLink.state == .connected" in body
+    assert "&& (linkWorthStayingAwakeFor || ((rideWanted || shortcutConnect) && linkComingUp))" in body
+    assert "UIApplication.shared.isIdleTimerDisabled = rideWanted || shortcutConnect" in body
