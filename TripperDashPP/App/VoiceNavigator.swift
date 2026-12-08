@@ -16,7 +16,7 @@
 //  VoiceNavigator OWNS the shared `AVAudioSession` for spoken guidance.
 //  It configures the session as `.playback` + `.mixWithOthers` (so the
 //  rider's music/podcast keeps playing) and, crucially, keeps it ACTIVE
-//  for the whole ride so a prompt can play over the LOCKED screen — the
+//  for the whole ride (and while a dash stays connected after it) so a prompt can play over the LOCKED screen — the
 //  `audio` UIBackgroundMode in Info.plist is what makes that legal, and
 //  it is backed by this real audio feature (not a silent-loop wakelock).
 //  Right before it speaks it re-asserts the category WITH `.duckOthers`
