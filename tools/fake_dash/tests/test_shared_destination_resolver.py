@@ -81,9 +81,10 @@ def parse_at_coord(s):
 
 
 def parse_bang_coord(s):
-    match = re.search(r"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/?#]|$)", s)
-    if not match:
+    matches = list(re.finditer(r"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/?#&]|$)", s))
+    if not matches:
         return None
+    match = matches[-1]
     return valid_coord(float(match[1]), float(match[2]))
 
 
@@ -348,6 +349,14 @@ class GoogleMapsTests(unittest.TestCase):
             url="https://www.google.com/maps/place/X/@49.9,14.0,15z/data=!3d49.95!4d14.05")
         self.assertEqual(kind, "waypoints")
         self.assertEqual(wps[0]["coord"], (49.95, 14.05))
+
+    def test_last_place_pin_wins_and_can_precede_query_parameter(self):
+        kind, wps = parse(url="https://www.google.com/maps/place/X/@10,76,15z/"
+                              "data=!3d10.1!4d76.1!3d10.2!4d76.2&hl=en")
+        self.assertEqual(kind, "waypoints")
+        self.assertEqual(wps, [{"coord": (10.2, 76.2), "name": "X"}])
+        self.assertEqual(parse_bang_coord("!3d10!4d76&hl=en"), (10, 76))
+        self.assertIsNone(parse_bang_coord("!3d10!4d76!3d91!4d77"))
 
     def test_reported_kerala_short_link_targets_use_pin_not_camera(self):
         for name, camera, pin in (
@@ -676,7 +685,8 @@ class SwiftDriftGuards(unittest.TestCase):
         self.assertLess(body.index("parseBangCoord("), body.index("parseAtCoord("))
         self.assertIn("full.removingPercentEncoding ?? full", body)
         scanner = decl_body(strip_comments(self.resolver), "static func parseBangCoord")
-        self.assertIn(r"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/?#]|$)", scanner)
+        self.assertIn(r"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/?#&]|$)", scanner)
+        self.assertIn(".backwards", scanner)
 
     def test_short_link_expanded(self):
         self.assertIn("maps.app.goo.gl", self.resolver)

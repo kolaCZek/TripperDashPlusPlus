@@ -330,8 +330,8 @@ enum SharedDestinationResolver {
 
     /// `!3d50.0755!4d14.4378` → Google's embedded place pin.
     static func parseBangCoord(_ s: String) -> CLLocationCoordinate2D? {
-        let pattern = #"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/?#]|$)"#
-        guard let pair = s.range(of: pattern, options: .regularExpression) else { return nil }
+        let pattern = #"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/?#&]|$)"#
+        guard let pair = s.range(of: pattern, options: [.regularExpression, .backwards]) else { return nil }
         let fields = s[pair].components(separatedBy: "!4d")
         guard fields.count == 2,
               let lat = Double(fields[0].dropFirst(3)),

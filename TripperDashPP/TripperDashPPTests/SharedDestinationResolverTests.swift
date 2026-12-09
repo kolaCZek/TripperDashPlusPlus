@@ -45,6 +45,16 @@ struct SharedDestinationResolverTests {
         ]))
     }
 
+    @Test func lastPlacePinWinsAndCanPrecedeQueryParameter() throws {
+        let url = try #require(URL(string:
+            "https://www.google.com/maps/place/X/@10,76,15z/data=!3d10.1!4d76.1!3d10.2!4d76.2&hl=en"))
+        #expect(SharedDestinationResolver.parse(url: url, text: nil) == .waypoints([
+            ResolvedWaypoint(coordinate: CLLocationCoordinate2D(latitude: 10.2, longitude: 76.2), name: "X")
+        ]))
+        #expect(SharedDestinationResolver.parseBangCoord("!3d10!4d76&hl=en")?.longitude == 76)
+        #expect(SharedDestinationResolver.parseBangCoord("!3d10!4d76!3d91!4d77") == nil)
+    }
+
     @Test func malformedAndOutOfRangePinsAreRejected() {
         for raw in ["!3d10!2m1!4d76", "!3d10!4d76oops", "!3d91!4d76",
                     "!3d10!4d181", "!3dNaN!4d76", "!3d10!4dInfinity"] {
