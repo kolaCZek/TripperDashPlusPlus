@@ -76,6 +76,8 @@ thin leader line. Placement keeps the pill clear of the active and
 alternative route strokes, the heading puck, other ETA labels, the sky,
 the glass edge and the dash navigation card. If no nearby placement fits,
 the label is omitted; the alternative route line remains visible.
+The weather and speed-limit overlays are not included in placement
+collision checks and may overlap a label.
 
 ## Re-measuring
 

@@ -1215,6 +1215,7 @@ extension MapViewSource {
             guard generation == streamGeneration else { return }
             let applyAt = CACurrentMediaTime()
             apply(frame, epoch: epoch, notice: notice, osd: osd)
+            if frame.needsBubbleRetry { frameDirty = true }
             mainMaxUs = max(mainMaxUs, snapUs + Int((CACurrentMediaTime() - applyAt) * 1_000_000))
             rendered = frame.buffer
             // A failed render keeps the change pending instead of re-sending
@@ -1340,6 +1341,8 @@ nonisolated final class RenderScratch: @unchecked Sendable {
     var groundContext: CGContext?
     /// Reused blur scratch for the sky band (`DashPerspective.applySky`).
     var skyScratch: [UInt8] = []
+    /// Render-queue-only placement history, keyed by the alternative's identity.
+    var bubbleSlots: [UUID: MapFrame.EtaBubbleSlot] = [:]
 }
 
 /// One dash frame: a copy of everything the draw code reads, taken on the
@@ -1380,6 +1383,7 @@ nonisolated final class MapFrame: @unchecked Sendable {
     var traveledCoords: [CLLocationCoordinate2D] = []
     var routeAheadCoords: [CLLocationCoordinate2D] = []
     var alternativeRoutes: [AlternativeRouteRender] = []
+    var needsBubbleRetry = false
     var navOverlayState: MapViewSource.NavOverlayState?
     var rideProgress: MapViewSource.RideProgress?
     var weatherAlert: WeatherAlert?
@@ -3586,8 +3590,6 @@ nonisolated extension MapFrame {
         let theta = -lastHeading * .pi / 180.0
         let cosT = cos(theta), sinT = sin(theta)
         let z = Double(zoom)
-        let w = Double(frameSize.width), h = Double(frameSize.height)
-
         func project(_ c: CLLocationCoordinate2D) -> CGPoint? {
             let dx = (c.longitude - centerLon) * pxPerDegLon * z
             let dy = -(c.latitude - centerLat) * pxPerDegLat * z
@@ -3599,15 +3601,9 @@ nonisolated extension MapFrame {
             return CGPoint(x: puckCenter.x + flat.x, y: puckCenter.y + flat.y)
         }
         let routes = [routeDrawCoords] + alternativeRoutes.map(\.coords)
-        let segments: [(CGPoint, CGPoint)] = routes.flatMap { coords in
-            let points = coords.map(project)
-            return zip(points, points.dropFirst()).compactMap { a, b -> (CGPoint, CGPoint)? in
-                guard let a, let b else { return nil }
-                return (a, b)
-            }
-        }
-        var occupied = [CGRect(x: puckCenter.x - 24, y: puckCenter.y - 24,
-                               width: 48, height: 48)]
+        let ids = Set(alternativeRoutes.map(\.id))
+        scratch.bubbleSlots = scratch.bubbleSlots.filter { ids.contains($0.key) }
+        var occupied = [puckRect.insetBy(dx: -Self.overlayClearance, dy: -Self.overlayClearance)]
 
         for alt in alternativeRoutes {
             // Belt-and-braces: never draw a bubble for an alt whose line the
@@ -3617,43 +3613,150 @@ nonisolated extension MapFrame {
             // regardless of how the render list was built.
             guard alt.coords.count > 1 else { continue }
             guard let p = project(alt.bubbleAnchor) else { continue }
-            let sx = Double(p.x), sy = Double(p.y)
-            guard sx > -80, sx < w + 80, sy >= (framePerspective?.skyRow ?? 0),
-                  sy < h + 32 else { continue }
-            if let pill = drawEtaBubble(into: ctx, at: p, label: alt.etaDeltaLabel,
-                                       routeSegments: segments, occupied: occupied) {
+            guard Self.visibleBubbleAnchor(p, frame: CGRect(origin: .zero, size: frameSize),
+                                           sky: CGFloat(framePerspective?.skyRow ?? 0)) else { continue }
+            if let pill = drawEtaBubble(into: ctx, at: p, alt: alt, occupied: occupied,
+                                        routeSegments: { size in
+                let area = CGRect(x: p.x - size.width - 32, y: p.y - size.height - 32,
+                                  width: 2 * (size.width + 32), height: 2 * (size.height + 32))
+                    .intersection(CGRect(x: 0, y: CGFloat(framePerspective?.skyRow ?? 0),
+                                         width: frameSize.width,
+                                         height: frameSize.height - CGFloat(framePerspective?.skyRow ?? 0)))
+                let corners = [CGPoint(x: area.minX, y: area.minY), CGPoint(x: area.maxX, y: area.minY),
+                               CGPoint(x: area.maxX, y: area.maxY), CGPoint(x: area.minX, y: area.maxY)]
+                let geo = corners.map { point -> CGPoint in
+                    let flat = framePerspective?.flat(fromScreen: point)
+                        ?? CGPoint(x: point.x - puckCenter.x, y: point.y - puckCenter.y)
+                    let x = Double(flat.x), y = Double(flat.y)
+                    return CGPoint(x: centerLon + (x * cosT + y * sinT) / z / pxPerDegLon,
+                                   y: centerLat - (-x * sinT + y * cosT) / z / pxPerDegLat)
+                }
+                let bounds = CGRect(x: geo.map(\.x).min()!, y: geo.map(\.y).min()!,
+                                    width: geo.map(\.x).max()! - geo.map(\.x).min()!,
+                                    height: geo.map(\.y).max()! - geo.map(\.y).min()!)
+                var nearby: [(CGPoint, CGPoint)] = []
+                for coords in routes {
+                    for (a, b) in zip(coords, coords.dropFirst()) {
+                        guard let clipped = Self.clipSegment(
+                            CGPoint(x: a.longitude, y: a.latitude),
+                            CGPoint(x: b.longitude, y: b.latitude), to: bounds),
+                              let visible = Self.clipSegment(clipped.0, clipped.1, toConvex: geo),
+                              let start = project(CLLocationCoordinate2D(latitude: Double(visible.0.y),
+                                                                         longitude: Double(visible.0.x))),
+                              let end = project(CLLocationCoordinate2D(latitude: Double(visible.1.y),
+                                                                       longitude: Double(visible.1.x)))
+                        else { continue }
+                        nearby.append((start, end))
+                    }
+                }
+                return nearby
+            }) {
                 occupied.append(pill.insetBy(dx: -4, dy: -4))
             }
         }
     }
 
+    static func visibleBubbleAnchor(_ point: CGPoint, frame: CGRect, sky: CGFloat) -> Bool {
+        frame.contains(point) && point.y >= sky
+            && hypot(point.x - visibleCenter.x, point.y - visibleCenter.y) <= visibleRadius
+    }
+
+    /// Clip in geographic space before projecting, including sparse segments
+    /// crossing the entire candidate area with both endpoints far away.
+    static func clipSegment(_ a: CGPoint, _ b: CGPoint, to rect: CGRect) -> (CGPoint, CGPoint)? {
+        let dx = b.x - a.x, dy = b.y - a.y
+        var lo: CGFloat = 0, hi: CGFloat = 1
+        for (p, q) in [(-dx, a.x - rect.minX), (dx, rect.maxX - a.x),
+                       (-dy, a.y - rect.minY), (dy, rect.maxY - a.y)] {
+            if p == 0 {
+                if q < 0 { return nil }
+            } else {
+                let t = q / p
+                if p < 0 { lo = max(lo, t) } else { hi = min(hi, t) }
+                if lo > hi { return nil }
+            }
+        }
+        return (CGPoint(x: a.x + lo * dx, y: a.y + lo * dy),
+                CGPoint(x: a.x + hi * dx, y: a.y + hi * dy))
+    }
+
+    static func clipSegment(_ a: CGPoint, _ b: CGPoint, toConvex polygon: [CGPoint]) -> (CGPoint, CGPoint)? {
+        guard polygon.count >= 3 else { return nil }
+        let edges = Array(zip(polygon, Array(polygon.dropFirst()) + [polygon[0]]))
+        let origin = polygon[0]
+        let signedArea = edges.reduce(CGFloat.zero) {
+            $0 + ($1.0.x - origin.x) * ($1.1.y - origin.y)
+                - ($1.1.x - origin.x) * ($1.0.y - origin.y)
+        }
+        guard signedArea != 0 else { return nil }
+        let sign: CGFloat = signedArea > 0 ? 1 : -1
+        var lo: CGFloat = 0, hi: CGFloat = 1
+        for (start, end) in edges {
+            let dx = end.x - start.x, dy = end.y - start.y
+            let da = sign * (dx * (a.y - start.y) - dy * (a.x - start.x))
+            let db = sign * (dx * (b.y - start.y) - dy * (b.x - start.x))
+            if da < 0 && db < 0 { return nil }
+            if da < 0 { lo = max(lo, da / (da - db)) }
+            if db < 0 { hi = min(hi, da / (da - db)) }
+            if lo > hi { return nil }
+        }
+        return (CGPoint(x: a.x + lo * (b.x - a.x), y: a.y + lo * (b.y - a.y)),
+                CGPoint(x: a.x + hi * (b.x - a.x), y: a.y + hi * (b.y - a.y)))
+    }
+
+    struct EtaBubbleSlot {
+        var index: Int
+        var failures: Int = 0
+    }
+
+    /// Keep a safe previous slot. Hide an unsafe one for three rendered
+    /// frames before moving, rather than flashing across the fork.
+    static func chooseEtaBubbleSlot(_ candidates: [CGRect?], state: inout EtaBubbleSlot?) -> CGRect? {
+        if var previous = state {
+            if candidates.indices.contains(previous.index), let rect = candidates[previous.index] {
+                previous.failures = 0
+                state = previous
+                return rect
+            }
+            previous.failures = min(previous.failures + 1, 3)
+            state = previous
+            if previous.failures < 3 { return nil }
+        }
+        guard let index = candidates.firstIndex(where: { $0 != nil }), let rect = candidates[index] else {
+            return nil
+        }
+        state = EtaBubbleSlot(index: index)
+        return rect
+    }
+
     /// Prefer the sides of the fork; omit a label rather than cover a road.
     static func etaBubbleRect(anchor: CGPoint, size: CGSize, frame: CGRect,
-                              routeSegments: [(CGPoint, CGPoint)], occupied: [CGRect]) -> CGRect? {
+                              routeSegments: [(CGPoint, CGPoint)], occupied: [CGRect],
+                              state: inout EtaBubbleSlot?) -> CGRect? {
         let dx = size.width / 2 + 24, dy = size.height / 2 + 24
         let offsets: [(CGFloat, CGFloat)] = [
             (dx, 0), (-dx, 0), (dx, -dy), (-dx, -dy),
             (0, -dy), (dx, dy), (-dx, dy), (0, dy),
         ]
-        for (x, y) in offsets {
+        let candidates: [CGRect?] = offsets.map { x, y in
             let rect = CGRect(x: anchor.x + x - size.width / 2,
                               y: anchor.y + y - size.height / 2,
                               width: size.width, height: size.height)
             let span = visibleSpan(minY: rect.minY, maxY: rect.maxY)
             guard frame.insetBy(dx: 4, dy: 4).contains(rect),
                   rect.minX >= span.lowerBound, rect.maxX <= span.upperBound,
-                  !occupied.contains(where: { $0.intersects(rect) }) else { continue }
+                  !occupied.contains(where: { $0.intersects(rect) }) else { return nil }
             let cardX = min(max(navCardCenter.x, rect.minX), rect.maxX)
             let cardY = min(max(navCardCenter.y, rect.minY), rect.maxY)
             guard hypot(cardX - navCardCenter.x, cardY - navCardCenter.y)
-                    > navCardRadius + overlayClearance else { continue }
+                    > navCardRadius + overlayClearance else { return nil }
             let clearance = rect.insetBy(dx: -8, dy: -8)
             guard !routeSegments.contains(where: {
                 segment($0.0, $0.1, intersects: clearance)
-            }) else { continue }
+            }) else { return nil }
             return rect
         }
-        return nil
+        return chooseEtaBubbleSlot(candidates, state: &state)
     }
 
     private static func segment(_ a: CGPoint, _ b: CGPoint, intersects rect: CGRect) -> Bool {
@@ -3667,15 +3770,16 @@ nonisolated extension MapFrame {
             && abs(dx * my - dy * mx) <= rect.width / 2 * abs(dy) + rect.height / 2 * abs(dx)
     }
 
-    private func drawEtaBubble(into ctx: CGContext, at anchor: CGPoint, label: String,
-                               routeSegments: [(CGPoint, CGPoint)], occupied: [CGRect]) -> CGRect? {
+    private func drawEtaBubble(into ctx: CGContext, at anchor: CGPoint, alt: AlternativeRouteRender,
+                               occupied: [CGRect],
+                               routeSegments: (CGSize) -> [(CGPoint, CGPoint)]) -> CGRect? {
         let fontSize: CGFloat = 18
         let ink = UIColor(cgColor: currentStyle.alternativeBubbleInk)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: fontSize, weight: .bold),
             .foregroundColor: ink,
         ]
-        let attr = NSAttributedString(string: label, attributes: attrs)
+        let attr = NSAttributedString(string: alt.etaDeltaLabel, attributes: attrs)
         let line = CTLineCreateWithAttributedString(attr)
         // Measure with a nil context (bounds relative to the origin). With
         // `ctx`, the bounds are offset by its current text position, which
@@ -3686,16 +3790,21 @@ nonisolated extension MapFrame {
         let pillW = textBounds.width + padX * 2
         let pillH = fontSize + padY * 2
         let sky = CGFloat(framePerspective?.skyRow ?? 0)
-        guard let pill = Self.etaBubbleRect(
-            anchor: anchor, size: CGSize(width: pillW, height: pillH),
+        let size = CGSize(width: pillW, height: pillH)
+        var state = scratch.bubbleSlots[alt.id]
+        let pill = Self.etaBubbleRect(
+            anchor: anchor, size: size,
             frame: CGRect(x: 0, y: sky, width: frameSize.width, height: frameSize.height - sky),
-            routeSegments: routeSegments, occupied: occupied
-        ) else { return nil }
+            routeSegments: routeSegments(size), occupied: occupied, state: &state
+        )
+        scratch.bubbleSlots[alt.id] = state
+        if let state, state.failures > 0 && state.failures < 3 { needsBubbleRetry = true }
+        guard let pill else { return nil }
         let p = CGPoint(x: pill.midX, y: pill.midY)
 
         ctx.saveGState()
-        ctx.setStrokeColor(currentStyle.alternativeBubbleInk)
-        ctx.setLineWidth(1)
+        ctx.setStrokeColor(currentStyle.alternativeBubbleFill)
+        ctx.setLineWidth(2)
         ctx.move(to: anchor)
         ctx.addLine(to: CGPoint(x: min(max(anchor.x, pill.minX), pill.maxX),
                                y: min(max(anchor.y, pill.minY), pill.maxY)))

@@ -169,7 +169,7 @@ def test_swift_bubble_pass_has_symmetric_guard():
 
 # Screen-space mirror of MapFrame.etaBubbleRect. Rectangles use edge tuples.
 def _intersects(a, b):
-    return a[0] <= b[2] and a[2] >= b[0] and a[1] <= b[3] and a[3] >= b[1]
+    return a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]
 
 
 def _segment_intersects(a, b, rect):
@@ -182,31 +182,68 @@ def _segment_intersects(a, b, rect):
             and abs(dx * my - dy * mx) <= half_w * abs(dy) + half_h * abs(dx))
 
 
+def clip_convex(a, b, polygon):
+    edges = list(zip(polygon, polygon[1:] + polygon[:1]))
+    ox, oy = polygon[0]
+    area = sum((p[0] - ox) * (q[1] - oy) - (q[0] - ox) * (p[1] - oy)
+               for p, q in edges)
+    if not area:
+        return None
+    sign = 1 if area > 0 else -1
+    lo, hi = 0.0, 1.0
+    for start, end in edges:
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        da = sign * (dx * (a[1] - start[1]) - dy * (a[0] - start[0]))
+        db = sign * (dx * (b[1] - start[1]) - dy * (b[0] - start[0]))
+        if da < 0 and db < 0:
+            return None
+        if da < 0:
+            lo = max(lo, da / (da - db))
+        if db < 0:
+            hi = min(hi, da / (da - db))
+        if lo > hi:
+            return None
+    return tuple((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+                 for t in (lo, hi))
+
+
+def choose_eta_bubble_slot(candidates, state):
+    if "index" in state:
+        rect = candidates[state["index"]]
+        if rect is not None:
+            state["failures"] = 0
+            return rect
+        state["failures"] = min(state["failures"] + 1, 3)
+        if state["failures"] < 3:
+            return None
+    for index, rect in enumerate(candidates):
+        if rect is not None:
+            state.update(index=index, failures=0)
+            return rect
+    return None
+
+
 def eta_bubble_rect(anchor, size=(80, 28), frame=(0, 0, 526, 300),
-                    segments=(), occupied=()):
+                    segments=(), occupied=(), state=None):
     dx, dy = size[0] / 2 + 24, size[1] / 2 + 24
     offsets = [(dx, 0), (-dx, 0), (dx, -dy), (-dx, -dy),
                (0, -dy), (dx, dy), (-dx, dy), (0, dy)]
+    candidates = []
     for x, y in offsets:
         rect = (anchor[0] + x - size[0] / 2, anchor[1] + y - size[1] / 2,
                 anchor[0] + x + size[0] / 2, anchor[1] + y + size[1] / 2)
-        if not (rect[0] >= frame[0] + 4 and rect[1] >= frame[1] + 4
-                and rect[2] <= frame[2] - 4 and rect[3] <= frame[3] - 4):
-            continue
         edge_y = max(abs(rect[1] - 263), abs(rect[3] - 263))
         half = math.sqrt(max(0, 260 ** 2 - edge_y ** 2))
-        if rect[0] < 262 - half or rect[2] > 262 + half:
-            continue
-        if any(_intersects(rect, other) for other in occupied):
-            continue
         card_x, card_y = min(max(79, rect[0]), rect[2]), min(max(228, rect[1]), rect[3])
-        if math.hypot(card_x - 79, card_y - 228) <= 72:
-            continue
         clearance = (rect[0] - 8, rect[1] - 8, rect[2] + 8, rect[3] + 8)
-        if any(_segment_intersects(a, b, clearance) for a, b in segments):
-            continue
-        return rect
-    return None
+        safe = (rect[0] >= frame[0] + 4 and rect[1] >= frame[1] + 4
+                and rect[2] <= frame[2] - 4 and rect[3] <= frame[3] - 4
+                and rect[0] >= 262 - half and rect[2] <= 262 + half
+                and not any(_intersects(rect, other) for other in occupied)
+                and math.hypot(card_x - 79, card_y - 228) > 72
+                and not any(_segment_intersects(a, b, clearance) for a, b in segments))
+        candidates.append(rect if safe else None)
+    return choose_eta_bubble_slot(candidates, {} if state is None else state)
 
 
 def test_eta_pill_clears_junction_and_sparse_route_segments():
@@ -241,20 +278,68 @@ def test_eta_pill_hidden_when_every_placement_is_unsafe():
     assert eta_bubble_rect((79, 228)) is None
 
 
+def test_eta_slot_stays_stable_and_only_moves_after_three_failed_frames():
+    left, right = (100, 100, 180, 128), (300, 100, 380, 128)
+    state = {}
+    assert choose_eta_bubble_slot([left, right], state) == left
+    assert choose_eta_bubble_slot([None, right], state) is None
+    assert choose_eta_bubble_slot([left, right], state) == left
+    assert choose_eta_bubble_slot([None, right], state) is None
+    assert choose_eta_bubble_slot([None, right], state) is None
+    assert choose_eta_bubble_slot([None, right], state) == right
+    assert choose_eta_bubble_slot([left, right], state) == right
+
+
+def test_real_placement_keeps_slot_when_first_choice_reappears():
+    state = {}
+    right_blocker = (287, 120, 400, 180)
+    left = eta_bubble_rect((263, 150), occupied=[right_blocker], state=state)
+    assert left is not None and left[2] < 263
+    assert eta_bubble_rect((263, 150), state=state) == left
+    for _ in range(2):
+        assert eta_bubble_rect((263, 150), occupied=[left], state=state) is None
+    moved = eta_bubble_rect((263, 150), occupied=[left], state=state)
+    assert moved is not None and moved[0] > 263
+
+
+def test_eta_rectangles_touching_edges_do_not_intersect():
+    assert not _intersects((0, 0, 10, 10), (10, 0, 20, 10))
+    assert _intersects((0, 0, 10, 10), (9, 0, 20, 10))
+
+
+def test_perspective_area_clips_distant_crossing_segments_in_either_orientation():
+    area = [(2, 0), (8, 0), (10, 10), (0, 10)]
+    for polygon in (area, list(reversed(area))):
+        crossing = clip_convex((-100, 5), (100, 5), polygon)
+        assert crossing is not None
+        assert math.isclose(crossing[0][0], 1)
+        assert math.isclose(crossing[1][0], 9)
+        assert clip_convex((0, -1), (10, -1), polygon) is None
+
+
 def test_eta_render_path_uses_safe_placement_and_fork_leader():
     src = strip_comments((_repo_root() / "TripperDashPP/Map/MapViewSource.swift").read_text("utf-8"))
     bubbles = decl_body(src, "func drawAlternativeBubbles")
     assert "[routeDrawCoords] + alternativeRoutes.map" in bubbles
-    assert "coords.map(project)" in bubbles
-    assert "zip(points, points.dropFirst())" in bubbles
+    assert "zip(coords, coords.dropFirst())" in bubbles
+    assert "Self.clipSegment(" in bubbles
+    assert "toConvex: geo" in bubbles
+    assert "puckRect.insetBy(dx: -Self.overlayClearance" in bubbles
+    assert "Self.visibleBubbleAnchor(" in bubbles
     assert "occupied.append(pill.insetBy(dx: -4, dy: -4))" in bubbles
     draw = decl_body(src, "private func drawEtaBubble")
     assert "Self.etaBubbleRect(" in draw
-    assert "else { return nil }" in draw
+    assert "guard let pill else { return nil }" in draw
     assert "ctx.move(to: anchor)" in draw
+    assert "ctx.setStrokeColor(currentStyle.alternativeBubbleFill)" in draw
+    assert "ctx.setLineWidth(2)" in draw
     assert "framePerspective?.skyRow" in draw
+    assert "scratch.bubbleSlots[alt.id] = state" in draw
+    assert "needsBubbleRetry = true" in draw
     placement = decl_body(src, "static func etaBubbleRect")
     for token in ("+ 24", "visibleSpan(", "navCardRadius + overlayClearance",
                   "occupied.contains", "rect.insetBy(dx: -8, dy: -8)",
                   "segment($0.0, $0.1, intersects: clearance)"):
         assert token in placement
+    tick = decl_body(src, "private func tickOnMain")
+    assert "if frame.needsBubbleRetry { frameDirty = true }" in tick
