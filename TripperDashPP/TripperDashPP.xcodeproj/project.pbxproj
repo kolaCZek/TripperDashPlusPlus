@@ -15,7 +15,6 @@
 		6CEEF1E3E02E5B291694EB0C /* InteractiveMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BFF19EA4B0DFEC1244F8F68 /* InteractiveMapView.swift */; };
 		7E57000000000000000000A1 /* SmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57000000000000000000A0 /* SmokeTests.swift */; };
 		AC1200000000000000000002 /* SharedDestinationResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1200000000000000000001 /* SharedDestinationResolverTests.swift */; };
-		AC1200000000000000000004 /* AlternativeBubblePlacementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1200000000000000000003 /* AlternativeBubblePlacementTests.swift */; };
 		7E57000000000000000000A3 /* WeatherAlongRouteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57000000000000000000A2 /* WeatherAlongRouteTests.swift */; };
 		7E57000000000000000000A5 /* RideStatsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57000000000000000000A4 /* RideStatsTests.swift */; };
 		7E57000000000000000000A7 /* RideStatsFormattingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57000000000000000000A6 /* RideStatsFormattingTests.swift */; };
@@ -196,7 +195,6 @@
 		7BFF19EA4B0DFEC1244F8F68 /* InteractiveMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractiveMapView.swift; sourceTree = "<group>"; };
 		7E57000000000000000000A0 /* SmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmokeTests.swift; sourceTree = "<group>"; };
 		AC1200000000000000000001 /* SharedDestinationResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedDestinationResolverTests.swift; sourceTree = "<group>"; };
-		AC1200000000000000000003 /* AlternativeBubblePlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlternativeBubblePlacementTests.swift; sourceTree = "<group>"; };
 		7E57000000000000000000A2 /* WeatherAlongRouteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherAlongRouteTests.swift; sourceTree = "<group>"; };
 		7E57000000000000000000A4 /* RideStatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideStatsTests.swift; sourceTree = "<group>"; };
 		7E57000000000000000000A6 /* RideStatsFormattingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideStatsFormattingTests.swift; sourceTree = "<group>"; };
@@ -381,7 +379,6 @@
 			children = (
 				7E57000000000000000000A0 /* SmokeTests.swift */,
 				AC1200000000000000000001 /* SharedDestinationResolverTests.swift */,
-				AC1200000000000000000003 /* AlternativeBubblePlacementTests.swift */,
 				7E57000000000000000000A2 /* WeatherAlongRouteTests.swift */,
 				7E5700000000000000000B00 /* LegTailMapKitProbeTests.swift */,
 				7E57000000000000000000A4 /* RideStatsTests.swift */,
@@ -840,7 +837,6 @@
 			files = (
 				7E57000000000000000000A1 /* SmokeTests.swift in Sources */,
 				AC1200000000000000000002 /* SharedDestinationResolverTests.swift in Sources */,
-				AC1200000000000000000004 /* AlternativeBubblePlacementTests.swift in Sources */,
 				7E57000000000000000000A3 /* WeatherAlongRouteTests.swift in Sources */,
 				7E5700000000000000000B01 /* LegTailMapKitProbeTests.swift in Sources */,
 				7E57000000000000000000A5 /* RideStatsTests.swift in Sources */,
