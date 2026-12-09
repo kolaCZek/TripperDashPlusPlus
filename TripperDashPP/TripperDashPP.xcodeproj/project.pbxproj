@@ -112,6 +112,7 @@
 		A4F0FFFF000000000000E501 /* RecentDestinationsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F0FFFF000000000000E401 /* RecentDestinationsStore.swift */; };
 		A4F0FFFF000000000000E502 /* RecentDestinationsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F0FFFF000000000000E402 /* RecentDestinationsStoreTests.swift */; };
 		A4F0FFFF000000000000E500 /* OSMPlaceSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F0FFFF000000000000E400 /* OSMPlaceSearchTests.swift */; };
+		C6A7E0000000000000000F02 /* CompositeGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6A7E0000000000000000F01 /* CompositeGateTests.swift */; };
 		A55E7000000000000A55E702 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A55E7000000000000A55E701 /* Assets.xcassets */; };
 		A55E7000000000000A55E704 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A55E7000000000000A55E703 /* PrivacyInfo.xcprivacy */; };
 		B1DEA1E700000000000000A1 /* WeatherAlertService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DEA1E700000000000000A0 /* WeatherAlertService.swift */; };
@@ -295,6 +296,7 @@
 		A4F0FFFF000000000000E401 /* RecentDestinationsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentDestinationsStore.swift; sourceTree = "<group>"; };
 		A4F0FFFF000000000000E402 /* RecentDestinationsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentDestinationsStoreTests.swift; sourceTree = "<group>"; };
 		A4F0FFFF000000000000E400 /* OSMPlaceSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSMPlaceSearchTests.swift; sourceTree = "<group>"; };
+		C6A7E0000000000000000F01 /* CompositeGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositeGateTests.swift; sourceTree = "<group>"; };
 		A55E7000000000000A55E701 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A55E7000000000000A55E703 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B1DEA1E700000000000000A0 /* WeatherAlertService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherAlertService.swift; sourceTree = "<group>"; };
@@ -395,6 +397,7 @@
 				A4F0FFFF000000000000E212 /* RouteProjectionTests.swift */,
 				A4F0FFFF000000000000E402 /* RecentDestinationsStoreTests.swift */,
 				A4F0FFFF000000000000E400 /* OSMPlaceSearchTests.swift */,
+				C6A7E0000000000000000F01 /* CompositeGateTests.swift */,
 				7E5700000000000000000A67 /* RideHistoryStoreTests.swift */,
 				D3D300000000000000000003 /* DashPerspectiveTests.swift */,
 				B4E5000000000000000239A4 /* MotorcycleBansTests.swift */,
@@ -851,6 +854,7 @@
 				A4F0FFFF000000000000E213 /* RouteProjectionTests.swift in Sources */,
 				A4F0FFFF000000000000E502 /* RecentDestinationsStoreTests.swift in Sources */,
 				A4F0FFFF000000000000E500 /* OSMPlaceSearchTests.swift in Sources */,
+				C6A7E0000000000000000F02 /* CompositeGateTests.swift in Sources */,
 				7E5700000000000000000A68 /* RideHistoryStoreTests.swift in Sources */,
 				D3D300000000000000000004 /* DashPerspectiveTests.swift in Sources */,
 				B4E5000000000000000239A5 /* MotorcycleBansTests.swift in Sources */,

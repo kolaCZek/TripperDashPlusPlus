@@ -118,7 +118,14 @@ actor OSMTileFetcher {
     /// increment/decrement; under contention they suspend on a
     /// continuation in `waitForSlot`.
     private var inFlight: Int = 0
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    /// Keyed so an urgent request for the same tile can promote it.
+    private var waiters: [(key: String, cont: CheckedContinuation<Void, Never>)] = []
+    /// Served before `waiters`: tiles the dash shows right now (the bake
+    /// around the rider), ahead of the corridor's look-ahead.
+    private var urgentWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Promoted before their fetch reached `waitForSlot` (or while it holds
+    /// a slot); cleared when the fetch ends.
+    private var promotedKeys: Set<String> = []
 
     /// Dedupe map — if two callers ask for the same tile at the same
     /// time (which happens when overlapping anchors converge on the
@@ -130,7 +137,10 @@ actor OSMTileFetcher {
     /// Returns the raw PNG data — caller is responsible for caching to
     /// disk (via TileDiskCache, keyed by the same style) and decoding to
     /// CGImage.
-    func fetch(style: MapStyle, z: Int, x: Int, y: Int) async throws -> Data {
+    /// `urgent`: the tile is on the dash now; it skips the queued look-ahead,
+    /// and promotes a queued normal fetch of the same tile it joins (the
+    /// rider's tiles overlap the route start's at ride start).
+    func fetch(style: MapStyle, z: Int, x: Int, y: Int, urgent: Bool = false) async throws -> Data {
         // Sanity-clamp y to valid range (Web Mercator). x wraps around
         // the antimeridian but we don't expect any real-world route
         // to hit longitude ±180 within the lateral buffer.
@@ -147,6 +157,7 @@ actor OSMTileFetcher {
 
         // Dedupe — coalesce with any in-flight task for the same key.
         if let existing = inFlightTasks[key] {
+            if urgent { promote(key) }
             do {
                 return try await existing.value
             } catch {
@@ -159,11 +170,15 @@ actor OSMTileFetcher {
 
         let task = Task<Data, Error> { [weak self] in
             guard let self else { throw OSMTileFetchError.cancelled }
-            return try await self.fetchWithSlot(style: style, z: z, x: xWrapped, y: y, key: key)
+            return try await self.fetchWithSlot(style: style, z: z, x: xWrapped, y: y, key: key, urgent: urgent)
         }
         inFlightTasks[key] = task
 
-        defer { inFlightTasks[key] = nil }
+        // Only our own entry: a failed-peer retry may have replaced it (and
+        // been promoted) by the time we finish.
+        defer {
+            if inFlightTasks[key] == task { inFlightTasks[key] = nil; promotedKeys.remove(key) }
+        }
         return try await task.value
     }
 
@@ -181,8 +196,8 @@ actor OSMTileFetcher {
 
     /// Wrap a single fetch with the concurrency-gate dance + retry
     /// loop. Split out so the dedupe wrapper above can share it.
-    private func fetchWithSlot(style: MapStyle, z: Int, x: Int, y: Int, key: String) async throws -> Data {
-        await waitForSlot()
+    private func fetchWithSlot(style: MapStyle, z: Int, x: Int, y: Int, key: String, urgent: Bool) async throws -> Data {
+        await waitForSlot(key: key, urgent: urgent)
         defer { releaseSlot() }
 
         var template = style.tileURLTemplate
@@ -245,24 +260,40 @@ actor OSMTileFetcher {
         throw lastError ?? OSMTileFetchError.network(underlying: URLError(.unknown))
     }
 
-    /// Suspend until a concurrency slot is free, then claim it.
-    private func waitForSlot() async {
+    /// Suspend until a concurrency slot is free, then claim it. A woken
+    /// waiter inherits the releaser's slot (`inFlight` is not touched), so
+    /// no newcomer can take it between the release and the resume.
+    private func waitForSlot(key: String, urgent: Bool) async {
         if inFlight < maxConcurrent {
             inFlight += 1
             return
         }
+        let urgent = urgent || promotedKeys.contains(key)
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            waiters.append(cont)
+            if urgent { urgentWaiters.append(cont) } else { waiters.append((key, cont)) }
         }
-        inFlight += 1
     }
 
-    /// Release a slot, waking the next waiter if any.
+    /// Move `key`'s queued normal fetch to the urgent lane. If its task has
+    /// not queued yet, `waitForSlot` picks the mark up; once it holds a
+    /// slot there is nothing to do.
+    private func promote(_ key: String) {
+        guard let i = waiters.firstIndex(where: { $0.key == key }) else {
+            promotedKeys.insert(key)
+            return
+        }
+        urgentWaiters.append(waiters.remove(at: i).cont)
+    }
+
+    /// Release a slot: hand it to the next waiter (urgent ones first), or
+    /// free it.
     private func releaseSlot() {
-        inFlight -= 1
-        if let cont = waiters.first {
-            waiters.removeFirst()
-            cont.resume()
+        if !urgentWaiters.isEmpty {
+            urgentWaiters.removeFirst().resume()
+        } else if !waiters.isEmpty {
+            waiters.removeFirst().cont.resume()
+        } else {
+            inFlight -= 1
         }
     }
 }

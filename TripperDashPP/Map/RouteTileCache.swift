@@ -165,25 +165,34 @@ actor CompositeGate {
     private let limit: Int
     private var running = 0
     private var waiters: [CheckedContinuation<Void, Never>] = []
+    /// Served first: the composite around the rider (on the dash now).
+    private var urgentWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(limit: Int) {
         self.limit = limit
     }
 
-    func acquire() async {
+    /// Waiters in both lanes (tests).
+    var queued: Int { waiters.count + urgentWaiters.count }
+
+    func acquire(urgent: Bool = false) async {
         if running < limit {
             running += 1
             return
         }
-        await withCheckedContinuation { waiters.append($0) }
+        await withCheckedContinuation { cont in
+            if urgent { urgentWaiters.append(cont) } else { waiters.append(cont) }
+        }
     }
 
     /// Hands the slot straight to the oldest waiter, if any.
     func release() {
-        if waiters.isEmpty {
-            running -= 1
-        } else {
+        if !urgentWaiters.isEmpty {
+            urgentWaiters.removeFirst().resume()
+        } else if !waiters.isEmpty {
             waiters.removeFirst().resume()
+        } else {
+            running -= 1
         }
     }
 }
@@ -505,6 +514,11 @@ final class RouteTileCache {
     /// (heavily dedup'd by overlap → typically ~250 unique tiles).
     nonisolated static let initialBakeAheadMeters: CLLocationDistance = 8000
 
+    /// The start of that window that is baked and published first: the
+    /// route row only (no wing rows) up to here. `prerender` hands it to the
+    /// renderer and fires `firstBatch` before baking the rest.
+    nonisolated static let firstBatchMeters: CLLocationDistance = 2000
+
     /// How far ahead of the current rider position the rolling
     /// extender keeps the cache warm. 5 km is comfortable margin:
     /// at 130 km/h (highway top of guerrilla) that's ~2.3 minutes
@@ -611,6 +625,10 @@ final class RouteTileCache {
     //        start: ~8 km of main anchors with their wing tiles.
     //        Typical: 12 main + 24 wing = ~36 composites = ~3-5 s
     //        on 4G, well under the rider's tolerance for "tap → go".
+    //        Baked in two batches: the route row of the first
+    //        `firstBatchMeters` first (published on its own, so the
+    //        corridor under the rider arrives in about a second), then
+    //        the rest of the window and the wings.
     //        (Mid-ride re-bakes — reroute, palette switch — use a 2 km
     //        window around the rider instead, see
     //        `MapViewSource.rerouteBakeAheadMeters`.)
@@ -791,12 +809,13 @@ final class RouteTileCache {
     /// bake. Subsequent `extend(near:)` calls top up the cache as
     /// the rider progresses.
     ///
-    /// `progress` callback fires `0…1` over the fast-start window
-    /// only. Once it reaches 1.0, the rider can press Go even though
-    /// most of the route still has no tiles. The rolling extender
-    /// keeps the buffer ahead of the rider from then on.
+    /// Two batches: the route row of the first `firstBatchMeters` (then
+    /// `firstBatch` fires), then the rest of the window and the wing
+    /// rows. `progress` fires `0…1` over that second batch only. The
+    /// rolling extender keeps the buffer ahead of the rider from then on.
     func prerender(
         route: MKRoute,
+        firstBatch: (@MainActor () -> Void)? = nil,
         progress: @MainActor @escaping (Double) -> Void
     ) async {
         // Reset all rolling state for the new route.
@@ -817,7 +836,19 @@ final class RouteTileCache {
         let initialIndices = anchorIndices(
             withinOffsetRange: 0...bakeAheadMeters
         )
-        await bakeAnchors(at: initialIndices, progress: progress)
+        // Visible first: the route row of the first `firstBatchMeters` is
+        // its own batch, so it is published (`bakeAnchors` rebuilds `tiles`
+        // per batch) without waiting for the rest of the window and the
+        // wing rows.
+        let first = initialIndices.filter {
+            allAnchors[$0].lateralRow == 0
+                && allAnchors[$0].routeOffsetMeters <= Self.firstBatchMeters
+        }
+        await bakeAnchors(at: first, progress: nil)
+        firstBatch?()
+        // `extend` may have queued part of the rest meanwhile.
+        let rest = initialIndices.filter { bakedTileByIndex[$0] == nil && !inFlight.contains($0) }
+        await bakeAnchors(at: rest, progress: progress)
         progress(1)
     }
 
@@ -827,7 +858,7 @@ final class RouteTileCache {
     /// need a fresh full bake of the new palette around where the rider
     /// actually is, not back at the origin they left an hour ago.
     ///
-    /// Mirrors `prerender(route:progress:)` but picks the initial window
+    /// Mirrors `prerender(route:firstBatch:progress:)` (in one batch) but picks the initial window
     /// by route-offset proximity to `coord`: `[snap - rollingTrailMeters,
     /// snap + bakeAheadMeters]`. Also used by the reroute re-bake and the
     /// fine/coarse sibling layers. The rolling `extend(near:)` then keeps
@@ -1236,7 +1267,10 @@ final class RouteTileCache {
         log.info("Baking position-fallback tile (z=\(self.zoom, privacy: .public)) around rider")
         // No PNG: a position tile is never persisted, so its bitmap is kept
         // as decoded instead of encoded here and decoded again per frame.
-        let baked = await Self.composite(center: coord, zoom: zoom, gridSide: gridSide, style: style, png: false)
+        // Urgent: this tile is what the dash shows now; it goes ahead of
+        // any corridor look-ahead queued for the network and the stitch.
+        let baked = await Self.composite(center: coord, zoom: zoom, gridSide: gridSide, style: style,
+                                         png: false, urgent: true)
         if let baked = baked {
             positionFallbackTile = baked.tile
             positionFallbackImage = UIImage(cgImage: baked.image.cgImage)
@@ -1359,7 +1393,8 @@ final class RouteTileCache {
         zoom z: Int,
         gridSide: Int,
         style: MapStyle,
-        png: Bool = true
+        png: Bool = true,
+        urgent: Bool = false
     ) async -> (tile: RouteTile, image: CompositeImage)? {
         // Fractional tile coords for the center. `WebMercator.tile` is
         // NaN-hardened: a non-finite coordinate used to trap in the
@@ -1393,7 +1428,7 @@ final class RouteTileCache {
                         // the missing tile area land-filled — degraded
                         // UX is better than a black screen.
                         do {
-                            let data = try await OSMTileFetcher.shared.fetch(style: style, z: z, x: absX, y: absY)
+                            let data = try await OSMTileFetcher.shared.fetch(style: style, z: z, x: absX, y: absY, urgent: urgent)
                             await TileDiskCache.shared.write(style: style, z: z, x: absX, y: absY, pngData: data)
                             return (tx, ty, data)
                         } catch {
@@ -1419,7 +1454,7 @@ final class RouteTileCache {
         // Only the CPU part is gated (see `CompositeGate`); the fetches
         // above never hold a slot. `stitch` is synchronous and cannot
         // throw, so the slot is always released.
-        await CompositeGate.shared.acquire()
+        await CompositeGate.shared.acquire(urgent: urgent)
         let tile = stitch(
             center: center, zoom: z, gridSide: gridSide, style: style,
             tlx: tlx, tly: tly, fx: fx, fy: fy,
