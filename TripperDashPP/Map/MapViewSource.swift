@@ -3716,7 +3716,8 @@ nonisolated extension MapFrame {
     // ponytail: candidates step 16 px with no hysteresis; the pill can hop
     // one step along its line when a rule flips. Add hysteresis if it shows.
     /// Nearest spot (px along the alternative's line) for the bubble centre:
-    /// half a "+12 min" pill (~78 px wide) plus clearance off the fork.
+    /// half a "+5 min" pill (~70 px wide) plus clearance off the fork; wider
+    /// labels start one step later (the junction check rejects 48).
     fileprivate static let etaPillMinPx: CGFloat = 48
     fileprivate static let etaPillStepPx: CGFloat = 16
     fileprivate static let etaPillMaxPx: CGFloat = 144

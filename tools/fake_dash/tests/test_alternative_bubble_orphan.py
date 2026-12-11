@@ -164,3 +164,13 @@ def test_swift_bubble_pass_has_symmetric_guard():
         "drawAlternativeBubbles lost its symmetric count > 1 guard — a "
         "degenerate alt could orphan a bubble from its line again"
     )
+
+
+def test_swift_eta_pill_never_covers_the_puck_or_the_other_pill():
+    """Both placement passes (clear spot, then the draw-anyway fallback) must
+    keep the pill off the heading puck and off the other alternative's pill;
+    only the turn card / weather pill / speed sign may cover it."""
+    src = strip_comments((_repo_root() / "TripperDashPP" / "Map" / "MapViewSource.swift").read_text("utf-8"))
+    body = decl_body(src, "func drawAlternativeBubbles")
+    assert body.count("!r.intersects(puck)") == 2, "a placement pass may cover the puck"
+    assert body.count("!placed.contains { $0.intersects(r) }") == 2, "a placement pass may overlap the other pill"
