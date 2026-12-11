@@ -3636,9 +3636,10 @@ nonisolated extension MapFrame {
     /// Draw an ETA-delta bubble ("+5 min" / "similar") for each alternative
     /// route ON its own grey line, `etaPillMinPx`+ past the fork, so it never
     /// covers the junction it labels. Upright and constant-size in the flat
-    /// outer ctx — same hand-rolled projection as `drawSpeedCameras`. Kept
-    /// on the glass, off the puck, the turn card and the other bubble;
-    /// hidden once the rider has passed the fork.
+    /// outer ctx — same hand-rolled projection as `drawSpeedCameras`. Prefers
+    /// a spot on the glass, off the puck, the turn card and the other bubble;
+    /// with none, any spot whose centre is on the glass. Hidden once the
+    /// rider has passed the fork.
     fileprivate func drawAlternativeBubbles(into ctx: CGContext,
                                             centerLat: Double, centerLon: Double,
                                             pxPerDegLon: Double, pxPerDegLat: Double,
@@ -3678,21 +3679,31 @@ nonisolated extension MapFrame {
             }
             let label = alt.etaDeltaLabel
             let size = etaBubbleSize(label)
-            guard let c = Self.etaPillCenter(
-                along: pts, size: size,
-                minPx: Self.etaPillMinPx, maxPx: Self.etaPillMaxPx, stepPx: Self.etaPillStepPx,
-                junctionClearance: Self.etaPillJunctionClearance,
-                isFree: { r in
-                    let card = CGPoint(x: min(max(Self.navCardCenter.x, r.minX), r.maxX),
-                                       y: min(max(Self.navCardCenter.y, r.minY), r.maxY))
-                    let span = Self.visibleSpan(minY: r.minY, maxY: r.maxY)
-                    return r.minY >= 0 && r.maxY <= frameSize.height
-                        && span.contains(r.minX) && span.contains(r.maxX)
-                        && !r.intersects(puck)
-                        && hypot(card.x - Self.navCardCenter.x, card.y - Self.navCardCenter.y)
-                            > Self.navCardRadius + clear
-                        && !placed.contains { $0.intersects(r) }
-                })
+            func spot(_ isFree: (CGRect) -> Bool) -> CGPoint? {
+                Self.etaPillCenter(along: pts, size: size, minPx: Self.etaPillMinPx,
+                                   maxPx: Self.etaPillMaxPx, stepPx: Self.etaPillStepPx,
+                                   junctionClearance: Self.etaPillJunctionClearance,
+                                   isFree: isFree)
+            }
+            let glass = Self.visibleRadius - clear
+            // A clear spot first; else draw it anyway, as long as its centre
+            // is on the glass (the turn card, the weather pill or the speed
+            // sign may then cover part of it). Cameras/hazards are drawn
+            // before it, so it always sits on top of those.
+            guard let c = spot({ r in
+                let card = CGPoint(x: min(max(Self.navCardCenter.x, r.minX), r.maxX),
+                                   y: min(max(Self.navCardCenter.y, r.minY), r.maxY))
+                let span = Self.visibleSpan(minY: r.minY, maxY: r.maxY)
+                return r.minY >= 0 && r.maxY <= frameSize.height
+                    && span.contains(r.minX) && span.contains(r.maxX)
+                    && !r.intersects(puck)
+                    && hypot(card.x - Self.navCardCenter.x, card.y - Self.navCardCenter.y)
+                        > Self.navCardRadius + clear
+                    && !placed.contains { $0.intersects(r) }
+            }) ?? spot({ r in
+                r.midY >= 0 && r.midY <= frameSize.height
+                    && hypot(r.midX - Self.visibleCenter.x, r.midY - Self.visibleCenter.y) <= glass
+            })
             else { continue }
             placed.append(CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2,
                                  width: size.width, height: size.height))
