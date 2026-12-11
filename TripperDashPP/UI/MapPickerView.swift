@@ -1488,7 +1488,7 @@ struct MapPickerView: View {
     }
 
     /// Convert the navigator's alternative `MKRoute`s into dash render
-    /// models (coords + ETA delta vs the active route + a bubble anchor)
+    /// models (coords + ETA delta vs the active route + the fork index)
     /// and push them into MapViewSource. The active route's travel time
     /// comes from the navigator's current leg selection.
     private func pushAlternativeRenders(_ alts: [MKRoute]) {
@@ -1500,7 +1500,7 @@ struct MapPickerView: View {
             // Only surface an alternative that has a DRAWABLE line. The
             // renderer skips a polyline with < 2 points (the alt-line pass in
             // `drawProjectedTile` guards `coords.count > 1`), but the ETA bubble is drawn from a
-            // separate `bubbleAnchor` that's always valid — so a degenerate
+            // separate fork anchor (`forkIndex`) that's always valid — so a degenerate
             // alt (empty / single-point polyline, which MapKit occasionally
             // returns near a fork/roundabout) produced an ORPHAN "−2 min"
             // bubble floating with no grey line under it (field report,

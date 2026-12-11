@@ -2549,6 +2549,28 @@ nonisolated extension MapFrame {
         zip(p, p.dropFirst()).reduce(CGFloat(0)) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
     }
 
+    /// Whether the rider is past `fork`: no part of the route still ahead,
+    /// from the rider on (`routeAhead` starts at the rider's segment, so its
+    /// first vertex is swapped for `rider`), passes within `metres` of it.
+    // ponytail: a later leg or the way back of an out-and-back passing the
+    // fork keeps the pill; check only the current leg if that shows.
+    nonisolated static func forkPassed(_ fork: CLLocationCoordinate2D, rider: CLLocationCoordinate2D,
+                                       routeAhead: [CLLocationCoordinate2D], metres: Double = 30) -> Bool {
+        // Local metres around the fork (equirectangular; fine at this scale).
+        let k = cos(fork.latitude * .pi / 180) * 111_320
+        func xy(_ c: CLLocationCoordinate2D) -> (x: Double, y: Double) {
+            ((c.longitude - fork.longitude) * k, (c.latitude - fork.latitude) * 110_540)
+        }
+        var a = xy(rider)
+        for c in routeAhead.dropFirst() {
+            let b = xy(c), dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy
+            let t = len2 == 0 ? 0 : max(0, min(1, -(a.x * dx + a.y * dy) / len2))
+            if hypot(a.x + t * dx, a.y + t * dy) <= metres { return false }
+            a = b
+        }
+        return true
+    }
+
     /// Centre of an alternative's ETA pill on its own line `pts` (screen px,
     /// `pts[0]` = the fork): the first spot `minPx`...`maxPx` along it, in
     /// `stepPx` steps, whose pill rect keeps `junctionClearance` off the fork
@@ -3641,11 +3663,9 @@ nonisolated extension MapFrame {
             // means a bubble can never orphan itself from its grey line
             // regardless of how the render list was built.
             guard alt.coords.count > 1, alt.coords.indices.contains(alt.forkIndex) else { continue }
-            // Passed the fork: the route ahead starts at the rider's segment,
-            // so the fork is its first vertex once the rider is past it.
-            // Not found near the route ahead (geometry mismatch) → keep it.
-            if Self.routeIndex(nearest: alt.coords[alt.forkIndex], in: routeAheadCoords,
-                               withinMeters: 30) == 0 { continue }
+            if Self.forkPassed(alt.coords[alt.forkIndex],
+                               rider: CLLocationCoordinate2D(latitude: centerLat, longitude: centerLon),
+                               routeAhead: routeAheadCoords) { continue }
             // The alt's line from the fork on, in screen px, up to the
             // farthest candidate (or the 3D horizon).
             var pts: [CGPoint] = []
@@ -3676,7 +3696,7 @@ nonisolated extension MapFrame {
             else { continue }
             placed.append(CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2,
                                  width: size.width, height: size.height))
-            drawEtaBubble(into: ctx, at: c, label: label)
+            drawEtaBubble(into: ctx, at: c, label: label, size: size)
         }
     }
 
@@ -3709,15 +3729,15 @@ nonisolated extension MapFrame {
                       height: Self.etaBubbleFontSize + Self.etaBubblePad.height * 2)
     }
 
-    /// One upright rounded pill centred at `p` carrying the ETA-delta text.
-    private func drawEtaBubble(into ctx: CGContext, at p: CGPoint, label: String) {
+    /// One upright rounded pill of `size` (`etaBubbleSize`) centred at `p`
+    /// carrying the ETA-delta text.
+    private func drawEtaBubble(into ctx: CGContext, at p: CGPoint, label: String, size: CGSize) {
         let line = etaBubbleLine(label)
         // Measure with a nil context (bounds relative to the origin). With
         // `ctx`, the bounds are offset by its current text position, which
         // saveGState/restoreGState don't reset — whatever an earlier text
         // draw in the frame left behind shifted the text out of the pill.
         let textBounds = CTLineGetImageBounds(line, nil)
-        let size = etaBubbleSize(label)
         let pill = CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2,
                           width: size.width, height: size.height)
 
@@ -4663,6 +4683,11 @@ extension MapViewSource {
     nonisolated static func routeIndex(nearest c: CLLocationCoordinate2D, in coords: [CLLocationCoordinate2D],
                                        withinMeters r: Double) -> Int? {
         MapFrame.routeIndex(nearest: c, in: coords, withinMeters: r)
+    }
+
+    nonisolated static func forkPassed(_ fork: CLLocationCoordinate2D, rider: CLLocationCoordinate2D,
+                                       routeAhead: [CLLocationCoordinate2D]) -> Bool {
+        MapFrame.forkPassed(fork, rider: rider, routeAhead: routeAhead)
     }
 
     nonisolated static func etaPillCenter(along pts: [CGPoint], size: CGSize,

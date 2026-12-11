@@ -429,4 +429,29 @@ struct RouteArrowGeometryTests {
         #expect(pill([CGPoint(x: 0, y: 0), CGPoint(x: 40, y: 0)]) == nil)   // line too short
         #expect(pill([CGPoint(x: 0, y: 0), CGPoint(x: 200, y: 0)]) { _ in false } == nil)
     }
+
+    // A straight route north along lon 14.0; the fork at 50.0 (0.001° lat ≈ 111 m).
+    private let ahead = (0...10).map { CLLocationCoordinate2D(latitude: 50.0 + Double($0) * 0.001, longitude: 14.0) }
+    private let fork = CLLocationCoordinate2D(latitude: 50.003, longitude: 14.0)
+
+    @Test func forkAheadOfTheRiderIsNotPassed() {
+        let rider = CLLocationCoordinate2D(latitude: 50.0015, longitude: 14.0)
+        #expect(!MapViewSource.forkPassed(fork, rider: rider, routeAhead: Array(ahead[1...])))
+    }
+
+    @Test func forkBehindTheRiderIsPassedEvenOffTheRouteAhead() {
+        // Rider ~55 m past the fork on the segment that starts AT the fork,
+        // and well past it (the fork no longer in the route ahead at all).
+        let near = CLLocationCoordinate2D(latitude: 50.0035, longitude: 14.0)
+        #expect(MapViewSource.forkPassed(fork, rider: near, routeAhead: Array(ahead[3...])))
+        let far = CLLocationCoordinate2D(latitude: 50.0075, longitude: 14.0)
+        #expect(MapViewSource.forkPassed(fork, rider: far, routeAhead: Array(ahead[7...])))
+    }
+
+    @Test func forkAtTheStartShowsUntilTheRiderLeavesIt() {
+        let start = ahead[0]
+        #expect(!MapViewSource.forkPassed(start, rider: start, routeAhead: ahead))
+        let rider = CLLocationCoordinate2D(latitude: 50.0005, longitude: 14.0)   // ~55 m on
+        #expect(MapViewSource.forkPassed(start, rider: rider, routeAhead: ahead))
+    }
 }
