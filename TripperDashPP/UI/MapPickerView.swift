@@ -1519,23 +1519,17 @@ struct MapPickerView: View {
                Self.maxDivergence(of: coords, from: activeCoords) < Self.altMinDivergenceMeters {
                 return nil
             }
-            // Anchor the ETA bubble at the FORK — the last point the alt
-            // shares with the active route before it peels off. That's where
-            // the rider has to decide, and where the grey line visibly
-            // leaves the blue one. The old vertex midpoint usually fell on
-            // a stretch the alt SHARES with the active route (grey hidden
-            // under blue), so the bubble floated on the blue line with no
-            // alternative in sight (field report, 9/2026). Farthest-point
-            // anchoring was rejected too: on a long detour that point can be
-            // kilometres past the turn, off the ~1 km-wide dash view.
-            let anchor = activeCoords.isEmpty
-                ? coords[coords.count / 2]
-                : coords[Self.forkIndex(of: coords, from: activeCoords)]
+            // Label the FORK — the last point the alt shares with the active
+            // route before it peels off: that's where the rider decides
+            // (the bubble sits on the alt just past it). The vertex midpoint
+            // fell on a shared stretch (grey hidden under blue); the
+            // farthest point can be km past the turn, off the dash view.
+            // `forkIndex` falls back to the midpoint without an active route.
             return AlternativeRouteRender(
                 id: UUID(),
                 coords: coords,
                 etaDeltaSeconds: route.expectedTravelTime - activeTime,
-                bubbleAnchor: anchor
+                forkIndex: Self.forkIndex(of: coords, from: activeCoords)
             )
         }
         status.mapViewSource.setAlternativeRoutes(renders)

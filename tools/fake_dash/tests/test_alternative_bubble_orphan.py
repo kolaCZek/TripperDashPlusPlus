@@ -11,7 +11,7 @@ An alternative route is drawn in two independent passes:
      `alt.coords.count > 1` and SKIPS any alt with a degenerate polyline
      (empty or single-point).
   2. `drawAlternativeBubbles` — the "+5 min" / "−2 min" ETA label, drawn
-     from a SEPARATE `bubbleAnchor` coordinate that is always valid.
+     from a SEPARATE fork anchor (now `forkIndex`) that is always valid.
 
 `pushAlternativeRenders` used to `.map` every `MKRoute` into a render,
 falling back to `route.polyline.coordinate` for the bubble anchor even

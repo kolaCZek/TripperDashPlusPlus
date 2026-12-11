@@ -2140,8 +2140,8 @@ nonisolated extension MapFrame {
                          pxPerDegLon: pxPerDegLon, pxPerDegLat: pxPerDegLat,
                          zoom: drawZoom)
 
-        // ETA-delta bubbles for the alternative routes — geo-anchored to
-        // each alt's `bubbleAnchor` but drawn upright + constant size in
+        // ETA-delta bubbles for the alternative routes — on each alt's line
+        // just past its fork, drawn upright + constant size in
         // the flat outer ctx (same projection trick as the cameras).
         drawAlternativeBubbles(into: ctx,
                                centerLat: centerLat, centerLon: centerLon,
@@ -2526,6 +2526,51 @@ nonisolated extension MapFrame {
         return i
     }
 
+    /// Points from p[from] walking `dist` along the line, step ±1, ending on
+    /// an interpolated point (or the line's end).
+    nonisolated static func walk(_ p: [CGPoint], _ from: Int, _ step: Int, _ dist: CGFloat) -> [CGPoint] {
+        var out = [p[from]], i = from, left = dist
+        while left > 0, p.indices.contains(i + step) {
+            let a = p[i], b = p[i + step]
+            let seg = hypot(b.x - a.x, b.y - a.y)
+            if seg >= left {
+                let t = left / seg
+                out.append(CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t))
+                return out
+            }
+            out.append(b)
+            left -= seg
+            i += step
+        }
+        return out
+    }
+
+    nonisolated static func length(_ p: [CGPoint]) -> CGFloat {
+        zip(p, p.dropFirst()).reduce(CGFloat(0)) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
+    }
+
+    /// Centre of an alternative's ETA pill on its own line `pts` (screen px,
+    /// `pts[0]` = the fork): the first spot `minPx`...`maxPx` along it, in
+    /// `stepPx` steps, whose pill rect keeps `junctionClearance` off the fork
+    /// and `isFree` accepts. nil = none (no pill; the grey line stays).
+    nonisolated static func etaPillCenter(along pts: [CGPoint], size: CGSize,
+                                          minPx: CGFloat, maxPx: CGFloat, stepPx: CGFloat,
+                                          junctionClearance: CGFloat,
+                                          isFree: (CGRect) -> Bool) -> CGPoint? {
+        guard let fork = pts.first else { return nil }
+        for d in stride(from: minPx, through: maxPx, by: stepPx) {
+            let w = walk(pts, 0, 1, d)
+            guard length(w) >= d - 0.5 else { return nil }   // the line ends first
+            let p = w[w.count - 1]
+            let r = CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2,
+                           width: size.width, height: size.height)
+            if !r.insetBy(dx: -junctionClearance, dy: -junctionClearance).contains(fork), isFree(r) {
+                return p
+            }
+        }
+        return nil
+    }
+
     /// Turn-arrow geometry along polyline `pts` around vertex `node`, in
     /// the polyline's own units: the shaft runs from `before` back to
     /// `after` forward along the route, the head is a triangle (tip first)
@@ -2536,27 +2581,6 @@ nonisolated extension MapFrame {
                                        headLength: CGFloat, headWidth: CGFloat)
         -> (shaft: [CGPoint], head: [CGPoint])?
     {
-        // Points from pts[from] walking `dist` along the line, step ±1,
-        // ending on an interpolated point (or the line's end).
-        func walk(_ p: [CGPoint], _ from: Int, _ step: Int, _ dist: CGFloat) -> [CGPoint] {
-            var out = [p[from]], i = from, left = dist
-            while left > 0, p.indices.contains(i + step) {
-                let a = p[i], b = p[i + step]
-                let seg = hypot(b.x - a.x, b.y - a.y)
-                if seg >= left {
-                    let t = left / seg
-                    out.append(CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t))
-                    return out
-                }
-                out.append(b)
-                left -= seg
-                i += step
-            }
-            return out
-        }
-        func length(_ p: [CGPoint]) -> CGFloat {
-            zip(p, p.dropFirst()).reduce(CGFloat(0)) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
-        }
         guard pts.indices.contains(node) else { return nil }
         let forward = walk(pts, node, 1, after)
         guard length(forward) > headLength else { return nil }
@@ -2784,17 +2808,17 @@ extension MapViewSource {
 }
 
 /// A single alternative route to draw on the dash: its geometry plus a
-/// short ETA-delta label ("+5 min", "−2 min", "similar") and the anchor
-/// coordinate the bubble is pinned to (the fork point where it diverges
-/// from the active route reads best; the midpoint is a safe default).
+/// short ETA-delta label ("+5 min", "−2 min", "similar") and the index of
+/// the fork in `coords` (the last point shared with the active route; the
+/// midpoint without one). The bubble sits on this line just past the fork.
 nonisolated struct AlternativeRouteRender: Identifiable {
     let id: UUID
     /// Full coordinate list of this alternative.
     let coords: [CLLocationCoordinate2D]
     /// ETA delta vs the active route, seconds (positive = slower).
     let etaDeltaSeconds: TimeInterval
-    /// Coordinate the ETA bubble is anchored to.
-    let bubbleAnchor: CLLocationCoordinate2D
+    /// Index in `coords` of the fork the ETA bubble labels.
+    let forkIndex: Int
 
     /// "+5 min" / "−2 min" / "similar" (|delta| < 30 s reads "similar").
     var etaDeltaLabel: String {
@@ -3588,10 +3612,11 @@ nonisolated extension MapFrame {
     // MARK: Alternative-route ETA bubbles
 
     /// Draw an ETA-delta bubble ("+5 min" / "similar") for each alternative
-    /// route, geo-anchored to its `bubbleAnchor` but rendered UPRIGHT and
-    /// constant-size in the flat outer ctx — same hand-rolled projection as
-    /// `drawSpeedCameras` (forward bias → heading rotation → zoom → geo
-    /// delta). Bubbles whose anchor projects off-frame are culled.
+    /// route ON its own grey line, `etaPillMinPx`+ past the fork, so it never
+    /// covers the junction it labels. Upright and constant-size in the flat
+    /// outer ctx — same hand-rolled projection as `drawSpeedCameras`. Kept
+    /// on the glass, off the puck, the turn card and the other bubble;
+    /// hidden once the rider has passed the fork.
     fileprivate func drawAlternativeBubbles(into ctx: CGContext,
                                             centerLat: Double, centerLon: Double,
                                             pxPerDegLon: Double, pxPerDegLat: Double,
@@ -3600,7 +3625,14 @@ nonisolated extension MapFrame {
         let theta = -lastHeading * .pi / 180.0
         let cosT = cos(theta), sinT = sin(theta)
         let z = Double(zoom)
-        let w = Double(frameSize.width), h = Double(frameSize.height)
+        func project(_ c: CLLocationCoordinate2D) -> CGPoint? {
+            let zx = (c.longitude - centerLon) * pxPerDegLon * z
+            let zy = -(c.latitude - centerLat) * pxPerDegLat * z   // Y-DOWN
+            return screenPoint(flatX: zx * cosT - zy * sinT, flatY: zx * sinT + zy * cosT)
+        }
+        let clear = Self.overlayClearance
+        let puck = puckRect.insetBy(dx: -clear, dy: -clear)
+        var placed: [CGRect] = []
 
         for alt in alternativeRoutes {
             // Belt-and-braces: never draw a bubble for an alt whose line the
@@ -3608,46 +3640,92 @@ nonisolated extension MapFrame {
             // filters these at the source, but keeping the guards symmetric
             // means a bubble can never orphan itself from its grey line
             // regardless of how the render list was built.
-            guard alt.coords.count > 1 else { continue }
-            let c = alt.bubbleAnchor
-            let dx = (c.longitude - centerLon) * pxPerDegLon
-            let dy = -(c.latitude - centerLat) * pxPerDegLat   // Y-DOWN
-            let zx = dx * z, zy = dy * z
-            let rx = zx * cosT - zy * sinT
-            let ry = zx * sinT + zy * cosT
-            guard let p = screenPoint(flatX: rx, flatY: ry) else { continue }
-            let sx = Double(p.x), sy = Double(p.y)
-            guard sx > -80, sx < w + 80, sy > -32, sy < h + 32 else { continue }
-            drawEtaBubble(into: ctx, at: CGPoint(x: sx, y: sy), label: alt.etaDeltaLabel)
+            guard alt.coords.count > 1, alt.coords.indices.contains(alt.forkIndex) else { continue }
+            // Passed the fork: the route ahead starts at the rider's segment,
+            // so the fork is its first vertex once the rider is past it.
+            // Not found near the route ahead (geometry mismatch) → keep it.
+            if Self.routeIndex(nearest: alt.coords[alt.forkIndex], in: routeAheadCoords,
+                               withinMeters: 30) == 0 { continue }
+            // The alt's line from the fork on, in screen px, up to the
+            // farthest candidate (or the 3D horizon).
+            var pts: [CGPoint] = []
+            var len: CGFloat = 0
+            for c in alt.coords[alt.forkIndex...] {
+                guard let p = project(c) else { break }
+                if let q = pts.last { len += hypot(p.x - q.x, p.y - q.y) }
+                pts.append(p)
+                if len > Self.etaPillMaxPx { break }
+            }
+            let label = alt.etaDeltaLabel
+            let size = etaBubbleSize(label)
+            guard let c = Self.etaPillCenter(
+                along: pts, size: size,
+                minPx: Self.etaPillMinPx, maxPx: Self.etaPillMaxPx, stepPx: Self.etaPillStepPx,
+                junctionClearance: Self.etaPillJunctionClearance,
+                isFree: { r in
+                    let card = CGPoint(x: min(max(Self.navCardCenter.x, r.minX), r.maxX),
+                                       y: min(max(Self.navCardCenter.y, r.minY), r.maxY))
+                    let span = Self.visibleSpan(minY: r.minY, maxY: r.maxY)
+                    return r.minY >= 0 && r.maxY <= frameSize.height
+                        && span.contains(r.minX) && span.contains(r.maxX)
+                        && !r.intersects(puck)
+                        && hypot(card.x - Self.navCardCenter.x, card.y - Self.navCardCenter.y)
+                            > Self.navCardRadius + clear
+                        && !placed.contains { $0.intersects(r) }
+                })
+            else { continue }
+            placed.append(CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2,
+                                 width: size.width, height: size.height))
+            drawEtaBubble(into: ctx, at: c, label: label)
         }
+    }
+
+    // ponytail: candidates step 16 px with no hysteresis; the pill can hop
+    // one step along its line when a rule flips. Add hysteresis if it shows.
+    /// Nearest spot (px along the alternative's line) for the bubble centre:
+    /// half a "+12 min" pill (~78 px wide) plus clearance off the fork.
+    fileprivate static let etaPillMinPx: CGFloat = 48
+    fileprivate static let etaPillStepPx: CGFloat = 16
+    fileprivate static let etaPillMaxPx: CGFloat = 144
+    /// Gap (px) the pill keeps from the fork point itself.
+    fileprivate static let etaPillJunctionClearance: CGFloat = 12
+
+    private static let etaBubbleFontSize: CGFloat = 18
+    private static let etaBubblePad = CGSize(width: 9, height: 5)
+
+    private func etaBubbleLine(_ label: String) -> CTLine {
+        let ink = UIColor(cgColor: currentStyle.alternativeBubbleInk)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: Self.etaBubbleFontSize, weight: .bold),
+            .foregroundColor: ink,
+        ]
+        return CTLineCreateWithAttributedString(NSAttributedString(string: label, attributes: attrs))
+    }
+
+    /// Size of the pill `drawEtaBubble` draws for `label`.
+    private func etaBubbleSize(_ label: String) -> CGSize {
+        let w = CTLineGetImageBounds(etaBubbleLine(label), nil).width
+        return CGSize(width: w + Self.etaBubblePad.width * 2,
+                      height: Self.etaBubbleFontSize + Self.etaBubblePad.height * 2)
     }
 
     /// One upright rounded pill centred at `p` carrying the ETA-delta text.
     private func drawEtaBubble(into ctx: CGContext, at p: CGPoint, label: String) {
-        let fontSize: CGFloat = 18
-        let ink = UIColor(cgColor: currentStyle.alternativeBubbleInk)
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: fontSize, weight: .bold),
-            .foregroundColor: ink,
-        ]
-        let attr = NSAttributedString(string: label, attributes: attrs)
-        let line = CTLineCreateWithAttributedString(attr)
+        let line = etaBubbleLine(label)
         // Measure with a nil context (bounds relative to the origin). With
         // `ctx`, the bounds are offset by its current text position, which
         // saveGState/restoreGState don't reset — whatever an earlier text
         // draw in the frame left behind shifted the text out of the pill.
         let textBounds = CTLineGetImageBounds(line, nil)
-        let padX: CGFloat = 9, padY: CGFloat = 5
-        let pillW = textBounds.width + padX * 2
-        let pillH = fontSize + padY * 2
-        let pill = CGRect(x: p.x - pillW / 2, y: p.y - pillH / 2,
-                          width: pillW, height: pillH)
+        let size = etaBubbleSize(label)
+        let pill = CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2,
+                          width: size.width, height: size.height)
 
         ctx.saveGState()
         // Pill background.
         ctx.setFillColor(currentStyle.alternativeBubbleFill)
-        ctx.addPath(CGPath(roundedRect: pill, cornerWidth: pillH / 2,
-                           cornerHeight: pillH / 2, transform: nil))
+        ctx.addPath(CGPath(roundedRect: pill, cornerWidth: size.height / 2,
+                           cornerHeight: size.height / 2, transform: nil))
         ctx.fillPath()
         // Glyph box centred on `p` (baseline placed from the measured ink
         // bounds, not a font-size guess). The outer buffer is Y-DOWN; flip
@@ -4585,6 +4663,14 @@ extension MapViewSource {
     nonisolated static func routeIndex(nearest c: CLLocationCoordinate2D, in coords: [CLLocationCoordinate2D],
                                        withinMeters r: Double) -> Int? {
         MapFrame.routeIndex(nearest: c, in: coords, withinMeters: r)
+    }
+
+    nonisolated static func etaPillCenter(along pts: [CGPoint], size: CGSize,
+                                          minPx: CGFloat, maxPx: CGFloat, stepPx: CGFloat,
+                                          junctionClearance: CGFloat,
+                                          isFree: (CGRect) -> Bool) -> CGPoint? {
+        MapFrame.etaPillCenter(along: pts, size: size, minPx: minPx, maxPx: maxPx, stepPx: stepPx,
+                               junctionClearance: junctionClearance, isFree: isFree)
     }
 
     nonisolated static func routeArrow(along pts: [CGPoint], node: Int, before: CGFloat, after: CGFloat,
