@@ -3638,8 +3638,8 @@ nonisolated extension MapFrame {
     /// covers the junction it labels. Upright and constant-size in the flat
     /// outer ctx — same hand-rolled projection as `drawSpeedCameras`. Prefers
     /// a spot on the glass, off the puck, the turn card and the other bubble;
-    /// with none, any spot whose centre is on the glass. Hidden once the
-    /// rider has passed the fork.
+    /// with none, any spot off the puck and the other bubble whose centre is
+    /// on the glass. Hidden once the rider has passed the fork.
     fileprivate func drawAlternativeBubbles(into ctx: CGContext,
                                             centerLat: Double, centerLon: Double,
                                             pxPerDegLon: Double, pxPerDegLat: Double,
@@ -3687,8 +3687,9 @@ nonisolated extension MapFrame {
             }
             let glass = Self.visibleRadius - clear
             // A clear spot first; else draw it anyway, as long as its centre
-            // is on the glass (the turn card, the weather pill or the speed
-            // sign may then cover part of it). Cameras/hazards are drawn
+            // is on the glass and it stays off the puck and the other bubble
+            // (the turn card, the weather pill or the speed sign may then
+            // cover part of it). Cameras/hazards are drawn
             // before it, so it always sits on top of those.
             guard let c = spot({ r in
                 let card = CGPoint(x: min(max(Self.navCardCenter.x, r.minX), r.maxX),
@@ -3703,6 +3704,7 @@ nonisolated extension MapFrame {
             }) ?? spot({ r in
                 r.midY >= 0 && r.midY <= frameSize.height
                     && hypot(r.midX - Self.visibleCenter.x, r.midY - Self.visibleCenter.y) <= glass
+                    && !r.intersects(puck) && !placed.contains { $0.intersects(r) }
             })
             else { continue }
             placed.append(CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2,
