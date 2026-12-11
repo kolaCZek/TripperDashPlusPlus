@@ -271,12 +271,15 @@ enum SharedDestinationResolver {
             }
         }
 
-        // `@lat,lng,zoom` — the map center; good coordinates for a place.
-        if let c = parseAtCoord(full) {
+        // The embedded pin is the destination; @lat,lng is only the camera
+        // centre, often hundreds of metres away. Keep route parsing above
+        // this so a multi-stop share is never collapsed to a single pin.
+        if let c = parseBangCoord(full.removingPercentEncoding ?? full) {
             return [ResolvedWaypoint(coordinate: c, name: placeName)]
         }
-        // `!3dLAT!4dLNG` — the place's precise pin (better than @center).
-        if let c = parseBangCoord(full) {
+
+        // Camera-centre fallback for links without a destination pin.
+        if let c = parseAtCoord(full) {
             return [ResolvedWaypoint(coordinate: c, name: placeName)]
         }
         if let placeName { return [ResolvedWaypoint(name: placeName)] }
@@ -327,13 +330,15 @@ enum SharedDestinationResolver {
 
     /// `!3d50.0755!4d14.4378` → Google's embedded place pin.
     static func parseBangCoord(_ s: String) -> CLLocationCoordinate2D? {
-        func grab(_ tag: String) -> Double? {
-            guard let r = s.range(of: tag) else { return nil }
-            let tail = s[r.upperBound...]
-            let num = tail.prefix { $0.isNumber || $0 == "." || $0 == "-" }
-            return Double(num)
-        }
-        guard let lat = grab("!3d"), let lon = grab("!4d") else { return nil }
+        let pattern = #"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/?#&]|$)"#
+        // ponytail: last pair wins; every real link seen has one pair (the
+        // place's `!8m2` block), which pair wins with several is unverified.
+        // Explicit `.last`: `.backwards` is ignored for `.regularExpression`
+        // searches and would silently return the first.
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.matches(in: s, range: NSRange(s.startIndex..., in: s)).last,
+              let latR = Range(m.range(at: 1), in: s), let lonR = Range(m.range(at: 2), in: s),
+              let lat = Double(s[latR]), let lon = Double(s[lonR]) else { return nil }
         return validCoord(lat: lat, lon: lon)
     }
 

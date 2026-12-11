@@ -81,25 +81,11 @@ def parse_at_coord(s):
 
 
 def parse_bang_coord(s):
-    def grab(tag):
-        i = s.find(tag)
-        if i < 0:
-            return None
-        tail = s[i + len(tag):]
-        num = ""
-        for ch in tail:
-            if ch.isdigit() or ch in ".-":
-                num += ch
-            else:
-                break
-        try:
-            return float(num)
-        except ValueError:
-            return None
-    lat, lon = grab("!3d"), grab("!4d")
-    if lat is None or lon is None:
+    matches = list(re.finditer(r"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/?#&]|$)", s))
+    if not matches:
         return None
-    return valid_coord(lat, lon)
+    match = matches[-1]
+    return valid_coord(float(match[1]), float(match[2]))
 
 
 def parse_apple(url):
@@ -207,10 +193,11 @@ def parse_google(url):
             elif place_name is None and v:
                 place_name = v
 
-    c = parse_at_coord(full)
+    c = parse_bang_coord(unquote(full))
     if c:
         return [{"coord": c, "name": place_name}]
-    c = parse_bang_coord(full)
+
+    c = parse_at_coord(full)
     if c:
         return [{"coord": c, "name": place_name}]
     if place_name:
@@ -361,8 +348,41 @@ class GoogleMapsTests(unittest.TestCase):
         kind, wps = parse(
             url="https://www.google.com/maps/place/X/@49.9,14.0,15z/data=!3d49.95!4d14.05")
         self.assertEqual(kind, "waypoints")
-        # @-coord is checked first in both Swift and mirror; assert it parses.
-        self.assertIsNotNone(wps[0]["coord"])
+        self.assertEqual(wps[0]["coord"], (49.95, 14.05))
+
+    def test_last_place_pin_wins_and_can_precede_query_parameter(self):
+        kind, wps = parse(url="https://www.google.com/maps/place/X/@10,76,15z/"
+                              "data=!3d10.1!4d76.1!3d10.2!4d76.2&hl=en")
+        self.assertEqual(kind, "waypoints")
+        self.assertEqual(wps, [{"coord": (10.2, 76.2), "name": "X"}])
+        self.assertEqual(parse_bang_coord("!3d10!4d76&hl=en"), (10, 76))
+        self.assertIsNone(parse_bang_coord("!3d10!4d76!3d91!4d77"))
+
+    def test_reported_kerala_short_link_targets_use_pin_not_camera(self):
+        for name, camera, pin in (
+            ("Lulu+Cyber+Tower+1", "10.0100188,76.3631891", (10.0100135, 76.365764)),
+            ("Royal+Enfield+Service+Center", "10.0320817,76.3101515", (10.0320764, 76.3127264)),
+        ):
+            kind, wps = parse(url=f"https://www.google.com/maps/place/{name}/@{camera},17z/"
+                                  f"data=!3m1!4b1!4m6!3m5!8m2!3d{pin[0]}!4d{pin[1]}!16s")
+            self.assertEqual(kind, "waypoints")
+            self.assertEqual(wps[0]["coord"], pin)
+            self.assertEqual(wps[0]["name"], name.replace("+", " "))
+
+    def test_percent_encoded_negative_pin(self):
+        _, wps = parse(url="https://www.google.com/maps/place/X/@10,76,15z/"
+                           "data=%213d-33.86%214d-151.2%2116s")
+        self.assertEqual(wps[0]["coord"], (-33.86, -151.2))
+
+    def test_pin_must_be_one_complete_valid_pair(self):
+        for raw in ("!3d10!2m1!4d76", "!3d10!4d76oops", "!3d91!4d76",
+                    "!3d10!4d181", "!3dNaN!4d76", "!3d10!4dInfinity"):
+            self.assertIsNone(parse_bang_coord(raw))
+
+    def test_multi_stop_with_embedded_pin_keeps_all_stops(self):
+        _, wps = parse(url="https://www.google.com/maps/dir/10,76/11,77/12,78/"
+                           "@9,75,10z/data=!3d12!4d78")
+        self.assertEqual([wp["coord"] for wp in wps], [(10, 76), (11, 77), (12, 78)])
 
     def test_dir_multi_wp(self):
         kind, wps = parse(
@@ -656,6 +676,18 @@ class SwiftDriftGuards(unittest.TestCase):
     def test_google_shapes_handled(self):
         for token in ("/dir/", "/place/", "!3d", "!4d", "@"):
             self.assertIn(token, self.resolver, f"Google token {token} missing")
+
+    def test_google_pin_priority_matches_mirror(self):
+        from tests.swift_source import decl_body, strip_comments
+        body = decl_body(strip_comments(self.resolver), "static func parseGoogleMaps")
+        self.assertLess(body.index('path.range(of: "/dir/")'), body.index("parseBangCoord("))
+        self.assertLess(body.index('["saddr", "daddr"]'), body.index("parseBangCoord("))
+        self.assertLess(body.index("parseBangCoord("), body.index("parseAtCoord("))
+        self.assertIn("full.removingPercentEncoding ?? full", body)
+        scanner = decl_body(strip_comments(self.resolver), "static func parseBangCoord")
+        self.assertIn(r"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/?#&]|$)", scanner)
+        self.assertIn(").last", scanner)
+        self.assertNotIn(".backwards", scanner)
 
     def test_short_link_expanded(self):
         self.assertIn("maps.app.goo.gl", self.resolver)
