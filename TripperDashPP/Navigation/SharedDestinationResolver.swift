@@ -331,9 +331,10 @@ enum SharedDestinationResolver {
     /// `!3d50.0755!4d14.4378` → Google's embedded place pin.
     static func parseBangCoord(_ s: String) -> CLLocationCoordinate2D? {
         let pattern = #"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/?#&]|$)"#
-        // Last pair wins (the place itself; an earlier pair can be the place
-        // it was opened from). Explicit `.last`: `.backwards` is ignored for
-        // `.regularExpression` searches and would silently return the first.
+        // ponytail: last pair wins; every real link seen has one pair (the
+        // place's `!8m2` block), which pair wins with several is unverified.
+        // Explicit `.last`: `.backwards` is ignored for `.regularExpression`
+        // searches and would silently return the first.
         guard let re = try? NSRegularExpression(pattern: pattern),
               let m = re.matches(in: s, range: NSRange(s.startIndex..., in: s)).last,
               let latR = Range(m.range(at: 1), in: s), let lonR = Range(m.range(at: 2), in: s),
