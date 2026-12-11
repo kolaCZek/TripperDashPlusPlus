@@ -140,7 +140,7 @@ class TestSwiftDriftGuard(unittest.TestCase):
     def test_bubble_anchored_at_the_fork(self):
         src, body = self._body()
         from tests.swift_source import decl_body
-        self.assertIn("coords[Self.forkIndex(of: coords, from: activeCoords)]", body)
+        self.assertIn("forkIndex: Self.forkIndex(of: coords, from: activeCoords)", body)
         self.assertNotIn("divergence.index", body)
         fork = decl_body(src, "static func forkIndex(of coords: [CLLocationCoordinate2D],")
         # Scans EVERY vertex from the start (no stride) and returns the one
