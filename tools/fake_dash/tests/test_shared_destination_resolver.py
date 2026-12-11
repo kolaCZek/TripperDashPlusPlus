@@ -686,7 +686,8 @@ class SwiftDriftGuards(unittest.TestCase):
         self.assertIn("full.removingPercentEncoding ?? full", body)
         scanner = decl_body(strip_comments(self.resolver), "static func parseBangCoord")
         self.assertIn(r"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/?#&]|$)", scanner)
-        self.assertIn(".backwards", scanner)
+        self.assertIn(").last", scanner)
+        self.assertNotIn(".backwards", scanner)
 
     def test_short_link_expanded(self):
         self.assertIn("maps.app.goo.gl", self.resolver)
