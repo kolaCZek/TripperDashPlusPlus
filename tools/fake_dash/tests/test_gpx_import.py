@@ -696,3 +696,9 @@ def test_rte_wins_and_drops_the_track_segment_starts():
     r = import_route(gpx, "both.gpx")
     assert r["segment_starts"] is None
     assert r["total_distance_m"] == pytest.approx(haversine(Pt(50.0, 14.0), Pt(50.1, 14.0)))
+
+
+def test_trailing_empty_segment_stores_no_break():
+    gpx = ('<gpx><trk><trkseg><trkpt lat="50.0" lon="14.0"/><trkpt lat="50.0" lon="14.01"/></trkseg>'
+           '<trkseg/></trk><trk><trkseg></trkseg></trk></gpx>')
+    assert import_route(gpx, "t.gpx")["segment_starts"] is None

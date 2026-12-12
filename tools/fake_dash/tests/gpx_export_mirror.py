@@ -84,7 +84,7 @@ def gpx(points, track_name: str, iso_time: str, segment_starts=()) -> Optional[s
     xml += "  </metadata>\n"
     xml += "  <trk>\n"
     xml += f"    <name>{escape(track_name)}</name>\n"
-    breaks = set(segment_starts)
+    breaks = set(segment_starts or ())
     xml += "    <trkseg>\n"
     for i, p in enumerate(points):
         if i > 0 and i in breaks:

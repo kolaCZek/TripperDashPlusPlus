@@ -362,6 +362,12 @@ struct GPXImportDistanceTests {
         #expect(oneXml.components(separatedBy: "<trkseg>").count == 2)
     }
 
+    @Test func aTrailingEmptySegmentStoresNoBreak() throws {
+        let r = try GPXImporter.importRoute(from: gpx(
+            "<trk><trkseg>\(pt(50.0, 14.0))\(pt(50.0, 14.01))</trkseg><trkseg/></trk>"), filename: nil)
+        #expect(r.segmentStarts == nil)
+    }
+
     @Test func aRouteWinsOverASegmentedTrackAndDropsItsBreaks() throws {
         let r = try GPXImporter.importRoute(from: gpx("""
             <rte><rtept lat="50.0" lon="14.0"/><rtept lat="50.1" lon="14.0"/></rte>\

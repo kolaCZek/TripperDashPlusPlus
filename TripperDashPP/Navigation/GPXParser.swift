@@ -96,8 +96,10 @@ enum GPXImporter {
         // per recorded segment: the straight line across a recording gap
         // (GPS lost, pause, a second <trk>) was never ridden. The breaks are
         // saved too, so an export writes the same segments back.
+        // A trailing empty <trkseg> leaves a break at the end: drop it.
+        let starts = parsed.segmentStarts.filter { $0 < parsed.rawPoints.count }
         let fullDistance = GPXGeometry.pathLength(parsed.rawPoints.map(\.coordinate),
-                                                  segmentStarts: parsed.segmentStarts)
+                                                  segmentStarts: starts)
 
         // Both kinds keep their FULL point set now: sparse `<wpt>` stops
         // are all real destinations, and a dense `<trk>` trace is preserved
@@ -113,7 +115,7 @@ enum GPXImporter {
                           kind: parsed.kind,
                           points: points,
                           totalDistanceMeters: fullDistance,
-                          segmentStarts: parsed.segmentStarts.isEmpty ? nil : parsed.segmentStarts,
+                          segmentStarts: starts.isEmpty ? nil : starts,
                           sourceFilename: filename)
     }
 

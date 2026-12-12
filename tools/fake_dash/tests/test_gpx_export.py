@@ -168,3 +168,4 @@ def test_export_keeps_recording_gaps_so_reimport_length_is_unchanged():
     assert again["total_distance_m"] == pytest.approx(first["total_distance_m"])
     # A route without breaks still exports as one piece.
     assert gpx(first["points"], "One", ISO).count("<trkseg>") == 1
+    assert gpx(first["points"], "One", ISO, segment_starts=None).count("<trkseg>") == 1

@@ -412,13 +412,15 @@ def import_route(gpx_text: str, filename: Optional[str] = None):
     if not parsed.raw_points:
         raise ValueError("no usable points")
     # Per recorded <trkseg>: a recording gap adds no straight line.
-    full_distance = segmented_path_length(parsed.raw_points, parsed.segment_starts)
+    # A trailing empty <trkseg> leaves a break at the end: drop it.
+    starts = [s for s in parsed.segment_starts if s < len(parsed.raw_points)]
+    full_distance = segmented_path_length(parsed.raw_points, starts)
     pts = parsed.raw_points
     return {
         "name": parsed.name,
         "kind": parsed.kind,
         "points": pts,
         "total_distance_m": full_distance,
-        "segment_starts": parsed.segment_starts or None,
+        "segment_starts": starts or None,
         "source_filename": filename,
     }

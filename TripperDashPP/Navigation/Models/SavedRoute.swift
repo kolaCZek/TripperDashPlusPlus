@@ -71,7 +71,8 @@ struct SavedRoute: Codable, Identifiable, Hashable, Sendable {
     /// Ordered points at full precision. For `.track` the reduction to
     /// ≤`RoutePoint.navigableCap` happens only at navigation time.
     var points: [RoutePoint]
-    /// Length measured along the ORIGINAL trace (haversine sum), metres.
+    /// Length measured along the ORIGINAL trace (haversine sum), metres,
+    /// without the jumps between recorded segments (`segmentStarts`).
     /// Stored at import so the list doesn't have to recompute, and so a
     /// reduced track still reports its true on-the-ground length. A
     /// planner save or an edited waypoint route stores the routed road
