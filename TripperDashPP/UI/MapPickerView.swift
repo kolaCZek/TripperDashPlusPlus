@@ -1488,7 +1488,7 @@ struct MapPickerView: View {
     }
 
     /// Convert the navigator's alternative `MKRoute`s into dash render
-    /// models (coords + ETA delta vs the active route + a bubble anchor)
+    /// models (coords + ETA delta vs the active route + the fork index)
     /// and push them into MapViewSource. The active route's travel time
     /// comes from the navigator's current leg selection.
     private func pushAlternativeRenders(_ alts: [MKRoute]) {
@@ -1500,7 +1500,7 @@ struct MapPickerView: View {
             // Only surface an alternative that has a DRAWABLE line. The
             // renderer skips a polyline with < 2 points (the alt-line pass in
             // `drawProjectedTile` guards `coords.count > 1`), but the ETA bubble is drawn from a
-            // separate `bubbleAnchor` that's always valid — so a degenerate
+            // separate fork anchor (`forkIndex`) — so a degenerate
             // alt (empty / single-point polyline, which MapKit occasionally
             // returns near a fork/roundabout) produced an ORPHAN "−2 min"
             // bubble floating with no grey line under it (field report,
@@ -1519,23 +1519,16 @@ struct MapPickerView: View {
                Self.maxDivergence(of: coords, from: activeCoords) < Self.altMinDivergenceMeters {
                 return nil
             }
-            // Anchor the ETA bubble at the FORK — the last point the alt
-            // shares with the active route before it peels off. That's where
-            // the rider has to decide, and where the grey line visibly
-            // leaves the blue one. The old vertex midpoint usually fell on
-            // a stretch the alt SHARES with the active route (grey hidden
-            // under blue), so the bubble floated on the blue line with no
-            // alternative in sight (field report, 9/2026). Farthest-point
-            // anchoring was rejected too: on a long detour that point can be
-            // kilometres past the turn, off the ~1 km-wide dash view.
-            let anchor = activeCoords.isEmpty
-                ? coords[coords.count / 2]
-                : coords[Self.forkIndex(of: coords, from: activeCoords)]
+            // Label the FORK — the last point the alt shares with the active
+            // route before it peels off: that's where the rider decides
+            // (the bubble sits on the alt just past it). The vertex midpoint
+            // fell on a shared stretch (grey hidden under blue); the
+            // farthest point can be km past the turn, off the dash view.
             return AlternativeRouteRender(
                 id: UUID(),
                 coords: coords,
                 etaDeltaSeconds: route.expectedTravelTime - activeTime,
-                bubbleAnchor: anchor
+                forkIndex: Self.forkIndex(of: coords, from: activeCoords)
             )
         }
         status.mapViewSource.setAlternativeRoutes(renders)

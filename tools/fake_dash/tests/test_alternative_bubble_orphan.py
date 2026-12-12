@@ -11,7 +11,7 @@ An alternative route is drawn in two independent passes:
      `alt.coords.count > 1` and SKIPS any alt with a degenerate polyline
      (empty or single-point).
   2. `drawAlternativeBubbles` — the "+5 min" / "−2 min" ETA label, drawn
-     from a SEPARATE `bubbleAnchor` coordinate that is always valid.
+     from a SEPARATE fork anchor (now `forkIndex`) that is always valid.
 
 `pushAlternativeRenders` used to `.map` every `MKRoute` into a render,
 falling back to `route.polyline.coordinate` for the bubble anchor even
@@ -164,3 +164,13 @@ def test_swift_bubble_pass_has_symmetric_guard():
         "drawAlternativeBubbles lost its symmetric count > 1 guard — a "
         "degenerate alt could orphan a bubble from its line again"
     )
+
+
+def test_swift_eta_pill_never_covers_the_puck_or_the_other_pill():
+    """Both placement passes (clear spot, then the draw-anyway fallback) must
+    keep the pill off the heading puck and off the other alternative's pill;
+    only the turn card / weather pill / speed sign may cover it."""
+    src = strip_comments((_repo_root() / "TripperDashPP" / "Map" / "MapViewSource.swift").read_text("utf-8"))
+    body = decl_body(src, "func drawAlternativeBubbles")
+    assert body.count("!r.intersects(puck)") == 2, "a placement pass may cover the puck"
+    assert body.count("!placed.contains { $0.intersects(r) }") == 2, "a placement pass may overlap the other pill"
