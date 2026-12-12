@@ -741,6 +741,14 @@ struct WhatsNewView: View {
     private let items: [(icon: String, title: String, text: String)] = [
         ("exclamationmark.triangle", "Road hazards",
          "Speed bumps, railway crossings, fords, warning signs (falling rocks, slippery road, animals), toll booths and border crossings on your route, on the dash map and, with voice guidance on, spoken. In free ride, railway crossings, fords, toll booths and borders around you. Settings → Navigation → Alerts."),
+        ("magnifyingglass", "Places from OpenStreetMap in search",
+         "Search also lists places Apple Maps doesn't know, below the Apple results. Helps most where Apple Maps has gaps."),
+        ("lock.iphone", "Dash stays connected with the phone locked",
+         "Also without a ride: the dash's music controls and phone status keep working with the phone in your pocket."),
+        ("speaker.wave.2", "Volume from the dash",
+         "On the dash's now-playing screen, the volume buttons now change the phone's volume, also with the phone locked."),
+        ("play.circle", "Faster ride start",
+         "Navigation starts right away, without the “Downloading map tiles” screen. The map ahead loads in the background."),
     ]
 
     var body: some View {
