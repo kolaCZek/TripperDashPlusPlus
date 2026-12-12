@@ -156,3 +156,15 @@ def test_export_reimports_as_track_with_same_coords():
     # Import keeps the full point set (no reduction), so every point
     # survives unchanged and in order.
     assert got == want
+
+
+def test_export_keeps_recording_gaps_so_reimport_length_is_unchanged():
+    seg = lambda la: f'<trkseg><trkpt lat="{la}" lon="14.0"/><trkpt lat="{la}" lon="14.01"/></trkseg>'
+    first = import_route(f"<gpx><trk>{seg(50.0)}{seg(50.1)}</trk><trk>{seg(50.2)}</trk></gpx>", "gap.gpx")
+    doc = gpx(first["points"], "Gap", ISO, segment_starts=first["segment_starts"])
+    assert doc.count("<trkseg>") == 3
+    again = import_route(doc, "Gap.gpx")
+    assert again["segment_starts"] == first["segment_starts"] == [2, 4]
+    assert again["total_distance_m"] == pytest.approx(first["total_distance_m"])
+    # A route without breaks still exports as one piece.
+    assert gpx(first["points"], "One", ISO).count("<trkseg>") == 1

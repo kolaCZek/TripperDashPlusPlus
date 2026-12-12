@@ -89,7 +89,7 @@ The importer (`GPXImporter.parse`) picks ONE geometry, by priority:
 | GPX content          | `RouteKind`  | Treatment                                  |
 |----------------------|--------------|--------------------------------------------|
 | `<rte><rtept>`       | `.waypoints` if ≤20 points (`RoutePoint.editableListThreshold`), else `.track` | kept as-is |
-| `<trk><trkseg><trkpt>` | `.track`   | all segments concatenated                  |
+| `<trk><trkseg><trkpt>` | `.track`   | all segments concatenated; the jump between segments is left out of the length, and the breaks are kept for export |
 | `<wpt>` only         | `.waypoints` | every waypoint kept as a real stop         |
 
 - If a file has **both** a track and loose waypoints, the **track wins**

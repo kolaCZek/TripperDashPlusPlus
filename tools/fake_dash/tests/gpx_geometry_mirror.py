@@ -117,6 +117,13 @@ def path_length(pts: list[Pt]) -> float:
     return sum(haversine(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
 
 
+def segmented_path_length(pts: list[Pt], segment_starts: list[int]) -> float:
+    """Mirror GPXGeometry.pathLength(_:segmentStarts:): out-of-range starts
+    ignored, the rest sorted; the jump into each piece isn't counted."""
+    cuts = [0, *sorted(s for s in segment_starts if 0 < s < len(pts)), len(pts)]
+    return sum(path_length(pts[a:b]) for a, b in zip(cuts, cuts[1:]) if a < b)
+
+
 def bounding_span(
     coords: list[Pt],
     padding_factor: float = 1.35,
@@ -341,6 +348,8 @@ def parse(gpx_text: str, filename_fallback: Optional[str] = None) -> ParsedGPX:
     elif trk_pts:
         kind, pts = "track", trk_pts
         # Index of each later <trkseg> that adds points (mirrors segmentStarts).
+        # Covers well-formed <trk>/<trkseg>/<trkpt> only: a <trkpt> outside a
+        # <trkseg> is counted by Swift but not here.
         n = 0
         for seg in (el for el in root.iter() if _local(el.tag) == "trkseg"):
             if n and (not segment_starts or segment_starts[-1] != n):
@@ -403,13 +412,13 @@ def import_route(gpx_text: str, filename: Optional[str] = None):
     if not parsed.raw_points:
         raise ValueError("no usable points")
     # Per recorded <trkseg>: a recording gap adds no straight line.
-    cuts = [0, *parsed.segment_starts, len(parsed.raw_points)]
-    full_distance = sum(path_length(parsed.raw_points[a:b]) for a, b in zip(cuts, cuts[1:]))
+    full_distance = segmented_path_length(parsed.raw_points, parsed.segment_starts)
     pts = parsed.raw_points
     return {
         "name": parsed.name,
         "kind": parsed.kind,
         "points": pts,
         "total_distance_m": full_distance,
+        "segment_starts": parsed.segment_starts or None,
         "source_filename": filename,
     }

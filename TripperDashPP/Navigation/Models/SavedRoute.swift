@@ -77,6 +77,10 @@ struct SavedRoute: Codable, Identifiable, Hashable, Sendable {
     /// planner save or an edited waypoint route stores the routed road
     /// distance instead when it is known (`fromPlan`, `setRoadDistance`).
     var totalDistanceMeters: Double
+    /// `points` index where each later recorded GPX `<trkseg>` starts (the
+    /// step into it is a recording gap, not ridden road). nil for anything
+    /// that isn't a multi-segment track, and for routes saved before it existed.
+    var segmentStarts: [Int]?
     /// Original filename (e.g. "alps-day2.gpx"), for display.
     var sourceFilename: String?
     var createdAt: Date
@@ -86,6 +90,7 @@ struct SavedRoute: Codable, Identifiable, Hashable, Sendable {
          kind: RouteKind,
          points: [RoutePoint],
          totalDistanceMeters: Double,
+         segmentStarts: [Int]? = nil,
          sourceFilename: String? = nil,
          createdAt: Date = .now) {
         self.id = id
@@ -93,6 +98,7 @@ struct SavedRoute: Codable, Identifiable, Hashable, Sendable {
         self.kind = kind
         self.points = points
         self.totalDistanceMeters = totalDistanceMeters
+        self.segmentStarts = segmentStarts
         self.sourceFilename = sourceFilename
         self.createdAt = createdAt
     }

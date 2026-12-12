@@ -14,7 +14,8 @@
 //    2. <trk><trkseg><trkpt> — a recorded track (all segments
 //                        concatenated in document order) → .track. The
 //                        jump between two segments (a recording gap) is
-//                        not counted in the track's length.
+//                        not counted in the track's length, and the
+//                        breaks are kept for export.
 //    3. <wpt>          — standalone waypoints → RouteKind.waypoints
 //
 //  Rationale for the priority: a dense <trk> (or a long <rte>) describes
@@ -93,14 +94,10 @@ enum GPXImporter {
 
         // Distance is always measured on the FULL trace, before reduction,
         // per recorded segment: the straight line across a recording gap
-        // (GPS lost, pause, a second <trk>) was never ridden.
-        // ponytail: the breaks aren't saved, so editing a track's points
-        // (`SavedRoutesStore.updatePoints`) re-measures across gaps; store
-        // them in SavedRoute if edited tracks need it.
-        let cuts = [0] + parsed.segmentStarts + [parsed.rawPoints.count]
-        let fullDistance = zip(cuts, cuts.dropFirst()).reduce(0.0) {
-            $0 + GPXGeometry.pathLength(parsed.rawPoints[$1.0..<$1.1].map(\.coordinate))
-        }
+        // (GPS lost, pause, a second <trk>) was never ridden. The breaks are
+        // saved too, so an export writes the same segments back.
+        let fullDistance = GPXGeometry.pathLength(parsed.rawPoints.map(\.coordinate),
+                                                  segmentStarts: parsed.segmentStarts)
 
         // Both kinds keep their FULL point set now: sparse `<wpt>` stops
         // are all real destinations, and a dense `<trk>` trace is preserved
@@ -116,6 +113,7 @@ enum GPXImporter {
                           kind: parsed.kind,
                           points: points,
                           totalDistanceMeters: fullDistance,
+                          segmentStarts: parsed.segmentStarts.isEmpty ? nil : parsed.segmentStarts,
                           sourceFilename: filename)
     }
 
@@ -400,6 +398,16 @@ enum GPXGeometry {
         let dλ = (b.longitude - a.longitude) * .pi / 180
         let h = sin(dφ/2) * sin(dφ/2) + cos(φ1) * cos(φ2) * sin(dλ/2) * sin(dλ/2)
         return R * 2 * atan2(sqrt(h), sqrt(1 - h))
+    }
+
+    /// Length of a recorded track split at `segmentStarts` (indices where a
+    /// later piece starts): the jump into each piece is not counted. Starts
+    /// outside `coords` are ignored; the rest are sorted, not trusted.
+    static func pathLength(_ coords: [CLLocationCoordinate2D], segmentStarts: [Int]) -> Double {
+        let cuts = [0] + segmentStarts.filter { $0 > 0 && $0 < coords.count }.sorted() + [coords.count]
+        return zip(cuts, cuts.dropFirst()).reduce(0.0) { sum, piece in
+            piece.0 < piece.1 ? sum + pathLength(Array(coords[piece.0..<piece.1])) : sum
+        }
     }
 
     /// Sum of segment lengths along an ordered coordinate list, metres.

@@ -10,7 +10,8 @@ is unit-tested without a Mac — the same discipline as the import mirror
 Kept deliberately in lockstep with GPXExporter.swift:
   * 7-decimal fixed coordinates (`f"{v:.7f}"`)
   * `<metadata><name><time>` header (ISO-8601 UTC)
-  * one `<trk>` / one `<trkseg>` / `<trkpt lat lon>` with optional `<name>`
+  * one `<trk>` / one `<trkseg>` per recorded piece (`segment_starts`) /
+    `<trkpt lat lon>` with optional `<name>`
   * XML escaping of &, <, >, ", '
   * `fileBaseName`: spaces->'-', ':' dropped, then strip to [A-Za-z0-9-_]
 
@@ -63,7 +64,7 @@ def _trkpt(p: Point) -> str:
     return s
 
 
-def gpx(points, track_name: str, iso_time: str) -> Optional[str]:
+def gpx(points, track_name: str, iso_time: str, segment_starts=()) -> Optional[str]:
     """Mirror of GPXExporter.gpx(points:trackName:now:).
 
     `iso_time` is the pre-formatted ISO-8601 UTC string (the Swift side
@@ -83,8 +84,11 @@ def gpx(points, track_name: str, iso_time: str) -> Optional[str]:
     xml += "  </metadata>\n"
     xml += "  <trk>\n"
     xml += f"    <name>{escape(track_name)}</name>\n"
+    breaks = set(segment_starts)
     xml += "    <trkseg>\n"
-    for p in points:
+    for i, p in enumerate(points):
+        if i > 0 and i in breaks:
+            xml += "    </trkseg>\n    <trkseg>\n"
         xml += _trkpt(p)
     xml += "    </trkseg>\n"
     xml += "  </trk>\n"
