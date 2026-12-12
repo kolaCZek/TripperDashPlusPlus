@@ -12,7 +12,9 @@
 //                        ≤ threshold points → RouteKind.waypoints (real
 //                        stops, dash shows next-stop ETA); more → .track.
 //    2. <trk><trkseg><trkpt> — a recorded track (all segments
-//                        concatenated in document order) → .track
+//                        concatenated in document order) → .track. The
+//                        jump between two segments (a recording gap) is
+//                        not counted in the track's length.
 //    3. <wpt>          — standalone waypoints → RouteKind.waypoints
 //
 //  Rationale for the priority: a dense <trk> (or a long <rte>) describes
@@ -38,6 +40,9 @@ struct ParsedGPX {
     var kind: RouteKind
     /// Full, un-reduced ordered points exactly as they appeared.
     var rawPoints: [RoutePoint]
+    /// Indices in `rawPoints` where a later `<trkseg>` starts. The step
+    /// into each is a recording gap, not ridden road. Empty unless a track.
+    var segmentStarts: [Int] = []
 }
 
 enum GPXImportError: LocalizedError {
@@ -86,8 +91,16 @@ enum GPXImporter {
         let parsed = try parse(data: data, filenameFallback: filename)
         guard !parsed.rawPoints.isEmpty else { throw GPXImportError.noUsablePoints }
 
-        // Distance is always measured on the FULL trace, before reduction.
-        let fullDistance = GPXGeometry.pathLength(parsed.rawPoints.map(\.coordinate))
+        // Distance is always measured on the FULL trace, before reduction,
+        // per recorded segment: the straight line across a recording gap
+        // (GPS lost, pause, a second <trk>) was never ridden.
+        // ponytail: the breaks aren't saved, so editing a track's points
+        // (`SavedRoutesStore.updatePoints`) re-measures across gaps; store
+        // them in SavedRoute if edited tracks need it.
+        let cuts = [0] + parsed.segmentStarts + [parsed.rawPoints.count]
+        let fullDistance = zip(cuts, cuts.dropFirst()).reduce(0.0) {
+            $0 + GPXGeometry.pathLength(parsed.rawPoints[$1.0..<$1.1].map(\.coordinate))
+        }
 
         // Both kinds keep their FULL point set now: sparse `<wpt>` stops
         // are all real destinations, and a dense `<trk>` trace is preserved
@@ -129,12 +142,14 @@ enum GPXImporter {
         // 2026-08) — only the count, exactly as the planner does it.
         let kind: RouteKind
         let pts: [RoutePoint]
+        var segmentStarts: [Int] = []
         if !delegate.routePoints.isEmpty {
             kind = delegate.routePoints.count <= RoutePoint.editableListThreshold
                 ? .waypoints : .track
             pts = delegate.routePoints
         } else if !delegate.trackPoints.isEmpty {
             kind = .track; pts = delegate.trackPoints
+            segmentStarts = delegate.segmentStarts
         } else {
             kind = .waypoints; pts = delegate.waypoints
         }
@@ -144,7 +159,7 @@ enum GPXImporter {
             .replacingOccurrences(of: "_", with: " ")
         let name = delegate.bestName(fallback: fallback)
 
-        return ParsedGPX(name: name, kind: kind, rawPoints: pts)
+        return ParsedGPX(name: name, kind: kind, rawPoints: pts, segmentStarts: segmentStarts)
     }
 }
 
@@ -157,6 +172,9 @@ private final class GPXParserDelegate: NSObject, XMLParserDelegate {
     var waypoints: [RoutePoint] = []
     var routePoints: [RoutePoint] = []
     var trackPoints: [RoutePoint] = []
+    /// `trackPoints` index of each `<trkseg>` that starts after earlier
+    /// track points (a second `<trk>` included).
+    var segmentStarts: [Int] = []
 
     // Name candidates, by source (most-specific first when chosen).
     private var metadataName: String?
@@ -193,6 +211,11 @@ private final class GPXParserDelegate: NSObject, XMLParserDelegate {
             section = .route
         case "trk":
             section = .track
+        case "trkseg":
+            // An empty segment adds no point, so a repeated index is skipped.
+            if !trackPoints.isEmpty, segmentStarts.last != trackPoints.count {
+                segmentStarts.append(trackPoints.count)
+            }
         case "wpt", "rtept", "trkpt":
             currentLat = attributeDict.firstValue("lat").flatMap(Double.init)
             currentLon = attributeDict.firstValue("lon").flatMap(Double.init)

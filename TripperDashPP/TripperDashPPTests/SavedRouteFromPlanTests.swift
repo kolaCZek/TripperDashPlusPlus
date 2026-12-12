@@ -317,3 +317,49 @@ struct EditRouteMidRideTests {
         #expect(LiveActivityController.shouldPush(old: old, new: renamed, imperial: false))
     }
 }
+
+/// The REAL `GPXImporter`: a track's length is summed per `<trkseg>`, so a
+/// recording gap (GPS lost, a pause, a second `<trk>`) adds no straight line.
+@MainActor
+struct GPXImportDistanceTests {
+    private func c(_ lat: Double, _ lon: Double) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: lat, longitude: lon)
+    }
+    private func pt(_ lat: Double, _ lon: Double) -> String { "<trkpt lat=\"\(lat)\" lon=\"\(lon)\"/>" }
+    private func gpx(_ body: String) -> Data {
+        Data("<?xml version=\"1.0\"?><gpx version=\"1.1\" xmlns=\"http://www.topografix.com/GPX/1/1\">\(body)</gpx>".utf8)
+    }
+
+    /// Two ~0.7 km pieces about 11 km apart.
+    private var ridden: Double {
+        GPXGeometry.haversine(c(50.0, 14.0), c(50.0, 14.01)) + GPXGeometry.haversine(c(50.1, 14.0), c(50.1, 14.01))
+    }
+
+    @Test func gapBetweenSegmentsIsNotCounted() throws {
+        let r = try GPXImporter.importRoute(from: gpx("""
+            <trk><trkseg>\(pt(50.0, 14.0))\(pt(50.0, 14.01))</trkseg><trkseg></trkseg>\
+            <trkseg>\(pt(50.1, 14.0))\(pt(50.1, 14.01))</trkseg></trk>
+            """), filename: "gap.gpx")
+        #expect(r.kind == .track && r.points.count == 4)  // every point kept
+        #expect(abs(r.totalDistanceMeters - ridden) < 0.01)
+    }
+
+    @Test func gapBetweenTracksIsNotCounted() throws {
+        let r = try GPXImporter.importRoute(from: gpx("""
+            <trk><trkseg>\(pt(50.0, 14.0))\(pt(50.0, 14.01))</trkseg></trk>\
+            <trk><trkseg>\(pt(50.1, 14.0))\(pt(50.1, 14.01))</trkseg></trk>
+            """), filename: "two.gpx")
+        #expect(abs(r.totalDistanceMeters - ridden) < 0.01)
+    }
+
+    @Test func oneSegmentAndRoutesMeasureTheWholeLine() throws {
+        let line = GPXGeometry.pathLength([c(50.0, 14.0), c(50.0, 14.01), c(50.1, 14.01)])
+        let trk = try GPXImporter.importRoute(from: gpx(
+            "<trk><trkseg>\(pt(50.0, 14.0))\(pt(50.0, 14.01))\(pt(50.1, 14.01))</trkseg></trk>"), filename: nil)
+        #expect(abs(trk.totalDistanceMeters - line) < 0.01)
+        let rte = try GPXImporter.importRoute(from: gpx(
+            "<rte><rtept lat=\"50.0\" lon=\"14.0\"/><rtept lat=\"50.0\" lon=\"14.01\"/><rtept lat=\"50.1\" lon=\"14.01\"/></rte>"),
+            filename: nil)
+        #expect(abs(rte.totalDistanceMeters - line) < 0.01)
+    }
+}

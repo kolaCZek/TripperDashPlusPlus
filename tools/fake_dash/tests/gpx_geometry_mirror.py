@@ -287,6 +287,7 @@ class ParsedGPX:
     name: str
     kind: str  # "track" | "waypoints"
     raw_points: list[Pt] = field(default_factory=list)
+    segment_starts: list[int] = field(default_factory=list)
 
 
 def _local(tag: str) -> str:
@@ -330,6 +331,7 @@ def parse(gpx_text: str, filename_fallback: Optional[str] = None) -> ParsedGPX:
     trk_pts = _points_under(root, point_tag="trkpt")
     wpt_pts = _points_under(root, point_tag="wpt")
 
+    segment_starts: list[int] = []
     if rte_pts:
         # Mirror GPXImporter: a sparse <rte> (<= threshold) is a stop list
         # (.waypoints, dash shows next-stop ETA); a dense one is a traced
@@ -338,6 +340,12 @@ def parse(gpx_text: str, filename_fallback: Optional[str] = None) -> ParsedGPX:
         pts = rte_pts
     elif trk_pts:
         kind, pts = "track", trk_pts
+        # Index of each later <trkseg> that adds points (mirrors segmentStarts).
+        n = 0
+        for seg in (el for el in root.iter() if _local(el.tag) == "trkseg"):
+            if n and (not segment_starts or segment_starts[-1] != n):
+                segment_starts.append(n)
+            n += len(_points_under(seg, point_tag="trkpt"))
     else:
         kind, pts = "waypoints", wpt_pts
 
@@ -352,7 +360,7 @@ def parse(gpx_text: str, filename_fallback: Optional[str] = None) -> ParsedGPX:
         (c for c in (route_name, track_name, meta_name, fallback) if c and c.strip()),
         "Imported route",
     )
-    return ParsedGPX(name=name, kind=kind, raw_points=pts)
+    return ParsedGPX(name=name, kind=kind, raw_points=pts, segment_starts=segment_starts)
 
 
 def _first_named_child(root, parent_tag: str) -> Optional[str]:
@@ -394,7 +402,9 @@ def import_route(gpx_text: str, filename: Optional[str] = None):
     parsed = parse(gpx_text, filename)
     if not parsed.raw_points:
         raise ValueError("no usable points")
-    full_distance = path_length(parsed.raw_points)
+    # Per recorded <trkseg>: a recording gap adds no straight line.
+    cuts = [0, *parsed.segment_starts, len(parsed.raw_points)]
+    full_distance = sum(path_length(parsed.raw_points[a:b]) for a, b in zip(cuts, cuts[1:]))
     pts = parsed.raw_points
     return {
         "name": parsed.name,
