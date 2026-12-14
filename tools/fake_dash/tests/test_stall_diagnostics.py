@@ -76,6 +76,11 @@ def test_rtp_gap_logged_per_frame():
     end = decl_body(src, "func end()")
     assert 'log.notice("rtp gap' in end and "(at stop)" in end
     assert "pending > Self.rtpGapLogSeconds" in end
+    # `end()` runs twice per stream (stop, then deinit): only the live call
+    # logs, or a flushed NAL shows as a phantom stream / a stale gap.
+    assert "let live = connection != nil" in end
+    assert "live && stats.frames > 0" in end
+    assert "return (live ? lastFrameUptime" in end
     secs = float(re.search(r"static let rtpGapLogSeconds: TimeInterval = ([\d.]+)", src).group(1))
     assert secs > 1.0 / _fps() * 2, secs  # above the render-stall slot
     # Reset per stream, or the first frame after a restart logs the pause.
@@ -139,3 +144,11 @@ def test_warp_skips_only_rows_the_sky_fully_covers():
     k = float(re.search(r"var opaqueRow: Double \{ skyBand \* ([\d.]+) \}", d).group(1))
     gain, power = (float(x) for x in re.search(r"min\(1, ([\d.]+) \* pow\(t, ([\d.]+)\)\)", d).groups())
     assert gain * (1 - k) ** power >= 1.0, "sky not opaque at opaqueRow"
+
+
+def test_partial_frame_tick_window_logged_at_stop():
+    # The seconds before a drop: render / thermal numbers, once per stop.
+    src = _src("Map/MapViewSource.swift")
+    stop = decl_body(src, "func stop()")
+    assert "if renderedFrames + reusedFrames > 0 { logTickWindow() }" in stop
+    assert "renderedFrames = 0; reusedFrames = 0" in decl_body(src, "private func logTickWindow()")

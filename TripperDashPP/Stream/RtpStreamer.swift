@@ -213,11 +213,8 @@ final class RtpStreamer {
         let now = Date()
         let dt = max(now.timeIntervalSince(lastTickAt), 0.001)
         let c = pipe.takeWindow()
-        let fps = Double(c.windowNALs) / dt
+        let fps = Double(c.windowFrames) / dt
         let kbps = Double(c.windowBytes * 8) / dt / 1000.0
-        // We count *NALs* per second here; for the dashboard this is a
-        // close enough proxy for fps because parameter sets are rare
-        // compared to coded slices. A bit of overcounting is fine.
         metrics.encodedFps = fps
         metrics.kbpsOut = kbps
         metrics.packetsSent = c.packetsSent
@@ -235,14 +232,15 @@ final class RtpStreamer {
 /// fragments), and any of them queued behind a tile bake would delay the
 /// stream.
 ///
-/// `@unchecked Sendable`: `connection`, `onFrame`, `counters`, `failedRun` and
+/// `@unchecked Sendable`: `connection`, `onFrame`, `counters`, `stats`, `failedRun` and
 /// `lastFrameUptime` are only touched under `lock`; `packetizer` is not locked and is only used from
 /// `handle`, which runs on the one serial `sendQueue`.
 nonisolated final class RtpSendPipe: @unchecked Sendable {
 
     nonisolated struct Counters: Sendable {
         /// Reset by every `takeWindow` (the 1 Hz fps / kbps window).
-        var windowNALs: UInt64 = 0
+        /// Coded frames (IDR / non-IDR), not parameter sets.
+        var windowFrames: UInt64 = 0
         var windowBytes: UInt64 = 0
         /// Cumulative since `begin`.
         var packetsSent: UInt64 = 0
@@ -257,6 +255,7 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
     private var connection: NWConnection?
     private var onFrame: (@Sendable () -> Void)?
     private var counters = Counters()
+    private var stats = StreamStats()
     /// Failed datagram sends in a row: the log gets the first and a count,
     /// not one line per datagram through a Wi-Fi blip.
     private var failedRun: UInt64 = 0
@@ -279,21 +278,31 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
             self.connection = connection
             self.onFrame = onFrame
             counters = Counters()
+            stats = StreamStats()
             lastFrameUptime = nil
         }
     }
 
     /// Stop sending: later NALs are packetized and counted as dropped.
     func end() {
-        let pending: TimeInterval? = lock.withLock {
+        // Called twice per stream (`stop()`, then `deinit`): only the first,
+        // live one logs, or a NAL flushed in between shows as a phantom stream.
+        let (pending, left): (TimeInterval?, (StreamStats, UInt64)?) = lock.withLock {
+            let live = connection != nil
             connection = nil
             onFrame = nil
-            return lastFrameUptime.map { ProcessInfo.processInfo.systemUptime - $0 }
+            let left = live && stats.frames > 0 ? (stats, counters.packetsDropped) : nil
+            stats = StreamStats()
+            return (live ? lastFrameUptime.map { ProcessInfo.processInfo.systemUptime - $0 } : nil, left)
         }
         // A stage that never recovered (e.g. the encoder silently stopped
         // emitting) never reaches `handle`, so its gap is only visible here.
         if let pending, pending > Self.rtpGapLogSeconds {
             log.notice("rtp gap \(Int(pending * 1000), privacy: .public) ms (at stop)")
+        }
+        // The partial window: the seconds before a link drop.
+        if let left {
+            log.info("rtp \(left.0.line, privacy: .public), \(left.1, privacy: .public) packets dropped total (at stop)")
         }
     }
 
@@ -301,7 +310,7 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
     func takeWindow() -> Counters {
         lock.withLock {
             let snapshot = counters
-            counters.windowNALs = 0
+            counters.windowFrames = 0
             counters.windowBytes = 0
             return snapshot
         }
@@ -333,28 +342,43 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
             isIDR = false
         }
 
+        // Taken before packetizing, so `queue max` is the wait alone.
+        let now = ProcessInfo.processInfo.systemUptime
         let datagrams = packetizer.packetize(
             nal: nal.bytes, timestamp90kHz: rtpTs, markerOnLast: markerOnLast
         )
 
-        let now = ProcessInfo.processInfo.systemUptime
-        let (link, frameGap): ((connection: NWConnection?, onFrame: (@Sendable () -> Void)?), TimeInterval?) = lock.withLock {
-            counters.windowNALs += 1
+        let queueMs = nal.emittedAt > 0 ? Int((now - nal.emittedAt) * 1000) : 0
+        let (link, frameGap, window): ((connection: NWConnection?, onFrame: (@Sendable () -> Void)?), TimeInterval?, (StreamStats, UInt64)?) = lock.withLock {
             if isIDR { counters.idrCount += 1 }
             counters.nalsEmitted += 1
+            stats.queueMsMax = max(stats.queueMsMax, queueMs)
             var gap: TimeInterval?
+            var cut: (StreamStats, UInt64)?
             if isFrame {
                 if let last = lastFrameUptime { gap = now - last }
                 lastFrameUptime = now
+                // ponytail: one slice per frame (VT's default, nothing set in
+                // createSession); a multi-slice encoder would count each slice
+                // as a frame here. Count on a PTS change if that ever happens.
+                counters.windowFrames += 1
+                stats.addFrame(bytes: nal.bytes.count, packets: datagrams.count, isIDR: isIDR, encodeMs: nal.encodeMs)
+                if stats.frames >= StreamStats.windowFrames {
+                    cut = (stats, counters.packetsDropped)
+                    stats = StreamStats()
+                }
             }
-            return ((connection: connection, onFrame: onFrame), gap)
+            return ((connection: connection, onFrame: onFrame), gap, cut)
         }
         if let frameGap, frameGap > Self.rtpGapLogSeconds {
             log.notice("rtp gap \(Int(frameGap * 1000), privacy: .public) ms")
         }
-
         for datagram in datagrams {
             send(datagram, on: link.connection)
+        }
+        // After the sends: no logging in front of a frame.
+        if let window {
+            log.info("rtp \(window.0.line, privacy: .public), \(window.1, privacy: .public) packets dropped total")
         }
 
         // Once per frame, not once per NAL — parameter sets don't count.
@@ -390,5 +414,37 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
                 }
             }
         })
+    }
+}
+
+/// Per-frame stream numbers for issue #304, logged as one `rtp …` line every
+/// `windowFrames` coded frames (15 s at 4 fps) next to `frame tick`.
+nonisolated struct StreamStats: Sendable {
+    static let windowFrames = 60
+
+    var frames = 0, idrFrames = 0
+    var bytesSum = 0, bytesMax = 0, idrBytesMax = 0
+    /// Datagrams per frame: the burst one frame puts on Wi-Fi at once (an
+    /// IDR's SPS + PPS go out right before it as 2 more).
+    var packetsMax = 0
+    var encodeMsSum = 0, encodeMsMax = 0
+    /// Longest a NAL waited on `sendQueue` after the encoder emitted it: the
+    /// delay that can turn into an `rtp gap`. Not air time (UDP).
+    var queueMsMax = 0
+
+    mutating func addFrame(bytes: Int, packets: Int, isIDR: Bool, encodeMs: Int) {
+        frames += 1
+        bytesSum += bytes
+        bytesMax = max(bytesMax, bytes)
+        if isIDR { idrFrames += 1; idrBytesMax = max(idrBytesMax, bytes) }
+        packetsMax = max(packetsMax, packets)
+        encodeMsSum += encodeMs
+        encodeMsMax = max(encodeMsMax, encodeMs)
+    }
+
+    var line: String {
+        let n = max(1, frames)
+        return "\(frames) frames (\(idrFrames) IDR), bytes avg \(bytesSum / n) max \(bytesMax) IDR max \(idrBytesMax), "
+            + "packets max \(packetsMax), encode avg \(encodeMsSum / n) max \(encodeMsMax) ms, queue max \(queueMsMax) ms"
     }
 }

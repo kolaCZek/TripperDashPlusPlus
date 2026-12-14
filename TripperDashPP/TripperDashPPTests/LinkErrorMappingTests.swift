@@ -4,7 +4,8 @@
 //
 //  Bike-link error classification: which heartbeat send errnos are a
 //  transient hiccup (not a link drop), and how NEHotspotConfiguration apply
-//  errors map to rider-readable join outcomes.
+//  errors map to rider-readable join outcomes. Also the RTP stream's
+//  per-window stats line (`StreamStats`, issue #304).
 //
 
 import Testing
@@ -74,5 +75,21 @@ struct LinkErrorMappingTests {
 
     @Test func unknownCodeKeepsTheNumber() {
         #expect(WiFiJoiner.outcome(forApplyError: joinError(.internal)) == .failed("error \(NEHotspotConfigurationError.internal.rawValue)"))
+    }
+}
+
+struct StreamStatsTests {
+    @Test func aWindowSumsFramesAndKeepsTheMaxima() {
+        var s = StreamStats()
+        s.addFrame(bytes: 30_000, packets: 26, isIDR: true, encodeMs: 9)
+        s.addFrame(bytes: 10_000, packets: 9, isIDR: false, encodeMs: 3)
+        s.addFrame(bytes: 41_000, packets: 35, isIDR: false, encodeMs: 6)   // bigger than the IDR
+        s.queueMsMax = 4
+        #expect(s.line == "3 frames (1 IDR), bytes avg 27000 max 41000 IDR max 30000, "
+                + "packets max 35, encode avg 6 max 9 ms, queue max 4 ms")
+    }
+
+    @Test func anEmptyWindowDoesNotDivideByZero() {
+        #expect(StreamStats().line.hasPrefix("0 frames (0 IDR), bytes avg 0 max 0"))
     }
 }

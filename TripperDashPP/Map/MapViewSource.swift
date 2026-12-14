@@ -340,6 +340,10 @@ final class MapViewSource: NSObject, FrameSource {
     private var renderSumMs = 0, renderMaxMs = 0, renderedFrames = 0, reusedFrames = 0
     /// Longest main-actor share of a rendered tick (snapshot + apply), µs.
     private var mainMaxUs = 0
+    /// Most a tick started after its slot on the 1/targetFps grid, ms.
+    private var tickLateMaxMs = 0
+    /// Slots on that grid with no tick: a tick ran past the next slot.
+    private var slotsSkipped = 0
 
     private struct CacheKey: Equatable {
         var id: ObjectIdentifier?
@@ -558,6 +562,7 @@ final class MapViewSource: NSObject, FrameSource {
         self.lastBuffer = nil
         self.frameDirty = true
         self.renderSumMs = 0; self.renderMaxMs = 0; self.renderedFrames = 0; self.reusedFrames = 0; self.mainMaxUs = 0
+        self.tickLateMaxMs = 0; self.slotsSkipped = 0
         self.streamStartMediaTime = CACurrentMediaTime()
         preparePool()
         subscribeLocation()
@@ -577,6 +582,8 @@ final class MapViewSource: NSObject, FrameSource {
         headingSubscription = nil
         onFrame = nil
         lastBuffer = nil
+        // The partial window (at most once: it resets the counters it tests).
+        if renderedFrames + reusedFrames > 0 { logTickWindow() }
         log.info("MapViewSource stopped after \(self.frameIndex) frames")
     }
 
@@ -1304,10 +1311,18 @@ extension MapViewSource {
                     }
                 }
                 lastTickAt = tickAt
+                // Late against its slot (incl. the half-interval guard). A
+                // long tick shows as `slotsSkipped` instead; a late wake
+                // shows in both.
+                let lateMs = Int((tickAt - deadline) / .milliseconds(1))
+                if let self { self.tickLateMaxMs = max(self.tickLateMaxMs, lateMs) }
                 await self?.tickOnMain()
                 deadline += interval
                 let now = clock.now
-                while deadline <= now { deadline += interval }
+                var skipped = 0
+                while deadline <= now { deadline += interval; skipped += 1 }
+                // Not after a stop(): start() has reset the count for the new stream.
+                if let self, !Task.isCancelled { self.slotsSkipped += skipped }
                 try? await Task.sleep(until: max(deadline, now + interval / 2), clock: clock)
             }
         }
@@ -1395,12 +1410,23 @@ extension MapViewSource {
         let elapsed = max(0.0, now - streamStartMediaTime)
         let pts = CMTime(seconds: elapsed, preferredTimescale: 90_000)
         frameIndex &+= 1
-        if frameIndex % 60 == 0 {
-            let state = UIApplication.shared.applicationState.rawValue
-            log.info("frame tick #\(self.frameIndex, privacy: .public) (appState=\(state, privacy: .public)), render avg \(self.renderSumMs / max(1, self.renderedFrames), privacy: .public) max \(self.renderMaxMs, privacy: .public) ms, reused \(self.reusedFrames, privacy: .public)/60, main max \(self.mainMaxUs, privacy: .public) µs (\(Self.buildConfig, privacy: .public))")
-            renderSumMs = 0; renderMaxMs = 0; renderedFrames = 0; reusedFrames = 0; mainMaxUs = 0
-        }
+        if frameIndex % 60 == 0 { logTickWindow() }
         onFrame?(buffer, pts)
+    }
+
+    /// One `frame tick` line for the window so far, then a fresh window.
+    /// Every 60 frames, and from `stop()` for the partial one before a drop.
+    private func logTickWindow() {
+        let frames = frameIndex % 60 == 0 ? 60 : frameIndex % 60
+        let state = UIApplication.shared.applicationState.rawValue
+        // Battery monitoring is on for the session (`DeviceTelemetry`);
+        // level -1 = unknown, logged as -100%. Thermal: 0 nominal … 3
+        // critical (iOS throttles the CPU from 2, which stretches `render`).
+        let battery = Int((UIDevice.current.batteryLevel * 100).rounded())
+        let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
+        let thermal = ProcessInfo.processInfo.thermalState.rawValue
+        log.info("frame tick #\(self.frameIndex, privacy: .public) (appState=\(state, privacy: .public)), render avg \(self.renderSumMs / max(1, self.renderedFrames), privacy: .public) max \(self.renderMaxMs, privacy: .public) ms, reused \(self.reusedFrames, privacy: .public)/\(frames, privacy: .public), main max \(self.mainMaxUs, privacy: .public) µs, tick late max \(self.tickLateMaxMs, privacy: .public) ms, skipped \(self.slotsSkipped, privacy: .public), battery \(battery, privacy: .public)%\(charging ? " charging" : "", privacy: .public), thermal \(thermal, privacy: .public) (\(Self.buildConfig, privacy: .public))")
+        renderSumMs = 0; renderMaxMs = 0; renderedFrames = 0; reusedFrames = 0; mainMaxUs = 0; tickLateMaxMs = 0; slotsSkipped = 0
     }
 
     /// Everything this frame's draw code reads, copied on the main actor:

@@ -57,6 +57,10 @@ nonisolated struct EncodedNAL: @unchecked Sendable {
     let bytes: Data            // RAW NAL — no start code, no length prefix
     let timestamp: CMTime
     let isKeyframe: Bool
+    /// Frame NALs: ms from `encode` to the encoder's output. 0 otherwise.
+    var encodeMs = 0
+    /// Uptime the encoder handed it over, for the send-queue delay.
+    var emittedAt: TimeInterval = 0
 
     var nalType: UInt8 {
         bytes.first.map { $0 & 0x1F } ?? 0
@@ -86,6 +90,9 @@ final class H264Encoder {
     /// when iOS suspends the app the encoder fails at the frame rate until we
     /// rebuild the session, and we don't want to spam the log file.
     private var consecutiveEncodeErrors = 0
+    /// Frames the encoder dropped in a row (callback thread only): the log
+    /// gets the first and a count, not one line per frame.
+    private var droppedRun = 0
 
     init(
         width: Int32 = 526,
@@ -118,6 +125,7 @@ final class H264Encoder {
         lastFormatDescription = nil
         pendingForceKeyframe = false
         consecutiveEncodeErrors = 0
+        droppedRun = 0
         log.info("H264Encoder stopped")
     }
 
@@ -215,6 +223,7 @@ final class H264Encoder {
             pendingForceKeyframe = false
         }
         var infoFlags = VTEncodeInfoFlags()
+        let submittedAt = ProcessInfo.processInfo.systemUptime
         let status = VTCompressionSessionEncodeFrame(
             session,
             imageBuffer: pixelBuffer,
@@ -222,8 +231,10 @@ final class H264Encoder {
             duration: CMTime(value: 1, timescale: fps),
             frameProperties: frameProperties as CFDictionary,
             infoFlagsOut: &infoFlags
-        ) { [weak self] status, _, sampleBuffer in
-            self?.handleEncoded(status: status, sampleBuffer: sampleBuffer)
+        ) { [weak self] status, flags, sampleBuffer in
+            let doneAt = ProcessInfo.processInfo.systemUptime
+            self?.handleEncoded(status: status, flags: flags, sampleBuffer: sampleBuffer,
+                                encodeMs: Int((doneAt - submittedAt) * 1000), doneAt: doneAt)
         }
         if status != noErr {
             consecutiveEncodeErrors += 1
@@ -246,9 +257,19 @@ final class H264Encoder {
 
     // MARK: - Callback
 
-    private func handleEncoded(status: OSStatus, sampleBuffer: CMSampleBuffer?) {
+    private func handleEncoded(status: OSStatus, flags: VTEncodeInfoFlags, sampleBuffer: CMSampleBuffer?,
+                               encodeMs: Int, doneAt: TimeInterval) {
+        if flags.contains(.frameDropped) {
+            droppedRun += 1
+            if droppedRun == 1 { log.notice("encoder dropped a frame") }
+            return
+        }
         guard status == noErr, let sampleBuffer, CMSampleBufferDataIsReady(sampleBuffer) else {
             return
+        }
+        if droppedRun > 0 {
+            log.notice("encoder frames back after \(self.droppedRun, privacy: .public) dropped")
+            droppedRun = 0
         }
 
         let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
@@ -268,13 +289,13 @@ final class H264Encoder {
         if isKey,
            let fmt = CMSampleBufferGetFormatDescription(sampleBuffer) {
             if !areFormatDescriptionsEqual(fmt, lastFormatDescription) {
-                emitParameterSets(from: fmt, at: pts)
+                emitParameterSets(from: fmt, at: pts, doneAt: doneAt)
                 lastFormatDescription = fmt
             } else {
                 // Same SPS/PPS, but still re-send on every IDR so a late
                 // joiner can pick up the stream without waiting for an
                 // encoder restart.
-                emitParameterSets(from: fmt, at: pts)
+                emitParameterSets(from: fmt, at: pts, doneAt: doneAt)
             }
         }
 
@@ -313,11 +334,12 @@ final class H264Encoder {
             case 8: kind = .pps
             default: kind = .other(nalType)
             }
-            onNAL?(EncodedNAL(kind: kind, bytes: bytes, timestamp: pts, isKeyframe: isKey))
+            onNAL?(EncodedNAL(kind: kind, bytes: bytes, timestamp: pts, isKeyframe: isKey,
+                              encodeMs: encodeMs, emittedAt: doneAt))
         }
     }
 
-    private func emitParameterSets(from fmt: CMFormatDescription, at pts: CMTime) {
+    private func emitParameterSets(from fmt: CMFormatDescription, at pts: CMTime, doneAt: TimeInterval) {
         var spsCount = 0
         let _ = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
             fmt, parameterSetIndex: 0,
@@ -336,7 +358,7 @@ final class H264Encoder {
             let bytes = Data(bytes: ptr, count: size)
             let nalType = bytes.first.map { $0 & 0x1F } ?? 0
             let kind: EncodedNAL.Kind = (nalType == 7) ? .sps : (nalType == 8) ? .pps : .other(nalType)
-            onNAL?(EncodedNAL(kind: kind, bytes: bytes, timestamp: pts, isKeyframe: true))
+            onNAL?(EncodedNAL(kind: kind, bytes: bytes, timestamp: pts, isKeyframe: true, emittedAt: doneAt))
         }
     }
 

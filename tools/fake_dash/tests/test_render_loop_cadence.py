@@ -138,7 +138,7 @@ def test_swift_start_timer_sleeps_until_deadline():
     assert "let clock = SuspendingClock()" in body, "same uptime clock as HeartbeatLoop / PTS"
     # min gap measured from the tick's END (after tickOnMain), not its start
     assert body.index("await self?.tickOnMain()") < body.index("let now = clock.now")
-    assert "while deadline <= now { deadline += interval }" in body
+    assert "while deadline <= now { deadline += interval; skipped += 1 }" in body
     assert "try? await Task.sleep(until: max(deadline, now + interval / 2), clock: clock)" in body
     assert "tickStart" not in body
     assert "while !Task.isCancelled, self != nil {" in body, "stop once the source is freed"
