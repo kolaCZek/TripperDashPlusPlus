@@ -548,6 +548,16 @@ struct RiderGlideTests {
         #expect(abs(g.heading(at: 3.5)! - 45) < 1e-9)                        // 1 s, not the 2 s before
     }
 
+    @Test func onlyAMovingFixWithACourseSteersTheMap() {
+        func fix(speed: Double, course: Double) -> Fix {
+            Fix(coordinate: a, altitude: 0, horizontalAccuracy: 5, speed: speed, course: course, timestamp: .now)
+        }
+        #expect(fix(speed: Fix.courseMinSpeed, course: 42).usableCourse == 42)
+        #expect(fix(speed: Fix.courseMinSpeed - 0.1, course: 42).usableCourse == nil)   // too slow
+        #expect(fix(speed: 20, course: -1).usableCourse == nil)                          // unknown
+        #expect(fix(speed: -1, course: 42).usableCourse == nil)                          // speed unknown
+    }
+
     @Test func aCourseJumpOverNinetyDegreesIsLeftToTheDampedLerp() {
         var g = RiderGlide()
         g.retarget(a, course: 0, shownCourse: 0, interval: .infinity, now: 0)

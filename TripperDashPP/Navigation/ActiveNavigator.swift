@@ -296,7 +296,7 @@ final class ActiveNavigator {
     /// through a stop at a junction. `nil` until the first one. Picks an
     /// off-route reroute that carries on the way the rider is riding.
     private var travelCourse: (degrees: CLLocationDirection, at: Date)?
-    private let courseMinSpeed: CLLocationSpeed = 3   // m/s, below it GPS course is noise
+    private let courseMinSpeed = Fix.courseMinSpeed   // m/s, below it GPS course is noise
     /// Older than this, the course is forgotten: the rider may have turned
     /// round slowly (a fuel-station forecourt) and ridden back out.
     private let courseMaxAge: TimeInterval = 45
