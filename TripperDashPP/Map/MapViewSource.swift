@@ -1310,8 +1310,8 @@ extension MapViewSource {
                 }
                 lastTickAt = tickAt
                 // Late against its slot (incl. the half-interval guard). A
-                // tick that ran past the next slot skips it instead: counted
-                // in `slotsSkipped`, not here.
+                // long tick shows as `slotsSkipped` instead; a late wake
+                // shows in both.
                 let lateMs = Int((tickAt - deadline) / .milliseconds(1))
                 if let self { self.tickLateMaxMs = max(self.tickLateMaxMs, lateMs) }
                 await self?.tickOnMain()
@@ -1319,7 +1319,8 @@ extension MapViewSource {
                 let now = clock.now
                 let slot = deadline
                 while deadline <= now { deadline += interval }
-                if let self { self.slotsSkipped += Int(((deadline - slot) / interval).rounded()) }
+                // Not after a stop(): start() has reset the count for the new stream.
+                if let self, !Task.isCancelled { self.slotsSkipped += Int(((deadline - slot) / interval).rounded()) }
                 try? await Task.sleep(until: max(deadline, now + interval / 2), clock: clock)
             }
         }

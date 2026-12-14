@@ -333,18 +333,19 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
             isIDR = false
         }
 
+        // Taken before packetizing, so `queue max` is the wait alone.
+        let now = ProcessInfo.processInfo.systemUptime
         let datagrams = packetizer.packetize(
             nal: nal.bytes, timestamp90kHz: rtpTs, markerOnLast: markerOnLast
         )
 
-        let now = ProcessInfo.processInfo.systemUptime
         let queueMs = nal.emittedAt > 0 ? Int((now - nal.emittedAt) * 1000) : 0
         let (link, frameGap, window): ((connection: NWConnection?, onFrame: (@Sendable () -> Void)?), TimeInterval?, (StreamStats, UInt64)?) = lock.withLock {
             if isIDR { counters.idrCount += 1 }
             counters.nalsEmitted += 1
             stats.queueMsMax = max(stats.queueMsMax, queueMs)
             var gap: TimeInterval?
-            var window: (StreamStats, UInt64)?
+            var cut: (StreamStats, UInt64)?
             if isFrame {
                 if let last = lastFrameUptime { gap = now - last }
                 lastFrameUptime = now
@@ -354,21 +355,21 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
                 counters.windowFrames += 1
                 stats.addFrame(bytes: nal.bytes.count, packets: datagrams.count, isIDR: isIDR, encodeMs: nal.encodeMs)
                 if stats.frames >= StreamStats.windowFrames {
-                    window = (stats, counters.packetsDropped)
+                    cut = (stats, counters.packetsDropped)
                     stats = StreamStats()
                 }
             }
-            return ((connection: connection, onFrame: onFrame), gap, window)
+            return ((connection: connection, onFrame: onFrame), gap, cut)
         }
         if let frameGap, frameGap > Self.rtpGapLogSeconds {
             log.notice("rtp gap \(Int(frameGap * 1000), privacy: .public) ms")
         }
-        if let window {
-            log.info("rtp \(window.0.line, privacy: .public), \(window.1, privacy: .public) packets dropped total")
-        }
-
         for datagram in datagrams {
             send(datagram, on: link.connection)
+        }
+        // After the sends: no logging in front of a frame.
+        if let window {
+            log.info("rtp \(window.0.line, privacy: .public), \(window.1, privacy: .public) packets dropped total")
         }
 
         // Once per frame, not once per NAL — parameter sets don't count.
