@@ -383,6 +383,20 @@ struct GPXImportDistanceTests {
             <trk><trkseg>\(pt(50.1, 14.0))\(pt(50.1, 14.01))</trkseg></trk>
             """), filename: "two.gpx")
         #expect(abs(r.totalDistanceMeters - ridden) < 0.01)
+        #expect(r.segmentStarts == [2])
+    }
+
+    @Test func editingTheTrackPointsDropsTheBreaks() throws {
+        let r = try GPXImporter.importRoute(from: gpx("""
+            <trk><trkseg>\(pt(50.0, 14.0))\(pt(50.0, 14.01))</trkseg>\
+            <trkseg>\(pt(50.1, 14.0))\(pt(50.1, 14.01))</trkseg></trk>
+            """), filename: "gap.gpx")
+        let store = SavedRoutesStore(defaults: UserDefaults(suiteName: "test.routes.\(UUID().uuidString)")!)
+        store.add(r)
+        #expect(store.route(id: r.id)?.segmentStarts == [2])
+        // Indices no longer match the edited list, so they must not survive.
+        store.updatePoints(id: r.id, points: Array(r.points.dropFirst()))
+        #expect(store.route(id: r.id)?.segmentStarts == nil)
     }
 
     @Test func oneSegmentAndRoutesMeasureTheWholeLine() throws {

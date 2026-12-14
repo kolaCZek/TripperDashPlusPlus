@@ -33,7 +33,7 @@ from tests.gpx_export_mirror import (
     file_base_name,
     gpx,
 )
-from tests.gpx_geometry_mirror import import_route
+from tests.gpx_geometry_mirror import Pt, haversine, import_route
 
 # ─────────────────────────── helpers ────────────────────────────────
 
@@ -166,6 +166,9 @@ def test_export_keeps_recording_gaps_so_reimport_length_is_unchanged():
     again = import_route(doc, "Gap.gpx")
     assert again["segment_starts"] == first["segment_starts"] == [2, 4]
     assert again["total_distance_m"] == pytest.approx(first["total_distance_m"])
+    # ...and that length is the recorded pieces only, no gap lines.
+    one = lambda la: haversine(Pt(la, 14.0), Pt(la, 14.01))
+    assert again["total_distance_m"] == pytest.approx(one(50.0) + one(50.1) + one(50.2))
     # A route without breaks still exports as one piece.
     assert gpx(first["points"], "One", ISO).count("<trkseg>") == 1
     assert gpx(first["points"], "One", ISO, segment_starts=None).count("<trkseg>") == 1

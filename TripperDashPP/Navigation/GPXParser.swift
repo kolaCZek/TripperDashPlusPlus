@@ -94,7 +94,8 @@ enum GPXImporter {
 
         // Distance is always measured on the FULL trace, before reduction,
         // per recorded segment: the straight line across a recording gap
-        // (GPS lost, pause, a second <trk>) was never ridden. The breaks are
+        // (GPS lost, pause, a second <trk>) isn't counted: it wasn't
+        // recorded, and the road under it is unknown. The breaks are
         // saved too, so an export writes the same segments back.
         // A trailing empty <trkseg> leaves a break at the end: drop it.
         let starts = parsed.segmentStarts.filter { $0 < parsed.rawPoints.count }
