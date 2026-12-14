@@ -338,18 +338,23 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
         )
 
         let now = ProcessInfo.processInfo.systemUptime
-        let (link, frameGap, window): ((connection: NWConnection?, onFrame: (@Sendable () -> Void)?), TimeInterval?, String?) = lock.withLock {
+        let queueMs = nal.emittedAt > 0 ? Int((now - nal.emittedAt) * 1000) : 0
+        let (link, frameGap, window): ((connection: NWConnection?, onFrame: (@Sendable () -> Void)?), TimeInterval?, (StreamStats, UInt64)?) = lock.withLock {
             if isIDR { counters.idrCount += 1 }
             counters.nalsEmitted += 1
+            stats.queueMsMax = max(stats.queueMsMax, queueMs)
             var gap: TimeInterval?
-            var window: String?
+            var window: (StreamStats, UInt64)?
             if isFrame {
                 if let last = lastFrameUptime { gap = now - last }
                 lastFrameUptime = now
+                // ponytail: one slice per frame (VT's default, nothing set in
+                // createSession); a multi-slice encoder would count each slice
+                // as a frame here. Count on a PTS change if that ever happens.
                 counters.windowFrames += 1
                 stats.addFrame(bytes: nal.bytes.count, packets: datagrams.count, isIDR: isIDR, encodeMs: nal.encodeMs)
                 if stats.frames >= StreamStats.windowFrames {
-                    window = "\(stats.line), \(counters.packetsDropped) dropped total"
+                    window = (stats, counters.packetsDropped)
                     stats = StreamStats()
                 }
             }
@@ -359,7 +364,7 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
             log.notice("rtp gap \(Int(frameGap * 1000), privacy: .public) ms")
         }
         if let window {
-            log.info("rtp \(window, privacy: .public)")
+            log.info("rtp \(window.0.line, privacy: .public), \(window.1, privacy: .public) packets dropped total")
         }
 
         for datagram in datagrams {
@@ -378,7 +383,6 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
             return
         }
         lock.withLock { counters.windowBytes += UInt64(datagram.bytes.count) }
-        let sentAt = ProcessInfo.processInfo.systemUptime
         connection.send(content: datagram.bytes, completion: .contentProcessed { err in
             if let err {
                 let first = self.lock.withLock { () -> Bool in
@@ -390,10 +394,8 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
                     self.log.warning("UDP send failed (seq=\(datagram.sequence)): \(err.localizedDescription, privacy: .public)")
                 }
             } else {
-                let sendMs = Int((ProcessInfo.processInfo.systemUptime - sentAt) * 1000)
                 let run = self.lock.withLock { () -> UInt64 in
                     self.counters.packetsSent += 1
-                    self.stats.sendMsMax = max(self.stats.sendMsMax, sendMs)
                     defer { self.failedRun = 0 }
                     return self.failedRun
                 }
@@ -412,11 +414,13 @@ nonisolated struct StreamStats: Sendable {
 
     var frames = 0, idrFrames = 0
     var bytesSum = 0, bytesMax = 0, idrBytesMax = 0
-    /// Datagrams per frame: the burst one frame puts on Wi-Fi at once.
+    /// Datagrams per frame: the burst one frame puts on Wi-Fi at once (an
+    /// IDR's SPS + PPS go out right before it as 2 more).
     var packetsMax = 0
     var encodeMsSum = 0, encodeMsMax = 0
-    /// Longest `send` → `.contentProcessed` of a datagram: Wi-Fi backlog.
-    var sendMsMax = 0
+    /// Longest a NAL waited on `sendQueue` after the encoder emitted it: the
+    /// delay that can turn into an `rtp gap`. Not air time (UDP).
+    var queueMsMax = 0
 
     mutating func addFrame(bytes: Int, packets: Int, isIDR: Bool, encodeMs: Int) {
         frames += 1
@@ -431,6 +435,6 @@ nonisolated struct StreamStats: Sendable {
     var line: String {
         let n = max(1, frames)
         return "\(frames) frames (\(idrFrames) IDR), bytes avg \(bytesSum / n) max \(bytesMax) IDR max \(idrBytesMax), "
-            + "packets max \(packetsMax), encode avg \(encodeMsSum / n) max \(encodeMsMax) ms, send max \(sendMsMax) ms"
+            + "packets max \(packetsMax), encode avg \(encodeMsSum / n) max \(encodeMsMax) ms, queue max \(queueMsMax) ms"
     }
 }

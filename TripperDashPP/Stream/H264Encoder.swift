@@ -59,6 +59,8 @@ nonisolated struct EncodedNAL: @unchecked Sendable {
     let isKeyframe: Bool
     /// Frame NALs: ms from `encode` to the encoder's output. 0 otherwise.
     var encodeMs = 0
+    /// Uptime the encoder handed it over, for the send-queue delay.
+    var emittedAt: TimeInterval = 0
 
     var nalType: UInt8 {
         bytes.first.map { $0 & 0x1F } ?? 0
@@ -123,6 +125,7 @@ final class H264Encoder {
         lastFormatDescription = nil
         pendingForceKeyframe = false
         consecutiveEncodeErrors = 0
+        droppedRun = 0
         log.info("H264Encoder stopped")
     }
 
@@ -229,8 +232,9 @@ final class H264Encoder {
             frameProperties: frameProperties as CFDictionary,
             infoFlagsOut: &infoFlags
         ) { [weak self] status, flags, sampleBuffer in
+            let doneAt = ProcessInfo.processInfo.systemUptime
             self?.handleEncoded(status: status, flags: flags, sampleBuffer: sampleBuffer,
-                                encodeMs: Int((ProcessInfo.processInfo.systemUptime - submittedAt) * 1000))
+                                encodeMs: Int((doneAt - submittedAt) * 1000), doneAt: doneAt)
         }
         if status != noErr {
             consecutiveEncodeErrors += 1
@@ -253,18 +257,19 @@ final class H264Encoder {
 
     // MARK: - Callback
 
-    private func handleEncoded(status: OSStatus, flags: VTEncodeInfoFlags, sampleBuffer: CMSampleBuffer?, encodeMs: Int) {
+    private func handleEncoded(status: OSStatus, flags: VTEncodeInfoFlags, sampleBuffer: CMSampleBuffer?,
+                               encodeMs: Int, doneAt: TimeInterval) {
         if flags.contains(.frameDropped) {
             droppedRun += 1
             if droppedRun == 1 { log.notice("encoder dropped a frame") }
             return
         }
+        guard status == noErr, let sampleBuffer, CMSampleBufferDataIsReady(sampleBuffer) else {
+            return
+        }
         if droppedRun > 0 {
             log.notice("encoder frames back after \(self.droppedRun, privacy: .public) dropped")
             droppedRun = 0
-        }
-        guard status == noErr, let sampleBuffer, CMSampleBufferDataIsReady(sampleBuffer) else {
-            return
         }
 
         let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
@@ -284,13 +289,13 @@ final class H264Encoder {
         if isKey,
            let fmt = CMSampleBufferGetFormatDescription(sampleBuffer) {
             if !areFormatDescriptionsEqual(fmt, lastFormatDescription) {
-                emitParameterSets(from: fmt, at: pts)
+                emitParameterSets(from: fmt, at: pts, doneAt: doneAt)
                 lastFormatDescription = fmt
             } else {
                 // Same SPS/PPS, but still re-send on every IDR so a late
                 // joiner can pick up the stream without waiting for an
                 // encoder restart.
-                emitParameterSets(from: fmt, at: pts)
+                emitParameterSets(from: fmt, at: pts, doneAt: doneAt)
             }
         }
 
@@ -329,11 +334,12 @@ final class H264Encoder {
             case 8: kind = .pps
             default: kind = .other(nalType)
             }
-            onNAL?(EncodedNAL(kind: kind, bytes: bytes, timestamp: pts, isKeyframe: isKey, encodeMs: encodeMs))
+            onNAL?(EncodedNAL(kind: kind, bytes: bytes, timestamp: pts, isKeyframe: isKey,
+                              encodeMs: encodeMs, emittedAt: doneAt))
         }
     }
 
-    private func emitParameterSets(from fmt: CMFormatDescription, at pts: CMTime) {
+    private func emitParameterSets(from fmt: CMFormatDescription, at pts: CMTime, doneAt: TimeInterval) {
         var spsCount = 0
         let _ = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
             fmt, parameterSetIndex: 0,
@@ -352,7 +358,7 @@ final class H264Encoder {
             let bytes = Data(bytes: ptr, count: size)
             let nalType = bytes.first.map { $0 & 0x1F } ?? 0
             let kind: EncodedNAL.Kind = (nalType == 7) ? .sps : (nalType == 8) ? .pps : .other(nalType)
-            onNAL?(EncodedNAL(kind: kind, bytes: bytes, timestamp: pts, isKeyframe: true))
+            onNAL?(EncodedNAL(kind: kind, bytes: bytes, timestamp: pts, isKeyframe: true, emittedAt: doneAt))
         }
     }
 

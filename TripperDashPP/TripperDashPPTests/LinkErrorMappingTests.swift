@@ -83,10 +83,10 @@ struct StreamStatsTests {
         var s = StreamStats()
         s.addFrame(bytes: 30_000, packets: 26, isIDR: true, encodeMs: 9)
         s.addFrame(bytes: 10_000, packets: 9, isIDR: false, encodeMs: 3)
-        s.addFrame(bytes: 14_000, packets: 12, isIDR: false, encodeMs: 6)
-        s.sendMsMax = 4
-        #expect(s.line == "3 frames (1 IDR), bytes avg 18000 max 30000 IDR max 30000, "
-                + "packets max 26, encode avg 6 max 9 ms, send max 4 ms")
+        s.addFrame(bytes: 41_000, packets: 35, isIDR: false, encodeMs: 6)   // bigger than the IDR
+        s.queueMsMax = 4
+        #expect(s.line == "3 frames (1 IDR), bytes avg 27000 max 41000 IDR max 30000, "
+                + "packets max 35, encode avg 6 max 9 ms, queue max 4 ms")
     }
 
     @Test func anEmptyWindowDoesNotDivideByZero() {
