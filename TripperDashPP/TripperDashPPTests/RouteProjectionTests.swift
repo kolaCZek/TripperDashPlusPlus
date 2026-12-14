@@ -504,8 +504,10 @@ struct RiderGlideTests {
         let far = CLLocationCoordinate2D(latitude: 50.002, longitude: 14.0)   // ~222 m
         g.retarget(far, interval: 1, now: 1)
         #expect(meters(g.position(at: 1), far) < 0.01)
-        g.retarget(b, interval: RiderGlide.maxGlideSeconds + 1, now: 2)       // after GPS silence
-        #expect(meters(g.position(at: 2), b) < 0.01)
+        var s = RiderGlide()                                                   // 28 m step, but
+        s.retarget(a, interval: .infinity, now: 0)                             // after GPS silence
+        s.retarget(b, interval: RiderGlide.maxGlideSeconds + 1, now: 5)
+        #expect(meters(s.position(at: 5), b) < 0.01)
         var w = RiderGlide()
         w.retarget(CLLocationCoordinate2D(latitude: 0, longitude: 179.9999), interval: .infinity, now: 0)
         let east = CLLocationCoordinate2D(latitude: 0, longitude: -179.9999)
@@ -513,13 +515,36 @@ struct RiderGlideTests {
         #expect(meters(w.position(at: 1), east) < 0.01)
     }
 
-    @Test func aDuplicateFixCannotDivideByZero() {
+    @Test func anOutOfOrderFixStillGlidesInsteadOfFreezing() {
         var g = RiderGlide()
         g.retarget(a, interval: .infinity, now: 0)
-        g.retarget(b, interval: 0, now: 1)
-        let p = g.position(at: 1 + RiderGlide.minGlideSeconds / 2)
-        #expect(p.map { $0.latitude.isFinite && $0.longitude.isFinite } == true)
+        g.retarget(b, interval: -0.5, now: 1)
+        let half = meters(g.position(at: 1 + RiderGlide.minGlideSeconds / 2), a)
+        #expect(abs(half - meters(b, a) / 2) < 0.1)
         #expect(meters(g.position(at: 1 + RiderGlide.minGlideSeconds), b) < 0.01)
+    }
+
+    @Test func theMapTurnsInStepWithThePositionTheShortWay() {
+        var g = RiderGlide()
+        g.retarget(a, course: 350, shownCourse: 350, interval: .infinity, now: 0)
+        g.retarget(b, course: 80, shownCourse: 350, interval: 1, now: 1)     // 90° right, across north
+        #expect(abs(g.heading(at: 1)! - 350) < 1e-9)
+        #expect(abs(g.heading(at: 1.5)! - 35) < 1e-9)                        // halfway, the short way
+        #expect(abs(g.heading(at: 2)! - 80) < 1e-9)
+        #expect(abs(g.heading(at: 9)! - 80) < 1e-9)
+        g.retarget(a, course: 300, shownCourse: 80, interval: 1, now: 3)      // left across north too
+        #expect(abs(g.heading(at: 3.5)! - 10) < 1e-9)
+        g.retarget(b, course: nil, shownCourse: 300, interval: 1, now: 5)     // slow: no course
+        #expect(g.heading(at: 5.5) == nil)
+    }
+
+    @Test func aPositionJumpStillTurnsOverASecond() {
+        var g = RiderGlide()
+        g.retarget(a, course: 0, shownCourse: 0, interval: .infinity, now: 0)
+        let far = CLLocationCoordinate2D(latitude: 50.01, longitude: 14.0)   // ~1.1 km: jump
+        g.retarget(far, course: 90, shownCourse: 0, interval: 1, now: 1)
+        #expect(meters(g.position(at: 1), far) < 0.01)
+        #expect(abs(g.heading(at: 1.5)! - 45) < 1e-9)
     }
 
     /// A replayed ride at 1 Hz, 100 km/h with jittery fix timing, then a

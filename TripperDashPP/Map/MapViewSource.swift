@@ -55,8 +55,10 @@ final class MapViewSource: NSObject, FrameSource {
     private var locationToken: UUID?
     private var fixSubscription: LocationSubscription?
     private var headingSubscription: LocationSubscription?
-    /// The latest real GPS fix. Everything that measures (heading, speed
-    /// limit, tile baking) reads this; only the drawing reads `shownFix`.
+    /// The latest real GPS fix. Heading target, speed limit, zoom and the
+    /// route-tile bakes read this. The frame (`MapFrame.lastFix`) gets
+    /// `shownFix`, so tile choice and the position-tile bakes it asks for
+    /// follow the drawn position, at most `RiderGlide.maxGlideMeters` away.
     private var lastFix: Fix?
     /// Display-only rider position: `lastFix` reached by a short glide from
     /// where the marker was, so the map moves every frame instead of once a
@@ -1044,7 +1046,10 @@ final class MapViewSource: NSObject, FrameSource {
 /// dead reckoning it can't build up an error: every fix corrects it, in
 /// either direction. Straight, not along the route: with fixes 1 s apart the
 /// chord cuts a corner by ~1 m (a 14 m chord on a 20 m radius), invisible at
-/// dash zoom.
+/// dash zoom. The map rotation glides the same way, from the rotation shown
+/// when the fix arrived to the fix's course, so the map turns while the drawn
+/// rider goes round a corner instead of a second early (rotation started at
+/// the fix) or two seconds late (the old 22 %/frame lerp).
 nonisolated struct RiderGlide {
     /// Longer steps (GPS back after an outage, a teleporting fix) jump
     /// instead of gliding across buildings for a second.
@@ -1052,38 +1057,62 @@ nonisolated struct RiderGlide {
     /// A fix after a longer silence jumps too: the drawn position already
     /// sat still at the previous fix, and gliding now would only add lag.
     static let maxGlideSeconds: TimeInterval = 3
-    /// Floor for the glide length, so a duplicate or out-of-order fix
-    /// (zero or negative interval) can't divide by zero.
+    /// Floor for the glide length: an out-of-order fix (negative interval)
+    /// would otherwise freeze the rider at the glide's start until the next
+    /// fix, and a duplicate one (zero) would jump.
     static let minGlideSeconds: TimeInterval = 0.25
 
     private var from: CLLocationCoordinate2D?
     private var to: CLLocationCoordinate2D?
+    /// Map rotation glide: from the rotation shown at the last fix to that
+    /// fix's course. nil `toCourse` = no usable course (slow / unknown).
+    private var fromCourse: CLLocationDirection = 0
+    private var toCourse: CLLocationDirection?
     private var startedAt: CFTimeInterval = 0
     private var duration: CFTimeInterval = 1
 
-    /// Start gliding toward `target`. `interval` is the time since the
-    /// previous fix (`.infinity` for the first one), `now` a monotonic clock.
-    mutating func retarget(_ target: CLLocationCoordinate2D, interval: TimeInterval, now: CFTimeInterval) {
+    /// Start gliding toward `target` (and the rotation from `shownCourse`
+    /// toward `course`). `interval` is the time since the previous fix
+    /// (`.infinity` for the first one), `now` a monotonic clock. A position
+    /// jump still turns the map over one second, not instantly.
+    mutating func retarget(_ target: CLLocationCoordinate2D, course: CLLocationDirection? = nil,
+                           shownCourse: CLLocationDirection = 0,
+                           interval: TimeInterval, now: CFTimeInterval) {
         if let here = position(at: now), interval <= Self.maxGlideSeconds,
            abs(target.longitude - here.longitude) < 180,   // not across the antimeridian
-           CLLocation(latitude: here.latitude, longitude: here.longitude)
-               .distance(from: CLLocation(latitude: target.latitude, longitude: target.longitude)) <= Self.maxGlideMeters {
+           PolylineMath.haversine(here, target) <= Self.maxGlideMeters {
             from = here
             duration = max(interval, Self.minGlideSeconds)
         } else {
             from = nil   // jump
+            duration = 1
         }
         to = target
+        fromCourse = shownCourse
+        toCourse = course
         startedAt = now
+    }
+
+    private func progress(at now: CFTimeInterval) -> Double {
+        min(1, max(0, (now - startedAt) / duration))
     }
 
     /// Where to draw the rider at `now`; nil before the first fix.
     func position(at now: CFTimeInterval) -> CLLocationCoordinate2D? {
         guard let to else { return nil }
         guard let from else { return to }
-        let t = min(1, max(0, (now - startedAt) / duration))
+        let t = progress(at: now)
         return CLLocationCoordinate2D(latitude: from.latitude + (to.latitude - from.latitude) * t,
                                       longitude: from.longitude + (to.longitude - from.longitude) * t)
+    }
+
+    /// Map rotation at `now` (degrees, [0, 360)), turning the short way in
+    /// step with `position`; nil when the last fix had no usable course.
+    func heading(at now: CFTimeInterval) -> CLLocationDirection? {
+        guard let toCourse else { return nil }
+        let delta = (toCourse - fromCourse + 540).truncatingRemainder(dividingBy: 360) - 180
+        let h = (fromCourse + delta * progress(at: now)).truncatingRemainder(dividingBy: 360)
+        return h < 0 ? h + 360 : h
     }
 }
 
@@ -1102,12 +1131,17 @@ extension MapViewSource {
     }
 
     private func handleFix(_ fix: Fix) {
-        // Glide the drawn position from where it is now to this fix, over
-        // the time the fix took to arrive (see `RiderGlide`).
-        glide.retarget(fix.coordinate,
-                       interval: lastFix.map { fix.timestamp.timeIntervalSince($0.timestamp) } ?? .infinity,
-                       now: CACurrentMediaTime())
+        let interval = lastFix.map { fix.timestamp.timeIntervalSince($0.timestamp) } ?? .infinity
         lastFix = fix
+        recomputeHeading()
+        // Glide the drawn position from where it is now to this fix, and the
+        // map rotation from where it is now to this fix's course, both over
+        // the time the fix took to arrive (see `RiderGlide`): the map turns
+        // as the drawn rider goes round the corner, not a second early or
+        // two seconds late.
+        let moving = fix.speed >= Self.courseMinSpeedMPS && fix.course >= 0
+        glide.retarget(fix.coordinate, course: moving ? fix.course : nil, shownCourse: lastHeading,
+                       interval: interval, now: CACurrentMediaTime())
         // The glide never runs past the latest real fix, unlike the
         // dead-reckoning below.
         //
@@ -1137,7 +1171,6 @@ extension MapViewSource {
         // Dropping the interpolator removed the drift, the snaps, and that
         // whole failure chain; `RiderGlide` brings the smooth motion back
         // by trailing the fixes instead of predicting ahead of them.
-        recomputeHeading()
         recomputeSpeedLimit(for: fix)
     }
 
@@ -1165,12 +1198,15 @@ extension MapViewSource {
     /// fix jitter and swings wildly. Above it, the bike is definitely
     /// moving and the course is the true direction of travel — robust
     /// against any electromagnetic noise around the chassis.
+    /// Below this the GPS course is noise; the map holds or follows the
+    /// compass instead (~11 km/h).
+    static let courseMinSpeedMPS: CLLocationSpeed = 3.0
+
     private func recomputeHeading() {
-        let speedThresholdMPS: Double = 3.0  // ~11 km/h
         var newTarget: CLLocationDirection = targetHeading
 
         if let fix = lastFix,
-           fix.speed >= speedThresholdMPS,
+           fix.speed >= Self.courseMinSpeedMPS,
            fix.course >= 0 {
             newTarget = fix.course
         } else if lastCompassValid {
@@ -1351,6 +1387,12 @@ extension MapViewSource {
         f.fullRouteCoords = fullRouteCoords
         f.waypointDots = waypointDots
         f.traveledCoords = traveledCoords
+        // The breadcrumb ends at the real fix, up to a glide ahead of the
+        // drawn rider; end it at the rider so no grey shows in front of him.
+        if let real = lastFix?.coordinate, let shown = shownFix?.coordinate,
+           let end = traveledCoords.last, end.latitude == real.latitude, end.longitude == real.longitude {
+            f.traveledCoords[f.traveledCoords.count - 1] = shown
+        }
         f.routeAheadCoords = routeAheadCoords
         f.alternativeRoutes = alternativeRoutes
         f.navOverlayState = navOverlayState
@@ -1861,8 +1903,9 @@ nonisolated extension MapFrame {
         // decides which tiles even exist is itself a nearest-match. Both can
         // be wrong where a route passes near itself. Rather than trust every
         // one of those heuristics forever, assert the property we actually
-        // care about right where it matters — at draw time, against the raw
-        // GPS fix, which is the one input no heuristic can corrupt.
+        // care about right where it matters — at draw time, against the
+        // drawn rider position (the GPS fix, or `RiderGlide`'s position at
+        // most 150 m behind it), which no tile heuristic can corrupt.
         //
         // On violation: discard the tile and fall through to the
         // position-anchored rescue path, which bakes a tile centred on the
@@ -1871,7 +1914,7 @@ nonisolated extension MapFrame {
         // continuing to render a plausible-looking but wrong location.
         let tileDistance = PolylineMath.haversine(fix.coordinate, refTile.center)
         if tileDistance > RouteTileCache.maxTileCentreDistance {
-            log.error("Tile centre \(Int(tileDistance), privacy: .public) m from fix (limit \(Int(RouteTileCache.maxTileCentreDistance), privacy: .public) m) — rejecting and re-anchoring on the fix")
+            log.error("Tile centre \(Int(tileDistance), privacy: .public) m from rider (limit \(Int(RouteTileCache.maxTileCentreDistance), privacy: .public) m) — rejecting and re-anchoring on the fix")
             // Stale hint would very likely re-pick the same bad tile next
             // frame; force a full rescan.
             lastTileHintIndex = 0
@@ -1925,7 +1968,7 @@ nonisolated extension MapFrame {
     /// baked route corridor (`nearestTile` missed) — after a wrong turn
     /// while a reroute is still computing (or failed), or on a deliberate
     /// detour. Instead of dropping straight to the bare vector fallback,
-    /// draw a real OSM map baked around the rider's raw GPS position, so
+    /// draw a real OSM map baked around the drawn rider position, so
     /// they keep genuine map context under the route line.
     ///
     /// Degradation ladder: this sits BETWEEN the corridor tile and the
@@ -2506,15 +2549,20 @@ extension MapViewSource {
         currentZoom += (target - currentZoom) * factor
     }
 
-    /// Lerp `lastHeading` toward `targetHeading` by 22%/frame, taking
-    /// the short way around the compass circle (handles the 359°→1°
-    /// wrap without the map spinning the long way).
+    /// While moving, the rotation follows `RiderGlide` (in step with the
+    /// drawn position). Otherwise (slow, compass, no course) lerp
+    /// `lastHeading` toward `targetHeading` by 22%/frame, taking the short
+    /// way around the compass circle (handles the 359°→1° wrap without the
+    /// map spinning the long way).
     ///
-    /// At 4 fps, 22%/frame ≈ 95% completion in ~3 s — fast enough
-    /// that the rider feels the map track the turn, slow enough that
-    /// a single noisy fix doesn't yank the view. (Was 15%/frame at
-    /// 6 fps — same per-second rate.)
+    /// At 4 fps, 22%/frame ≈ 95% completion in ~3 s, slow enough that a
+    /// noisy compass doesn't yank the view. (Was 15%/frame at 6 fps — same
+    /// per-second rate.)
     private func updateHeading() {
+        if let h = glide.heading(at: CACurrentMediaTime()) {
+            lastHeading = h
+            return
+        }
         let factor: Double = 0.22
         var delta = targetHeading - lastHeading
         // Wrap delta into [-180, +180] so we turn the short way.
