@@ -252,7 +252,7 @@ class SwiftWiring(unittest.TestCase):
         self.assertLess(ingest.index("self.lastSegmentIndex = segIdx"),
                         ingest.index("updateWrongWay(fix: fix, on: route.polyline, segmentIndex: segIdx,"))
         upd = decl_body(self.nav, "private func updateWrongWay(")
-        self.assertIn("fix.speed >= courseMinSpeed", upd)
+        self.assertIn("guard judge, let course = fix.usableCourse,", upd)
         self.assertIn("ManeuverGeometry.bearing(from: pts[i].coordinate, to: pts[i + 1].coordinate)", upd)
 
     def test_upcoming_maneuver_becomes_u_turn(self):
@@ -271,7 +271,7 @@ class SwiftWiring(unittest.TestCase):
         # Review 3: off the route the cursor is the nearest stretch anywhere,
         # which may run back at the rider (missed turn): no U-turn there.
         upd = decl_body(self.nav, "private func updateWrongWay(")
-        self.assertIn("guard judge, fix.course >= 0", upd)
+        self.assertIn("guard judge, let course = fix.usableCourse", upd)
         body = decl_body(self.nav, "private func requestReroute(")
         branch = body[body.index("if needsUTurn {"):]
         self.assertIn("onUTurnRoute = true", branch)

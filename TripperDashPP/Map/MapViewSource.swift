@@ -1129,6 +1129,21 @@ nonisolated struct RiderGlide {
         return h < 0 ? h + 360 : h
     }
 
+    /// The travelled (grey) breadcrumb ending at the drawn rider. It can end
+    /// at the latest real fix, up to a glide ahead of the rider: that point
+    /// becomes the rider, so no grey shows in front of him. Ending at the fix
+    /// before (the navigator pushes at 1 Hz), that fix is a real vertex
+    /// behind or near the rider: keep it and extend to the rider, so the grey
+    /// doesn't cut the corner. Ending anywhere else, it's left alone.
+    static func breadcrumb(_ coords: [CLLocationCoordinate2D], endingAt shown: CLLocationCoordinate2D,
+                           last: CLLocationCoordinate2D?, previous: CLLocationCoordinate2D?) -> [CLLocationCoordinate2D] {
+        guard let end = coords.last else { return coords }
+        let isAt = { (c: CLLocationCoordinate2D?) in c?.latitude == end.latitude && c?.longitude == end.longitude }
+        if isAt(last) { return Array(coords.dropLast()) + [shown] }
+        if isAt(previous) { return coords + [shown] }
+        return coords
+    }
+
     /// Signed short-way turn in degrees, [-180, 180), for courses in [0, 360).
     static func turn(from a: CLLocationDirection, to b: CLLocationDirection) -> CLLocationDirection {
         (b - a + 540).truncatingRemainder(dividingBy: 360) - 180
@@ -1400,18 +1415,9 @@ extension MapViewSource {
         f.fullRouteCoords = fullRouteCoords
         f.waypointDots = waypointDots
         f.traveledCoords = traveledCoords
-        // The breadcrumb can end at the latest real fix, up to a glide ahead
-        // of the drawn rider: end it at the rider instead, so no grey shows
-        // in front of him. Ending at the fix before (the navigator pushes at
-        // 1 Hz), that fix is a real vertex behind or near the rider: keep it
-        // and extend to the rider, so the grey doesn't cut the corner.
-        if let shown = shownFix?.coordinate, let end = traveledCoords.last {
-            let isAt = { (fix: Fix?) in fix?.coordinate.latitude == end.latitude && fix?.coordinate.longitude == end.longitude }
-            if isAt(lastFix) {
-                f.traveledCoords[f.traveledCoords.count - 1] = shown
-            } else if isAt(previousFix) {
-                f.traveledCoords.append(shown)
-            }
+        if let shown = shownFix?.coordinate {
+            f.traveledCoords = RiderGlide.breadcrumb(traveledCoords, endingAt: shown,
+                                                     last: lastFix?.coordinate, previous: previousFix?.coordinate)
         }
         f.routeAheadCoords = routeAheadCoords
         f.alternativeRoutes = alternativeRoutes

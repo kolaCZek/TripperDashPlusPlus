@@ -554,8 +554,24 @@ struct RiderGlideTests {
         }
         #expect(fix(speed: Fix.courseMinSpeed, course: 42).usableCourse == 42)
         #expect(fix(speed: Fix.courseMinSpeed - 0.1, course: 42).usableCourse == nil)   // too slow
+        #expect(fix(speed: 20, course: 0).usableCourse == 0)                             // due north
         #expect(fix(speed: 20, course: -1).usableCourse == nil)                          // unknown
         #expect(fix(speed: -1, course: 42).usableCourse == nil)                          // speed unknown
+    }
+
+    @Test func theGreyLineEndsAtTheDrawnRider() {
+        let p0 = CLLocationCoordinate2D(latitude: 49.9997, longitude: 14.0)
+        let shown = CLLocationCoordinate2D(latitude: 50.0001, longitude: 14.0)
+        func lats(_ c: [CLLocationCoordinate2D]) -> [Double] { c.map(\.latitude) }
+        // Ends at the latest fix (ahead of the rider): replaced.
+        #expect(lats(RiderGlide.breadcrumb([p0, a, b], endingAt: shown, last: b, previous: a))
+                == [p0.latitude, a.latitude, shown.latitude])
+        // Ends at the fix before (a real vertex): kept, rider appended.
+        #expect(lats(RiderGlide.breadcrumb([p0, a], endingAt: shown, last: b, previous: a))
+                == [p0.latitude, a.latitude, shown.latitude])
+        // Ends at an older point, or empty: untouched.
+        #expect(lats(RiderGlide.breadcrumb([p0], endingAt: shown, last: b, previous: a)) == [p0.latitude])
+        #expect(RiderGlide.breadcrumb([], endingAt: shown, last: b, previous: a).isEmpty)
     }
 
     @Test func aCourseJumpOverNinetyDegreesIsLeftToTheDampedLerp() {

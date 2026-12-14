@@ -292,11 +292,10 @@ final class ActiveNavigator {
     /// coordinate.
     private(set) var currentCoordinate: CLLocationCoordinate2D?
 
-    /// Last GPS course while actually moving (≥ `courseMinSpeed`), kept
+    /// Last GPS course while actually moving (`Fix.usableCourse`), kept
     /// through a stop at a junction. `nil` until the first one. Picks an
     /// off-route reroute that carries on the way the rider is riding.
     private var travelCourse: (degrees: CLLocationDirection, at: Date)?
-    private let courseMinSpeed = Fix.courseMinSpeed   // m/s, below it GPS course is noise
     /// Older than this, the course is forgotten: the rider may have turned
     /// round slowly (a fuel-station forecourt) and ridden back out.
     private let courseMaxAge: TimeInterval = 45
@@ -1014,7 +1013,7 @@ final class ActiveNavigator {
         let coord = fix.coordinate
         let previousCoordinate = self.currentCoordinate
         self.currentCoordinate = coord
-        if fix.course >= 0, fix.speed >= courseMinSpeed { travelCourse = (fix.course, .now) }
+        if let course = fix.usableCourse { travelCourse = (course, .now) }
         // Record the travelled trace (thinned). Drives the grey
         // "where you've been" line on the overview map; held across
         // reroutes so the progress bar keeps its history.
@@ -1650,13 +1649,13 @@ final class ActiveNavigator {
     /// while moving (GPS course is noise when slow): a slow fix keeps an
     /// active U-turn, but restarts a clock that hasn't fired yet.
     private func updateWrongWay(fix: Fix, on polyline: MKPolyline, segmentIndex i: Int, judge: Bool) {
-        guard judge, fix.course >= 0, fix.speed >= courseMinSpeed, i >= 0, i + 1 < polyline.pointCount else {
+        guard judge, let course = fix.usableCourse, i >= 0, i + 1 < polyline.pointCount else {
             if !isWrongWay { wrongWaySince = nil }
             return
         }
         let pts = polyline.points()
         let line = ManeuverGeometry.bearing(from: pts[i].coordinate, to: pts[i + 1].coordinate)
-        let offLine = abs(ManeuverGeometry.signedDelta(from: line, to: fix.course))
+        let offLine = abs(ManeuverGeometry.signedDelta(from: line, to: course))
         // Riding along it: from here on a U-turn route is a normal one.
         if offLine < 60 { onUTurnRoute = false }
         wrongWaySince = Self.wrongWaySince(wrongWaySince, offLine: offLine, at: fix.timestamp, active: isWrongWay)
@@ -1664,7 +1663,7 @@ final class ActiveNavigator {
         guard now != isWrongWay else { return }
         isWrongWay = now
         let what = now ? "riding against the route, U-turn" : "cleared"
-        log.info("Wrong way: \(what, privacy: .public) (course \(Int(fix.course))°, line \(Int(line))°)")
+        log.info("Wrong way: \(what, privacy: .public) (course \(Int(course))°, line \(Int(line))°)")
     }
 
     /// A new line (route swap, leg advance, alternative switch): judge it
