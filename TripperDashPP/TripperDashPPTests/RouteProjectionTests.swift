@@ -532,8 +532,8 @@ struct RiderGlideTests {
         #expect(abs(g.heading(at: 1.5)! - 35) < 1e-9)                        // halfway, the short way
         #expect(abs(g.heading(at: 2)! - 80) < 1e-9)
         #expect(abs(g.heading(at: 9)! - 80) < 1e-9)
-        g.retarget(a, course: 300, shownCourse: 80, interval: 1, now: 3)      // left across north too
-        #expect(abs(g.heading(at: 3.5)! - 10) < 1e-9)
+        g.retarget(a, course: 350, shownCourse: 80, interval: 1, now: 3)      // 90° left across north
+        #expect(abs(g.heading(at: 3.5)! - 35) < 1e-9)
         g.retarget(b, course: nil, shownCourse: 300, interval: 1, now: 5)     // slow: no course
         #expect(g.heading(at: 5.5) == nil)
     }
@@ -541,10 +541,23 @@ struct RiderGlideTests {
     @Test func aPositionJumpStillTurnsOverASecond() {
         var g = RiderGlide()
         g.retarget(a, course: 0, shownCourse: 0, interval: .infinity, now: 0)
+        g.retarget(b, course: 0, shownCourse: 0, interval: 2, now: 1)        // a 2 s glide first
         let far = CLLocationCoordinate2D(latitude: 50.01, longitude: 14.0)   // ~1.1 km: jump
-        g.retarget(far, course: 90, shownCourse: 0, interval: 1, now: 1)
-        #expect(meters(g.position(at: 1), far) < 0.01)
+        g.retarget(far, course: 90, shownCourse: 0, interval: 1, now: 3)
+        #expect(meters(g.position(at: 3), far) < 0.01)
+        #expect(abs(g.heading(at: 3.5)! - 45) < 1e-9)                        // 1 s, not the 2 s before
+    }
+
+    @Test func aCourseJumpOverNinetyDegreesIsLeftToTheDampedLerp() {
+        var g = RiderGlide()
+        g.retarget(a, course: 0, shownCourse: 0, interval: .infinity, now: 0)
+        g.retarget(b, course: 90, shownCourse: 0, interval: 1, now: 1)       // a corner: glides
         #expect(abs(g.heading(at: 1.5)! - 45) < 1e-9)
+        g.retarget(a, course: 271, shownCourse: 90, interval: 1, now: 2)     // 179°: bad course
+        #expect(g.heading(at: 2.5) == nil)
+        g.retarget(b, course: 270, shownCourse: 90, interval: 1, now: 3)     // 180° flip, no short way
+        #expect(g.heading(at: 3.5) == nil)
+        #expect(RiderGlide.turn(from: 350, to: 80) == 90 && RiderGlide.turn(from: 80, to: 300) == -140)
     }
 
     /// A replayed ride at 1 Hz, 100 km/h with jittery fix timing, then a

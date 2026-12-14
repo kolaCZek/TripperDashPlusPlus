@@ -65,6 +65,12 @@ final class MapViewSource: NSObject, FrameSource {
     /// second. Recomputed each tick from `glide`.
     private var shownFix: Fix?
     private var glide = RiderGlide()
+    /// The real fix before `lastFix`: the breadcrumb can still end on it
+    /// for up to a second after `lastFix` moved on (`makeFrame`).
+    private var previousFix: Fix?
+    /// `lastHeading` was seeded from the first GPS course (no compass), so
+    /// the map doesn't spin from north at startup (`recomputeHeading`).
+    private var headingSeeded = false
 
     /// Effective heading used to rotate the rendered frame (degrees,
     /// CW from north). Lerped per-tick toward `targetHeading`.
@@ -1061,6 +1067,11 @@ nonisolated struct RiderGlide {
     /// would otherwise freeze the rider at the glide's start until the next
     /// fix, and a duplicate one (zero) would jump.
     static let minGlideSeconds: TimeInterval = 0.25
+    /// A course more than this from the shown rotation isn't glided: a real
+    /// corner at 1 Hz stays under it, while a single bad GPS course (or a
+    /// 180° flip, which has no short way) goes to the damped lerp instead
+    /// of swinging the whole map in one second.
+    static let maxGlideTurnDegrees: CLLocationDirection = 90
 
     private var from: CLLocationCoordinate2D?
     private var to: CLLocationCoordinate2D?
@@ -1089,7 +1100,7 @@ nonisolated struct RiderGlide {
         }
         to = target
         fromCourse = shownCourse
-        toCourse = course
+        toCourse = course.flatMap { abs(Self.turn(from: shownCourse, to: $0)) <= Self.maxGlideTurnDegrees ? $0 : nil }
         startedAt = now
     }
 
@@ -1110,9 +1121,14 @@ nonisolated struct RiderGlide {
     /// step with `position`; nil when the last fix had no usable course.
     func heading(at now: CFTimeInterval) -> CLLocationDirection? {
         guard let toCourse else { return nil }
-        let delta = (toCourse - fromCourse + 540).truncatingRemainder(dividingBy: 360) - 180
-        let h = (fromCourse + delta * progress(at: now)).truncatingRemainder(dividingBy: 360)
+        let h = (fromCourse + Self.turn(from: fromCourse, to: toCourse) * progress(at: now))
+            .truncatingRemainder(dividingBy: 360)
         return h < 0 ? h + 360 : h
+    }
+
+    /// Signed short-way turn in degrees, [-180, 180), for courses in [0, 360).
+    static func turn(from a: CLLocationDirection, to b: CLLocationDirection) -> CLLocationDirection {
+        (b - a + 540).truncatingRemainder(dividingBy: 360) - 180
     }
 }
 
@@ -1132,6 +1148,7 @@ extension MapViewSource {
 
     private func handleFix(_ fix: Fix) {
         let interval = lastFix.map { fix.timestamp.timeIntervalSince($0.timestamp) } ?? .infinity
+        previousFix = lastFix
         lastFix = fix
         recomputeHeading()
         // Glide the drawn position from where it is now to this fix, and the
@@ -1139,8 +1156,7 @@ extension MapViewSource {
         // the time the fix took to arrive (see `RiderGlide`): the map turns
         // as the drawn rider goes round the corner, not a second early or
         // two seconds late.
-        let moving = fix.speed >= Self.courseMinSpeedMPS && fix.course >= 0
-        glide.retarget(fix.coordinate, course: moving ? fix.course : nil, shownCourse: lastHeading,
+        glide.retarget(fix.coordinate, course: Self.usableCourse(fix), shownCourse: lastHeading,
                        interval: interval, now: CACurrentMediaTime())
         // The glide never runs past the latest real fix, unlike the
         // dead-reckoning below.
@@ -1185,39 +1201,48 @@ extension MapViewSource {
         recomputeHeading()
     }
 
+    /// ~11 km/h: the speed from which the GPS course is trusted.
+    static let courseMinSpeedMPS: CLLocationSpeed = 3.0
+
+    /// The fix's course when it can steer the map (moving, course known).
+    static func usableCourse(_ fix: Fix?) -> CLLocationDirection? {
+        guard let fix, fix.speed >= courseMinSpeedMPS, fix.course >= 0 else { return nil }
+        return fix.course
+    }
+
     /// Decide which heading to point the rendered frame at.
     ///
     /// Policy (field-test 2026-06-21):
     ///   - `speed >= 3 m/s` (~11 km/h) AND `course >= 0` → trust GPS course
     ///   - otherwise → fall back to the compass (last valid value)
-    ///   - lerp `lastHeading → targetHeading` in `updateHeading()` so the
-    ///     view doesn't snap when the source flips between course and
-    ///     compass.
+    ///   - moving, the rotation follows `RiderGlide` in step with the drawn
+    ///     rider; otherwise (and for a course jump over 90°) `updateHeading()`
+    ///     lerps `lastHeading → targetHeading` so the view doesn't snap when
+    ///     the source flips between course and compass.
     ///
     /// Why 3 m/s: below that the GPS course-over-ground is dominated by
     /// fix jitter and swings wildly. Above it, the bike is definitely
     /// moving and the course is the true direction of travel — robust
     /// against any electromagnetic noise around the chassis.
-    /// Below this the GPS course is noise; the map holds or follows the
-    /// compass instead (~11 km/h).
-    static let courseMinSpeedMPS: CLLocationSpeed = 3.0
-
     private func recomputeHeading() {
         var newTarget: CLLocationDirection = targetHeading
+        var fromSource = true
 
-        if let fix = lastFix,
-           fix.speed >= Self.courseMinSpeedMPS,
-           fix.course >= 0 {
-            newTarget = fix.course
+        if let course = Self.usableCourse(lastFix) {
+            newTarget = course
         } else if lastCompassValid {
             newTarget = lastCompassHeading
+        } else {
+            fromSource = false
         }
 
         targetHeading = newTarget
-        // Seed `lastHeading` on the very first sample so the map doesn't
-        // do a 180° spin on startup.
-        if lastHeading == 0 && !lastCompassValid {
+        // Seed `lastHeading` from the first real course so the map doesn't
+        // spin from north on startup. Once only: a course of exactly 0°
+        // mid-ride must not re-seed (that would snap the map).
+        if !headingSeeded && !lastCompassValid && fromSource {
             lastHeading = newTarget
+            headingSeeded = true
         }
     }
 }
@@ -1387,10 +1412,12 @@ extension MapViewSource {
         f.fullRouteCoords = fullRouteCoords
         f.waypointDots = waypointDots
         f.traveledCoords = traveledCoords
-        // The breadcrumb ends at the real fix, up to a glide ahead of the
+        // The breadcrumb ends at a real fix (the latest, or the one before
+        // until the navigator's next 1 Hz push), up to a glide ahead of the
         // drawn rider; end it at the rider so no grey shows in front of him.
-        if let real = lastFix?.coordinate, let shown = shownFix?.coordinate,
-           let end = traveledCoords.last, end.latitude == real.latitude, end.longitude == real.longitude {
+        if let shown = shownFix?.coordinate, let end = traveledCoords.last,
+           [lastFix, previousFix].contains(where: { $0?.coordinate.latitude == end.latitude
+                                                    && $0?.coordinate.longitude == end.longitude }) {
             f.traveledCoords[f.traveledCoords.count - 1] = shown
         }
         f.routeAheadCoords = routeAheadCoords
