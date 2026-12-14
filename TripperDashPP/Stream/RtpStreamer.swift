@@ -285,15 +285,21 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
 
     /// Stop sending: later NALs are packetized and counted as dropped.
     func end() {
-        let pending: TimeInterval? = lock.withLock {
+        let (pending, left): (TimeInterval?, (StreamStats, UInt64)?) = lock.withLock {
             connection = nil
             onFrame = nil
-            return lastFrameUptime.map { ProcessInfo.processInfo.systemUptime - $0 }
+            let left = stats.frames > 0 ? (stats, counters.packetsDropped) : nil
+            stats = StreamStats()
+            return (lastFrameUptime.map { ProcessInfo.processInfo.systemUptime - $0 }, left)
         }
         // A stage that never recovered (e.g. the encoder silently stopped
         // emitting) never reaches `handle`, so its gap is only visible here.
         if let pending, pending > Self.rtpGapLogSeconds {
             log.notice("rtp gap \(Int(pending * 1000), privacy: .public) ms (at stop)")
+        }
+        // The partial window: the seconds before a link drop.
+        if let left {
+            log.info("rtp \(left.0.line, privacy: .public), \(left.1, privacy: .public) packets dropped total (at stop)")
         }
     }
 

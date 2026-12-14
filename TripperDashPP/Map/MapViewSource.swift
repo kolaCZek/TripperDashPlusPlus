@@ -1317,10 +1317,10 @@ extension MapViewSource {
                 await self?.tickOnMain()
                 deadline += interval
                 let now = clock.now
-                let slot = deadline
-                while deadline <= now { deadline += interval }
+                var skipped = 0
+                while deadline <= now { deadline += interval; skipped += 1 }
                 // Not after a stop(): start() has reset the count for the new stream.
-                if let self, !Task.isCancelled { self.slotsSkipped += Int(((deadline - slot) / interval).rounded()) }
+                if let self, !Task.isCancelled { self.slotsSkipped += skipped }
                 try? await Task.sleep(until: max(deadline, now + interval / 2), clock: clock)
             }
         }
