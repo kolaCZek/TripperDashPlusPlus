@@ -455,3 +455,102 @@ struct RouteArrowGeometryTests {
         #expect(MapViewSource.forkPassed(start, rider: rider, routeAhead: ahead))
     }
 }
+
+/// `RiderGlide`: the drawn rider trails the real fixes by one glide and never
+/// runs past the latest one, so its error stays bounded and every fix
+/// corrects it, forward or back.
+struct RiderGlideTests {
+    private let a = CLLocationCoordinate2D(latitude: 50.0, longitude: 14.0)
+    /// ~28 m north of `a`: one second at 100 km/h.
+    private let b = CLLocationCoordinate2D(latitude: 50.00025, longitude: 14.0)
+
+    private func meters(_ p: CLLocationCoordinate2D?, _ q: CLLocationCoordinate2D) -> Double {
+        guard let p else { return .infinity }
+        return CLLocation(latitude: p.latitude, longitude: p.longitude)
+            .distance(from: CLLocation(latitude: q.latitude, longitude: q.longitude))
+    }
+
+    @Test func firstFixIsDrawnWhereItIs() {
+        var g = RiderGlide()
+        #expect(g.position(at: 0) == nil)
+        g.retarget(a, interval: .infinity, now: 10)
+        #expect(meters(g.position(at: 10), a) < 0.01)
+    }
+
+    @Test func glidesToTheNextFixOverTheFixIntervalAndStops() {
+        var g = RiderGlide()
+        g.retarget(a, interval: .infinity, now: 0)
+        g.retarget(b, interval: 1, now: 1)
+        #expect(meters(g.position(at: 1), a) < 0.01)           // starts where it was
+        let mid = meters(g.position(at: 1.5), a)
+        #expect(abs(mid - meters(b, a) / 2) < 0.1)             // halfway after half the interval
+        #expect(meters(g.position(at: 2), b) < 0.01)
+        #expect(meters(g.position(at: 9), b) < 0.01)           // never past the fix
+    }
+
+    @Test func aNewFixMidGlideContinuesFromTheDrawnPositionEvenBackwards() {
+        var g = RiderGlide()
+        g.retarget(a, interval: .infinity, now: 0)
+        g.retarget(b, interval: 1, now: 1)
+        let before = g.position(at: 1.5)!
+        g.retarget(a, interval: 0.5, now: 1.5)                  // the rider was actually behind
+        #expect(meters(g.position(at: 1.5), before) < 0.01)     // no jump
+        #expect(meters(g.position(at: 2.0), a) < 0.01)          // back on the real fix
+    }
+
+    @Test func farStepsLongSilencesAndTheAntimeridianJump() {
+        var g = RiderGlide()
+        g.retarget(a, interval: .infinity, now: 0)
+        let far = CLLocationCoordinate2D(latitude: 50.002, longitude: 14.0)   // ~222 m
+        g.retarget(far, interval: 1, now: 1)
+        #expect(meters(g.position(at: 1), far) < 0.01)
+        g.retarget(b, interval: RiderGlide.maxGlideSeconds + 1, now: 2)       // after GPS silence
+        #expect(meters(g.position(at: 2), b) < 0.01)
+        var w = RiderGlide()
+        w.retarget(CLLocationCoordinate2D(latitude: 0, longitude: 179.9999), interval: .infinity, now: 0)
+        let east = CLLocationCoordinate2D(latitude: 0, longitude: -179.9999)
+        w.retarget(east, interval: 1, now: 1)
+        #expect(meters(w.position(at: 1), east) < 0.01)
+    }
+
+    @Test func aDuplicateFixCannotDivideByZero() {
+        var g = RiderGlide()
+        g.retarget(a, interval: .infinity, now: 0)
+        g.retarget(b, interval: 0, now: 1)
+        let p = g.position(at: 1 + RiderGlide.minGlideSeconds / 2)
+        #expect(p.map { $0.latitude.isFinite && $0.longitude.isFinite } == true)
+        #expect(meters(g.position(at: 1 + RiderGlide.minGlideSeconds), b) < 0.01)
+    }
+
+    /// A replayed ride at 1 Hz, 100 km/h with jittery fix timing, then a
+    /// hard stop: the drawn rider is never more than one fix interval of road
+    /// behind, and sits on the rider within one interval of stopping.
+    @Test func replayedRideStaysWithinOneIntervalAndSettlesOnStop() {
+        var g = RiderGlide()
+        let v = 27.8                       // m/s
+        let degPerM = 1 / 111_320.0        // latitude
+        var t = 0.0, y = 0.0, prev: Double? = nil
+        var fixes: [(t: Double, y: Double)] = []
+        let gaps = [1.0, 0.9, 1.1, 1.0, 1.2, 0.8, 1.0, 1.0]
+        for gap in gaps { t += gap; y += v * gap; fixes.append((t, y)) }
+        for _ in 0..<3 { t += 1; fixes.append((t, y)) }   // stopped
+        var worst = 0.0
+        for (i, f) in fixes.enumerated() {
+            g.retarget(CLLocationCoordinate2D(latitude: 50 + f.y * degPerM, longitude: 14),
+                       interval: prev.map { f.t - $0 } ?? .infinity, now: f.t)
+            prev = f.t
+            let next = i + 1 < fixes.count ? fixes[i + 1].t : f.t + 1
+            var s = f.t
+            while s < next {                                 // 4 fps between fixes
+                let truth = i + 1 < fixes.count ? f.y + (fixes[i + 1].y - f.y) * (s - f.t) / (next - f.t) : f.y
+                let drawn = (g.position(at: s)!.latitude - 50) / degPerM
+                #expect(drawn <= truth + 0.01)               // never ahead of the rider
+                if i > 0 { worst = max(worst, truth - drawn) }
+                s += 0.25
+            }
+        }
+        #expect(worst <= v * 1.2 + 1)                       // one (longest) fix interval of road
+        let last = fixes.last!
+        #expect(abs((g.position(at: last.t + 0.01)!.latitude - 50) / degPerM - last.y) < 0.01)
+    }
+}

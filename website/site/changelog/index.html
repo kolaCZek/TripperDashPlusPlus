@@ -64,6 +64,10 @@
       <article class="ver" aria-labelledby="v1-4-0">
         <h3 id="v1-4-0">1.4.0</h3>
         <p class="when">Next version</p>
+      <h4>🗺️ Map</h4>
+      <ul>
+        <li><strong>Smoother map on the dash.</strong> Between GPS updates (about one a second) the map now glides toward your position on every frame instead of jumping once a second. The drawn position trails the GPS by about a second (around 28 m at 100 km/h). Turn instructions, distances and arrival times still come straight from the GPS.</li>
+      </ul>
       <h4>🧭 Navigation</h4>
       <ul>
         <li><strong>Fixed:</strong> an imported GPX track recorded in several pieces (GPS lost, a pause) showed a length that included a straight line across each gap. Only the recorded pieces count now, and exporting the route keeps the pieces, so importing it again shows the same length. Routes imported before keep their old figure until imported again.</li>

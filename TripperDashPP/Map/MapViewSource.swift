@@ -55,7 +55,14 @@ final class MapViewSource: NSObject, FrameSource {
     private var locationToken: UUID?
     private var fixSubscription: LocationSubscription?
     private var headingSubscription: LocationSubscription?
+    /// The latest real GPS fix. Everything that measures (heading, speed
+    /// limit, tile baking) reads this; only the drawing reads `shownFix`.
     private var lastFix: Fix?
+    /// Display-only rider position: `lastFix` reached by a short glide from
+    /// where the marker was, so the map moves every frame instead of once a
+    /// second. Recomputed each tick from `glide`.
+    private var shownFix: Fix?
+    private var glide = RiderGlide()
 
     /// Effective heading used to rotate the rendered frame (degrees,
     /// CW from north). Lerped per-tick toward `targetHeading`.
@@ -354,7 +361,7 @@ final class MapViewSource: NSObject, FrameSource {
 
     private var frameInputs: FrameInputs {
         FrameInputs(heading: Int((lastHeading * 20).rounded()), zoom: Int((currentZoom * 2000).rounded()),
-                    fix: lastFix.map { [$0.coordinate.latitude, $0.coordinate.longitude, $0.speed, $0.course] } ?? [],
+                    fix: shownFix.map { [$0.coordinate.latitude, $0.coordinate.longitude, $0.speed, $0.course] } ?? [],
                     layer: activeLayer, style: currentStyle, perspective: perspectiveEnabled,
                     caches: [routeTileCache, coarseTileCache, fineTileCache, coarsePositionCache, finePositionCache].map(CacheKey.init))
     }
@@ -1026,6 +1033,60 @@ final class MapViewSource: NSObject, FrameSource {
     }
 }
 
+// MARK: - Rider glide
+
+/// Display-only smoothing of the rider position between ~1 Hz GPS fixes, the
+/// way Mapbox's puck and OsmAnd's "Animate own position" do it: each new fix
+/// becomes the target of a straight glide from wherever the drawn position is
+/// now, lasting as long as the gap between the last two fixes. The drawn
+/// position therefore trails reality by about one fix interval (~1 s: 14 m at
+/// 50 km/h, 28 m at 100 km/h) but never runs ahead of a real fix, so unlike
+/// dead reckoning it can't build up an error: every fix corrects it, in
+/// either direction. Straight, not along the route: with fixes 1 s apart the
+/// chord cuts a corner by ~1 m (a 14 m chord on a 20 m radius), invisible at
+/// dash zoom.
+nonisolated struct RiderGlide {
+    /// Longer steps (GPS back after an outage, a teleporting fix) jump
+    /// instead of gliding across buildings for a second.
+    static let maxGlideMeters: CLLocationDistance = 150
+    /// A fix after a longer silence jumps too: the drawn position already
+    /// sat still at the previous fix, and gliding now would only add lag.
+    static let maxGlideSeconds: TimeInterval = 3
+    /// Floor for the glide length, so a duplicate or out-of-order fix
+    /// (zero or negative interval) can't divide by zero.
+    static let minGlideSeconds: TimeInterval = 0.25
+
+    private var from: CLLocationCoordinate2D?
+    private var to: CLLocationCoordinate2D?
+    private var startedAt: CFTimeInterval = 0
+    private var duration: CFTimeInterval = 1
+
+    /// Start gliding toward `target`. `interval` is the time since the
+    /// previous fix (`.infinity` for the first one), `now` a monotonic clock.
+    mutating func retarget(_ target: CLLocationCoordinate2D, interval: TimeInterval, now: CFTimeInterval) {
+        if let here = position(at: now), interval <= Self.maxGlideSeconds,
+           abs(target.longitude - here.longitude) < 180,   // not across the antimeridian
+           CLLocation(latitude: here.latitude, longitude: here.longitude)
+               .distance(from: CLLocation(latitude: target.latitude, longitude: target.longitude)) <= Self.maxGlideMeters {
+            from = here
+            duration = max(interval, Self.minGlideSeconds)
+        } else {
+            from = nil   // jump
+        }
+        to = target
+        startedAt = now
+    }
+
+    /// Where to draw the rider at `now`; nil before the first fix.
+    func position(at now: CFTimeInterval) -> CLLocationCoordinate2D? {
+        guard let to else { return nil }
+        guard let from else { return to }
+        let t = min(1, max(0, (now - startedAt) / duration))
+        return CLLocationCoordinate2D(latitude: from.latitude + (to.latitude - from.latitude) * t,
+                                      longitude: from.longitude + (to.longitude - from.longitude) * t)
+    }
+}
+
 // MARK: - Location wiring
 
 extension MapViewSource {
@@ -1041,8 +1102,14 @@ extension MapViewSource {
     }
 
     private func handleFix(_ fix: Fix) {
+        // Glide the drawn position from where it is now to this fix, over
+        // the time the fix took to arrive (see `RiderGlide`).
+        glide.retarget(fix.coordinate,
+                       interval: lastFix.map { fix.timestamp.timeIntervalSince($0.timestamp) } ?? .infinity,
+                       now: CACurrentMediaTime())
         lastFix = fix
-        // The rider marker uses this fix directly.
+        // The glide never runs past the latest real fix, unlike the
+        // dead-reckoning below.
         //
         // A MotionInterpolator used to sit here, dead-reckoning the displayed
         // position between the ~1 Hz fixes so the marker moved at the
@@ -1067,8 +1134,9 @@ extension MapViewSource {
         // threshold and forced a hard-snap, which in turn made the tile cache
         // bake a whole fresh window in one block and starved the stream.
         //
-        // Dropping the interpolator removes the drift, the snaps, and that
-        // whole failure chain at the cost of a marker that steps at GPS rate.
+        // Dropping the interpolator removed the drift, the snaps, and that
+        // whole failure chain; `RiderGlide` brings the smooth motion back
+        // by trailing the fixes instead of predicting ahead of them.
         recomputeHeading()
         recomputeSpeedLimit(for: fix)
     }
@@ -1184,16 +1252,18 @@ extension MapViewSource {
     private func tickOnMain() async {
         guard onFrame != nil else { return }
 
-        // The rider marker follows raw GPS fixes directly. There used to be a
-        // MotionInterpolator here that dead-reckoned between the ~1 Hz fixes
-        // to give a per-frame marker; it was removed because it accumulated a
-        // one-way error that eventually had to be corrected with a visible
-        // hard-snap. See `handleFix` for the field evidence.
-        //
-        // Tradeoff, stated plainly: the marker now steps at GPS rate (~1 Hz)
-        // instead of gliding per frame. The map still renders at 4 fps, and
-        // heading/zoom still animate per tick below — only the position is
-        // no longer extrapolated between fixes.
+        // The drawn rider position trails the real fixes by one glide
+        // (~1 s, `RiderGlide`): smooth per-frame motion that can't drift,
+        // since it only ever moves toward a fix it already has. There used
+        // to be a dead-reckoning MotionInterpolator here instead; see
+        // `handleFix` for why it went. Navigation, distances and times keep
+        // using `lastFix`.
+        shownFix = lastFix.map { f in
+            glide.position(at: CACurrentMediaTime()).map {
+                Fix(coordinate: $0, altitude: f.altitude, horizontalAccuracy: f.horizontalAccuracy,
+                    speed: f.speed, course: f.course, timestamp: f.timestamp)
+            } ?? f
+        }
 
         // 1. Advance the per-tick animation state (heading + zoom lerps)
         //    every tick (4 Hz) so an in-progress rotation/zoom dribbles
@@ -1275,7 +1345,7 @@ extension MapViewSource {
         let f = MapFrame(scratch: renderScratch, log: log)
         f.frameSize = frameSize
         f.pixelBufferPool = pixelBufferPool
-        f.lastFix = lastFix
+        f.lastFix = shownFix
         f.lastHeading = lastHeading
         f.routePolylineCoords = routePolylineCoords
         f.fullRouteCoords = fullRouteCoords
