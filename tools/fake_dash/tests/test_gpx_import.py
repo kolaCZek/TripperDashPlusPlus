@@ -678,3 +678,27 @@ class TestRowRerenderOnRename:
         assert swiftui_row_rerenders(old, new, "value") is True
         assert swiftui_row_rerenders(old, new, "identity") is True
 
+
+def test_track_length_skips_the_gap_between_segments():
+    seg = lambda la: f'<trkseg><trkpt lat="{la}" lon="14.0"/><trkpt lat="{la}" lon="14.01"/></trkseg>'
+    gpx = f'<gpx><trk>{seg(50.0)}<trkseg></trkseg>{seg(50.1)}</trk><trk>{seg(50.2)}</trk></gpx>'
+    r = import_route(gpx, "gap.gpx")
+    one = lambda la: haversine(Pt(la, 14.0), Pt(la, 14.01))
+    assert len(r["points"]) == 6
+    assert r["total_distance_m"] == pytest.approx(one(50.0) + one(50.1) + one(50.2))
+    assert r["segment_starts"] == [2, 4]
+
+
+def test_rte_wins_and_drops_the_track_segment_starts():
+    gpx = ('<gpx><rte><rtept lat="50.0" lon="14.0"/><rtept lat="50.1" lon="14.0"/></rte>'
+           '<trk><trkseg><trkpt lat="49.0" lon="14.0"/></trkseg>'
+           '<trkseg><trkpt lat="49.5" lon="14.0"/></trkseg></trk></gpx>')
+    r = import_route(gpx, "both.gpx")
+    assert r["segment_starts"] is None
+    assert r["total_distance_m"] == pytest.approx(haversine(Pt(50.0, 14.0), Pt(50.1, 14.0)))
+
+
+def test_trailing_empty_segment_stores_no_break():
+    gpx = ('<gpx><trk><trkseg><trkpt lat="50.0" lon="14.0"/><trkpt lat="50.0" lon="14.01"/></trkseg>'
+           '<trkseg/></trk><trk><trkseg></trkseg></trk></gpx>')
+    assert import_route(gpx, "t.gpx")["segment_starts"] is None

@@ -89,7 +89,7 @@ The importer (`GPXImporter.parse`) picks ONE geometry, by priority:
 | GPX content          | `RouteKind`  | Treatment                                  |
 |----------------------|--------------|--------------------------------------------|
 | `<rte><rtept>`       | `.waypoints` if ≤20 points (`RoutePoint.editableListThreshold`), else `.track` | kept as-is |
-| `<trk><trkseg><trkpt>` | `.track`   | all segments concatenated                  |
+| `<trk><trkseg><trkpt>` | `.track`   | all segments concatenated; the jump between segments is left out of the length, and the breaks are kept for export |
 | `<wpt>` only         | `.waypoints` | every waypoint kept as a real stop         |
 
 - If a file has **both** a track and loose waypoints, the **track wins**
@@ -173,7 +173,7 @@ build on a Mac):
 - `tools/fake_dash/tests/gpx_geometry_mirror.py` — port of `GPXGeometry`
   (incl. `bounding_span` used by the preview map) + `RouteStartPlanner` +
   the GPX extraction-priority rule.
-- `tools/fake_dash/tests/test_gpx_import.py` — 67 tests: haversine,
+- `tools/fake_dash/tests/test_gpx_import.py` — haversine,
   perpendicular distance, RDP reduce (endpoints/names kept, hard cap,
   order preserved, idempotent), extraction priority (rte>trk>wpt),
   tolerance (namespaces, bad coords, name fallback), full-trace distance,

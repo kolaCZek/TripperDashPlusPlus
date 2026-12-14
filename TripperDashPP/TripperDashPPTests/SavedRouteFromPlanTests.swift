@@ -317,3 +317,96 @@ struct EditRouteMidRideTests {
         #expect(LiveActivityController.shouldPush(old: old, new: renamed, imperial: false))
     }
 }
+
+/// The REAL `GPXImporter`: a track's length is summed per `<trkseg>`, so a
+/// recording gap (GPS lost, a pause, a second `<trk>`) adds no straight line.
+@MainActor
+struct GPXImportDistanceTests {
+    private func c(_ lat: Double, _ lon: Double) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: lat, longitude: lon)
+    }
+    private func pt(_ lat: Double, _ lon: Double) -> String { "<trkpt lat=\"\(lat)\" lon=\"\(lon)\"/>" }
+    private func gpx(_ body: String) -> Data {
+        Data("<?xml version=\"1.0\"?><gpx version=\"1.1\" xmlns=\"http://www.topografix.com/GPX/1/1\">\(body)</gpx>".utf8)
+    }
+
+    /// Two ~0.7 km pieces about 11 km apart.
+    private var ridden: Double {
+        GPXGeometry.haversine(c(50.0, 14.0), c(50.0, 14.01)) + GPXGeometry.haversine(c(50.1, 14.0), c(50.1, 14.01))
+    }
+
+    @Test func gapBetweenSegmentsIsNotCounted() throws {
+        let r = try GPXImporter.importRoute(from: gpx("""
+            <trk><trkseg>\(pt(50.0, 14.0))\(pt(50.0, 14.01))</trkseg><trkseg></trkseg>\
+            <trkseg>\(pt(50.1, 14.0))\(pt(50.1, 14.01))</trkseg></trk>
+            """), filename: "gap.gpx")
+        #expect(r.kind == .track && r.points.count == 4)  // every point kept
+        #expect(abs(r.totalDistanceMeters - ridden) < 0.01)
+        #expect(r.segmentStarts == [2])
+    }
+
+    @Test func exportKeepsTheGapsSoAReimportMeasuresTheSame() throws {
+        let first = try GPXImporter.importRoute(from: gpx("""
+            <trk><trkseg>\(pt(50.0, 14.0))\(pt(50.0, 14.01))</trkseg>\
+            <trkseg>\(pt(50.1, 14.0))\(pt(50.1, 14.01))</trkseg></trk>
+            """), filename: "gap.gpx")
+        let xml = try #require(GPXExporter.gpx(from: first))
+        #expect(xml.components(separatedBy: "<trkseg>").count == 3)  // two pieces
+        let again = try GPXImporter.importRoute(from: Data(xml.utf8), filename: "gap.gpx")
+        #expect(again.segmentStarts == [2])
+        #expect(abs(again.totalDistanceMeters - ridden) < 0.01)
+        // Without breaks it's still one piece.
+        var whole = first
+        whole.segmentStarts = nil
+        let oneXml = try #require(GPXExporter.gpx(from: whole))
+        #expect(oneXml.components(separatedBy: "<trkseg>").count == 2)
+    }
+
+    @Test func aTrailingEmptySegmentStoresNoBreak() throws {
+        let r = try GPXImporter.importRoute(from: gpx(
+            "<trk><trkseg>\(pt(50.0, 14.0))\(pt(50.0, 14.01))</trkseg><trkseg/></trk>"), filename: nil)
+        #expect(r.segmentStarts == nil)
+    }
+
+    @Test func aRouteWinsOverASegmentedTrackAndDropsItsBreaks() throws {
+        let r = try GPXImporter.importRoute(from: gpx("""
+            <rte><rtept lat="50.0" lon="14.0"/><rtept lat="50.1" lon="14.0"/></rte>\
+            <trk><trkseg>\(pt(49.0, 14.0))</trkseg><trkseg>\(pt(49.5, 14.0))</trkseg></trk>
+            """), filename: nil)
+        #expect(r.kind == .waypoints && r.segmentStarts == nil)
+        #expect(abs(r.totalDistanceMeters - GPXGeometry.haversine(c(50.0, 14.0), c(50.1, 14.0))) < 0.01)
+    }
+
+    @Test func gapBetweenTracksIsNotCounted() throws {
+        let r = try GPXImporter.importRoute(from: gpx("""
+            <trk><trkseg>\(pt(50.0, 14.0))\(pt(50.0, 14.01))</trkseg></trk>\
+            <trk><trkseg>\(pt(50.1, 14.0))\(pt(50.1, 14.01))</trkseg></trk>
+            """), filename: "two.gpx")
+        #expect(abs(r.totalDistanceMeters - ridden) < 0.01)
+        #expect(r.segmentStarts == [2])
+    }
+
+    @Test func editingTheTrackPointsDropsTheBreaks() throws {
+        let r = try GPXImporter.importRoute(from: gpx("""
+            <trk><trkseg>\(pt(50.0, 14.0))\(pt(50.0, 14.01))</trkseg>\
+            <trkseg>\(pt(50.1, 14.0))\(pt(50.1, 14.01))</trkseg></trk>
+            """), filename: "gap.gpx")
+        let store = SavedRoutesStore(defaults: UserDefaults(suiteName: "test.routes.\(UUID().uuidString)")!)
+        store.add(r)
+        #expect(store.route(id: r.id)?.segmentStarts == [2])
+        // Indices no longer match the edited list, so they must not survive.
+        store.updatePoints(id: r.id, points: Array(r.points.dropFirst()))
+        #expect(store.route(id: r.id)?.segmentStarts == nil)
+    }
+
+    @Test func oneSegmentAndRoutesMeasureTheWholeLine() throws {
+        let line = GPXGeometry.pathLength([c(50.0, 14.0), c(50.0, 14.01), c(50.1, 14.01)])
+        let trk = try GPXImporter.importRoute(from: gpx(
+            "<trk><trkseg>\(pt(50.0, 14.0))\(pt(50.0, 14.01))\(pt(50.1, 14.01))</trkseg></trk>"), filename: nil)
+        #expect(abs(trk.totalDistanceMeters - line) < 0.01)
+        let rte = try GPXImporter.importRoute(from: gpx(
+            "<rte><rtept lat=\"50.0\" lon=\"14.0\"/><rtept lat=\"50.0\" lon=\"14.01\"/><rtept lat=\"50.1\" lon=\"14.01\"/></rte>"),
+            filename: nil)
+        #expect(abs(rte.totalDistanceMeters - line) < 0.01)
+    }
+}

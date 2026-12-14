@@ -8,7 +8,9 @@
 //  route — including a recorded free ride — to the filesystem / share
 //  sheet.
 //
-//  Shape: a single `<trk>` with one `<trkseg>` of `<trkpt lat lon>`
+//  Shape: a single `<trk>` with one `<trkseg>` per recorded piece (a
+//  track imported with recording gaps keeps them, so a re-import measures
+//  the same length; everything else is one `<trkseg>`) of `<trkpt lat lon>`
 //  elements, each carrying an optional `<name>` when the RoutePoint has
 //  one. SavedRoute holds coordinates (+ optional names) only — no
 //  per-point elevation / time / speed — so those GPX fields are
@@ -50,12 +52,13 @@ enum GPXExporter {
     ///     tests).
     /// - Returns: the full GPX XML, or `nil` when the route has no points.
     static func gpx(from route: SavedRoute, now: Date = Date()) -> String? {
-        gpx(points: route.points, trackName: route.name, now: now)
+        gpx(points: route.points, trackName: route.name, segmentStarts: route.segmentStarts ?? [], now: now)
     }
 
     /// Core serialiser over a raw point list (the testable seam — the
     /// Python mirror calls the equivalent of this).
-    static func gpx(points: [RoutePoint], trackName: String, now: Date = Date()) -> String? {
+    static func gpx(points: [RoutePoint], trackName: String, segmentStarts: [Int] = [],
+                    now: Date = Date()) -> String? {
         guard !points.isEmpty else { return nil }
 
         var xml = ""
@@ -73,8 +76,10 @@ enum GPXExporter {
 
         xml += "  <trk>\n"
         xml += "    <name>\(escape(trackName))</name>\n"
+        let breaks = Set(segmentStarts)
         xml += "    <trkseg>\n"
-        for p in points {
+        for (i, p) in points.enumerated() {
+            if i > 0, breaks.contains(i) { xml += "    </trkseg>\n    <trkseg>\n" }
             xml += trkpt(p)
         }
         xml += "    </trkseg>\n"

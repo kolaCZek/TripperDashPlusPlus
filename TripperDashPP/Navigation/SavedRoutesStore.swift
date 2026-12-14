@@ -92,6 +92,7 @@ final class SavedRoutesStore {
                                  kind: route.kind,
                                  points: route.points,
                                  totalDistanceMeters: route.totalDistanceMeters,
+                                 segmentStarts: route.segmentStarts,
                                  sourceFilename: route.sourceFilename,
                                  createdAt: old.createdAt)
         persist()
@@ -157,6 +158,10 @@ final class SavedRoutesStore {
             return
         }
         routes[idx].points = points
+        // ponytail: an edit drops the recording-gap breaks (their indices no
+        // longer match), so an edited multi-segment track is re-measured and
+        // exported as one piece; remap the breaks if riders edit such tracks.
+        routes[idx].segmentStarts = nil
         routes[idx].totalDistanceMeters =
             GPXGeometry.pathLength(points.map(\.coordinate))
         persist()

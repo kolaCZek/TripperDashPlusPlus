@@ -56,8 +56,20 @@
 <div class="page">
   <div class="col">
     <nav class="jump" aria-label="Sections">
-      <a href="#in-testing">In testing</a><a href="#released">Released</a>
+      <a href="#in-progress">In progress</a><a href="#in-testing">In testing</a><a href="#released">Released</a>
     </nav>
+    <section class="rel" aria-labelledby="in-progress">
+      <h2 id="in-progress">In progress</h2>
+      <p class="rel-intro">Finished and merged for the next version, but not in any build yet.</p>
+      <article class="ver" aria-labelledby="v1-4-0">
+        <h3 id="v1-4-0">1.4.0</h3>
+        <p class="when">Next version</p>
+      <h4>🧭 Navigation</h4>
+      <ul>
+        <li><strong>Fixed:</strong> an imported GPX track recorded in several pieces (GPS lost, a pause) showed a length that included a straight line across each gap. Only the recorded pieces count now, and exporting the route keeps the pieces, so importing it again shows the same length. Routes imported before keep their old figure until imported again.</li>
+      </ul>
+      </article>
+    </section>
     <section class="rel" aria-labelledby="in-testing">
       <h2 id="in-testing">In testing</h2>
       <p class="rel-intro">In the TestFlight beta, not on the App Store yet. <a href="https://testflight.apple.com/join/QxnDKhMT">Join the beta</a>.</p>

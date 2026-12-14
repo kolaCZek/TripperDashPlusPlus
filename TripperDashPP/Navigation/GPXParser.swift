@@ -12,7 +12,10 @@
 //                        ≤ threshold points → RouteKind.waypoints (real
 //                        stops, dash shows next-stop ETA); more → .track.
 //    2. <trk><trkseg><trkpt> — a recorded track (all segments
-//                        concatenated in document order) → .track
+//                        concatenated in document order) → .track. The
+//                        jump between two segments (a recording gap) is
+//                        not counted in the track's length, and the
+//                        breaks are kept for export.
 //    3. <wpt>          — standalone waypoints → RouteKind.waypoints
 //
 //  Rationale for the priority: a dense <trk> (or a long <rte>) describes
@@ -38,6 +41,9 @@ struct ParsedGPX {
     var kind: RouteKind
     /// Full, un-reduced ordered points exactly as they appeared.
     var rawPoints: [RoutePoint]
+    /// Indices in `rawPoints` where a later `<trkseg>` starts. The step
+    /// into each is a recording gap, not ridden road. Empty unless a track.
+    var segmentStarts: [Int] = []
 }
 
 enum GPXImportError: LocalizedError {
@@ -86,8 +92,15 @@ enum GPXImporter {
         let parsed = try parse(data: data, filenameFallback: filename)
         guard !parsed.rawPoints.isEmpty else { throw GPXImportError.noUsablePoints }
 
-        // Distance is always measured on the FULL trace, before reduction.
-        let fullDistance = GPXGeometry.pathLength(parsed.rawPoints.map(\.coordinate))
+        // Distance is always measured on the FULL trace, before reduction,
+        // per recorded segment: the straight line across a recording gap
+        // (GPS lost, pause, a second <trk>) isn't counted: it wasn't
+        // recorded, and the road under it is unknown. The breaks are
+        // saved too, so an export writes the same segments back.
+        // A trailing empty <trkseg> leaves a break at the end: drop it.
+        let starts = parsed.segmentStarts.filter { $0 < parsed.rawPoints.count }
+        let fullDistance = GPXGeometry.pathLength(parsed.rawPoints.map(\.coordinate),
+                                                  segmentStarts: starts)
 
         // Both kinds keep their FULL point set now: sparse `<wpt>` stops
         // are all real destinations, and a dense `<trk>` trace is preserved
@@ -103,6 +116,7 @@ enum GPXImporter {
                           kind: parsed.kind,
                           points: points,
                           totalDistanceMeters: fullDistance,
+                          segmentStarts: starts.isEmpty ? nil : starts,
                           sourceFilename: filename)
     }
 
@@ -129,12 +143,14 @@ enum GPXImporter {
         // 2026-08) — only the count, exactly as the planner does it.
         let kind: RouteKind
         let pts: [RoutePoint]
+        var segmentStarts: [Int] = []
         if !delegate.routePoints.isEmpty {
             kind = delegate.routePoints.count <= RoutePoint.editableListThreshold
                 ? .waypoints : .track
             pts = delegate.routePoints
         } else if !delegate.trackPoints.isEmpty {
             kind = .track; pts = delegate.trackPoints
+            segmentStarts = delegate.segmentStarts
         } else {
             kind = .waypoints; pts = delegate.waypoints
         }
@@ -144,7 +160,7 @@ enum GPXImporter {
             .replacingOccurrences(of: "_", with: " ")
         let name = delegate.bestName(fallback: fallback)
 
-        return ParsedGPX(name: name, kind: kind, rawPoints: pts)
+        return ParsedGPX(name: name, kind: kind, rawPoints: pts, segmentStarts: segmentStarts)
     }
 }
 
@@ -157,6 +173,9 @@ private final class GPXParserDelegate: NSObject, XMLParserDelegate {
     var waypoints: [RoutePoint] = []
     var routePoints: [RoutePoint] = []
     var trackPoints: [RoutePoint] = []
+    /// `trackPoints` index of each `<trkseg>` that starts after earlier
+    /// track points (a second `<trk>` included).
+    var segmentStarts: [Int] = []
 
     // Name candidates, by source (most-specific first when chosen).
     private var metadataName: String?
@@ -193,6 +212,11 @@ private final class GPXParserDelegate: NSObject, XMLParserDelegate {
             section = .route
         case "trk":
             section = .track
+        case "trkseg":
+            // An empty segment adds no point, so a repeated index is skipped.
+            if !trackPoints.isEmpty, segmentStarts.last != trackPoints.count {
+                segmentStarts.append(trackPoints.count)
+            }
         case "wpt", "rtept", "trkpt":
             currentLat = attributeDict.firstValue("lat").flatMap(Double.init)
             currentLon = attributeDict.firstValue("lon").flatMap(Double.init)
@@ -377,6 +401,16 @@ enum GPXGeometry {
         let dλ = (b.longitude - a.longitude) * .pi / 180
         let h = sin(dφ/2) * sin(dφ/2) + cos(φ1) * cos(φ2) * sin(dλ/2) * sin(dλ/2)
         return R * 2 * atan2(sqrt(h), sqrt(1 - h))
+    }
+
+    /// Length of a recorded track split at `segmentStarts` (indices where a
+    /// later piece starts): the jump into each piece is not counted. Starts
+    /// outside `coords` are ignored; the rest are sorted, not trusted.
+    static func pathLength(_ coords: [CLLocationCoordinate2D], segmentStarts: [Int]) -> Double {
+        let cuts = [0] + segmentStarts.filter { $0 > 0 && $0 < coords.count }.sorted() + [coords.count]
+        return zip(cuts, cuts.dropFirst()).reduce(0.0) { sum, piece in
+            piece.0 < piece.1 ? sum + pathLength(Array(coords[piece.0..<piece.1])) : sum
+        }
     }
 
     /// Sum of segment lengths along an ordered coordinate list, metres.
