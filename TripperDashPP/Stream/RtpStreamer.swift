@@ -285,12 +285,15 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
 
     /// Stop sending: later NALs are packetized and counted as dropped.
     func end() {
+        // Called twice per stream (`stop()`, then `deinit`): only the first,
+        // live one logs, or a NAL flushed in between shows as a phantom stream.
         let (pending, left): (TimeInterval?, (StreamStats, UInt64)?) = lock.withLock {
+            let live = connection != nil
             connection = nil
             onFrame = nil
-            let left = stats.frames > 0 ? (stats, counters.packetsDropped) : nil
+            let left = live && stats.frames > 0 ? (stats, counters.packetsDropped) : nil
             stats = StreamStats()
-            return (lastFrameUptime.map { ProcessInfo.processInfo.systemUptime - $0 }, left)
+            return (live ? lastFrameUptime.map { ProcessInfo.processInfo.systemUptime - $0 } : nil, left)
         }
         // A stage that never recovered (e.g. the encoder silently stopped
         // emitting) never reaches `handle`, so its gap is only visible here.
