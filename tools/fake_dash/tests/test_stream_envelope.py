@@ -79,7 +79,9 @@ def test_per_frame_lerps_match_target_fps():
     the map's turning and zooming."""
     src = _src("Map/MapViewSource.swift")
     fps = int(re.search(r"let targetFps = (\d+)", src).group(1))
-    heading = float(re.search(r"private func updateHeading\(\) \{\s*let factor: Double = ([\d.]+)", src).group(1))
+    # The heading lerp is the slow/compass path; while moving the rotation
+    # follows `RiderGlide` instead.
+    heading = float(re.search(r"private func updateHeading\(\) \{.*?let factor: Double = ([\d.]+)", src, re.S).group(1))
     zin, zout = map(float, re.search(r"zoomingIn \? ([\d.]+) : ([\d.]+)", src).groups())
     revert = float(re.search(r"zoomBiasRevertFactor: CGFloat = ([\d.]+)", src).group(1))
     per_s = lambda f: 1 - (1 - f) ** fps

@@ -127,7 +127,7 @@ class SwiftWiring(unittest.TestCase):
         self.assertLess(filt, body.index("Self.trafficRerouteDecision("))
 
     def test_course_only_while_moving(self):
-        self.assertIn("if fix.course >= 0, fix.speed >= courseMinSpeed { travelCourse = (fix.course, .now) }",
+        self.assertIn("if let course = fix.usableCourse { travelCourse = (course, .now) }",
                       decl_body(self.nav, "func ingest(fix: Fix)"))
         # Forgotten after a while (review 2: turned round slowly in a forecourt).
         fresh = decl_body(self.nav, "private var freshCourse")

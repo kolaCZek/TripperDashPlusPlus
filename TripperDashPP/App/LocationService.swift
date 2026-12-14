@@ -55,9 +55,17 @@ nonisolated struct Fix: Sendable, Equatable {
         timestamp = loc.timestamp
     }
 
-    /// Memberwise init. Was used by the since-removed motion interpolator to
-    /// synthesize a display `Fix` at an extrapolated coordinate while carrying
-    /// the real GPS-derived speed/course forward; no callers remain.
+    /// ~11 km/h: below this the GPS course-over-ground is dominated by fix
+    /// jitter. The one threshold for the map rotation and the navigator.
+    static let courseMinSpeed: CLLocationSpeed = 3
+
+    /// The course when it can steer (moving and known), else nil.
+    var usableCourse: CLLocationDirection? {
+        speed >= Self.courseMinSpeed && course >= 0 ? course : nil
+    }
+
+    /// Memberwise init. `MapViewSource` uses it to draw the rider at the
+    /// `RiderGlide` position while carrying the real fix's speed/course.
     init(coordinate: CLLocationCoordinate2D,
          altitude: CLLocationDistance,
          horizontalAccuracy: CLLocationAccuracy,
