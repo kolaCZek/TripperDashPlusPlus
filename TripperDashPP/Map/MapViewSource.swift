@@ -583,7 +583,7 @@ final class MapViewSource: NSObject, FrameSource {
         onFrame = nil
         lastBuffer = nil
         // The partial window (at most once: it resets the counters it tests).
-        if frameIndex % 60 != 0 && renderedFrames + reusedFrames > 0 { logTickWindow() }
+        if renderedFrames + reusedFrames > 0 { logTickWindow() }
         log.info("MapViewSource stopped after \(self.frameIndex) frames")
     }
 
