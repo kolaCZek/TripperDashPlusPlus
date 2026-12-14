@@ -1404,7 +1404,13 @@ extension MapViewSource {
         frameIndex &+= 1
         if frameIndex % 60 == 0 {
             let state = UIApplication.shared.applicationState.rawValue
-            log.info("frame tick #\(self.frameIndex, privacy: .public) (appState=\(state, privacy: .public)), render avg \(self.renderSumMs / max(1, self.renderedFrames), privacy: .public) max \(self.renderMaxMs, privacy: .public) ms, reused \(self.reusedFrames, privacy: .public)/60, main max \(self.mainMaxUs, privacy: .public) µs, tick late max \(self.tickLateMaxMs, privacy: .public) ms (\(Self.buildConfig, privacy: .public))")
+            // Battery monitoring is on for the session (`DeviceTelemetry`);
+            // level -1 = unknown, logged as -100%. Thermal: 0 nominal … 3 critical (iOS throttles
+            // the CPU from 2, which stretches `render`).
+            let battery = Int((UIDevice.current.batteryLevel * 100).rounded())
+            let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
+            let thermal = ProcessInfo.processInfo.thermalState.rawValue
+            log.info("frame tick #\(self.frameIndex, privacy: .public) (appState=\(state, privacy: .public)), render avg \(self.renderSumMs / max(1, self.renderedFrames), privacy: .public) max \(self.renderMaxMs, privacy: .public) ms, reused \(self.reusedFrames, privacy: .public)/60, main max \(self.mainMaxUs, privacy: .public) µs, tick late max \(self.tickLateMaxMs, privacy: .public) ms, battery \(battery, privacy: .public)%\(charging ? " charging" : "", privacy: .public), thermal \(thermal, privacy: .public) (\(Self.buildConfig, privacy: .public))")
             renderSumMs = 0; renderMaxMs = 0; renderedFrames = 0; reusedFrames = 0; mainMaxUs = 0; tickLateMaxMs = 0
         }
         onFrame?(buffer, pts)
