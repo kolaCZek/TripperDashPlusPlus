@@ -340,6 +340,8 @@ final class MapViewSource: NSObject, FrameSource {
     private var renderSumMs = 0, renderMaxMs = 0, renderedFrames = 0, reusedFrames = 0
     /// Longest main-actor share of a rendered tick (snapshot + apply), µs.
     private var mainMaxUs = 0
+    /// Most a tick started after its slot on the 1/targetFps grid, ms.
+    private var tickLateMaxMs = 0
 
     private struct CacheKey: Equatable {
         var id: ObjectIdentifier?
@@ -558,6 +560,7 @@ final class MapViewSource: NSObject, FrameSource {
         self.lastBuffer = nil
         self.frameDirty = true
         self.renderSumMs = 0; self.renderMaxMs = 0; self.renderedFrames = 0; self.reusedFrames = 0; self.mainMaxUs = 0
+        self.tickLateMaxMs = 0
         self.streamStartMediaTime = CACurrentMediaTime()
         preparePool()
         subscribeLocation()
@@ -1304,6 +1307,10 @@ extension MapViewSource {
                     }
                 }
                 lastTickAt = tickAt
+                // Late against its slot (incl. the half-interval guard); a
+                // tick that skipped whole slots shows as `render stall`.
+                let lateMs = Int((tickAt - deadline) / .milliseconds(1))
+                if let self { self.tickLateMaxMs = max(self.tickLateMaxMs, lateMs) }
                 await self?.tickOnMain()
                 deadline += interval
                 let now = clock.now
@@ -1397,8 +1404,8 @@ extension MapViewSource {
         frameIndex &+= 1
         if frameIndex % 60 == 0 {
             let state = UIApplication.shared.applicationState.rawValue
-            log.info("frame tick #\(self.frameIndex, privacy: .public) (appState=\(state, privacy: .public)), render avg \(self.renderSumMs / max(1, self.renderedFrames), privacy: .public) max \(self.renderMaxMs, privacy: .public) ms, reused \(self.reusedFrames, privacy: .public)/60, main max \(self.mainMaxUs, privacy: .public) µs (\(Self.buildConfig, privacy: .public))")
-            renderSumMs = 0; renderMaxMs = 0; renderedFrames = 0; reusedFrames = 0; mainMaxUs = 0
+            log.info("frame tick #\(self.frameIndex, privacy: .public) (appState=\(state, privacy: .public)), render avg \(self.renderSumMs / max(1, self.renderedFrames), privacy: .public) max \(self.renderMaxMs, privacy: .public) ms, reused \(self.reusedFrames, privacy: .public)/60, main max \(self.mainMaxUs, privacy: .public) µs, tick late max \(self.tickLateMaxMs, privacy: .public) ms (\(Self.buildConfig, privacy: .public))")
+            renderSumMs = 0; renderMaxMs = 0; renderedFrames = 0; reusedFrames = 0; mainMaxUs = 0; tickLateMaxMs = 0
         }
         onFrame?(buffer, pts)
     }

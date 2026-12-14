@@ -213,11 +213,8 @@ final class RtpStreamer {
         let now = Date()
         let dt = max(now.timeIntervalSince(lastTickAt), 0.001)
         let c = pipe.takeWindow()
-        let fps = Double(c.windowNALs) / dt
+        let fps = Double(c.windowFrames) / dt
         let kbps = Double(c.windowBytes * 8) / dt / 1000.0
-        // We count *NALs* per second here; for the dashboard this is a
-        // close enough proxy for fps because parameter sets are rare
-        // compared to coded slices. A bit of overcounting is fine.
         metrics.encodedFps = fps
         metrics.kbpsOut = kbps
         metrics.packetsSent = c.packetsSent
@@ -235,14 +232,15 @@ final class RtpStreamer {
 /// fragments), and any of them queued behind a tile bake would delay the
 /// stream.
 ///
-/// `@unchecked Sendable`: `connection`, `onFrame`, `counters`, `failedRun` and
+/// `@unchecked Sendable`: `connection`, `onFrame`, `counters`, `stats`, `failedRun` and
 /// `lastFrameUptime` are only touched under `lock`; `packetizer` is not locked and is only used from
 /// `handle`, which runs on the one serial `sendQueue`.
 nonisolated final class RtpSendPipe: @unchecked Sendable {
 
     nonisolated struct Counters: Sendable {
         /// Reset by every `takeWindow` (the 1 Hz fps / kbps window).
-        var windowNALs: UInt64 = 0
+        /// Coded frames (IDR / non-IDR), not parameter sets.
+        var windowFrames: UInt64 = 0
         var windowBytes: UInt64 = 0
         /// Cumulative since `begin`.
         var packetsSent: UInt64 = 0
@@ -257,6 +255,7 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
     private var connection: NWConnection?
     private var onFrame: (@Sendable () -> Void)?
     private var counters = Counters()
+    private var stats = StreamStats()
     /// Failed datagram sends in a row: the log gets the first and a count,
     /// not one line per datagram through a Wi-Fi blip.
     private var failedRun: UInt64 = 0
@@ -279,6 +278,7 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
             self.connection = connection
             self.onFrame = onFrame
             counters = Counters()
+            stats = StreamStats()
             lastFrameUptime = nil
         }
     }
@@ -301,7 +301,7 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
     func takeWindow() -> Counters {
         lock.withLock {
             let snapshot = counters
-            counters.windowNALs = 0
+            counters.windowFrames = 0
             counters.windowBytes = 0
             return snapshot
         }
@@ -338,19 +338,28 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
         )
 
         let now = ProcessInfo.processInfo.systemUptime
-        let (link, frameGap): ((connection: NWConnection?, onFrame: (@Sendable () -> Void)?), TimeInterval?) = lock.withLock {
-            counters.windowNALs += 1
+        let (link, frameGap, window): ((connection: NWConnection?, onFrame: (@Sendable () -> Void)?), TimeInterval?, String?) = lock.withLock {
             if isIDR { counters.idrCount += 1 }
             counters.nalsEmitted += 1
             var gap: TimeInterval?
+            var window: String?
             if isFrame {
                 if let last = lastFrameUptime { gap = now - last }
                 lastFrameUptime = now
+                counters.windowFrames += 1
+                stats.addFrame(bytes: nal.bytes.count, packets: datagrams.count, isIDR: isIDR, encodeMs: nal.encodeMs)
+                if stats.frames >= StreamStats.windowFrames {
+                    window = "\(stats.line), \(counters.packetsDropped) dropped total"
+                    stats = StreamStats()
+                }
             }
-            return ((connection: connection, onFrame: onFrame), gap)
+            return ((connection: connection, onFrame: onFrame), gap, window)
         }
         if let frameGap, frameGap > Self.rtpGapLogSeconds {
             log.notice("rtp gap \(Int(frameGap * 1000), privacy: .public) ms")
+        }
+        if let window {
+            log.info("rtp \(window, privacy: .public)")
         }
 
         for datagram in datagrams {
@@ -369,6 +378,7 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
             return
         }
         lock.withLock { counters.windowBytes += UInt64(datagram.bytes.count) }
+        let sentAt = ProcessInfo.processInfo.systemUptime
         connection.send(content: datagram.bytes, completion: .contentProcessed { err in
             if let err {
                 let first = self.lock.withLock { () -> Bool in
@@ -380,8 +390,10 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
                     self.log.warning("UDP send failed (seq=\(datagram.sequence)): \(err.localizedDescription, privacy: .public)")
                 }
             } else {
+                let sendMs = Int((ProcessInfo.processInfo.systemUptime - sentAt) * 1000)
                 let run = self.lock.withLock { () -> UInt64 in
                     self.counters.packetsSent += 1
+                    self.stats.sendMsMax = max(self.stats.sendMsMax, sendMs)
                     defer { self.failedRun = 0 }
                     return self.failedRun
                 }
@@ -390,5 +402,35 @@ nonisolated final class RtpSendPipe: @unchecked Sendable {
                 }
             }
         })
+    }
+}
+
+/// Per-frame stream numbers for issue #304, logged as one `rtp …` line every
+/// `windowFrames` coded frames (15 s at 4 fps) next to `frame tick`.
+nonisolated struct StreamStats: Sendable {
+    static let windowFrames = 60
+
+    var frames = 0, idrFrames = 0
+    var bytesSum = 0, bytesMax = 0, idrBytesMax = 0
+    /// Datagrams per frame: the burst one frame puts on Wi-Fi at once.
+    var packetsMax = 0
+    var encodeMsSum = 0, encodeMsMax = 0
+    /// Longest `send` → `.contentProcessed` of a datagram: Wi-Fi backlog.
+    var sendMsMax = 0
+
+    mutating func addFrame(bytes: Int, packets: Int, isIDR: Bool, encodeMs: Int) {
+        frames += 1
+        bytesSum += bytes
+        bytesMax = max(bytesMax, bytes)
+        if isIDR { idrFrames += 1; idrBytesMax = max(idrBytesMax, bytes) }
+        packetsMax = max(packetsMax, packets)
+        encodeMsSum += encodeMs
+        encodeMsMax = max(encodeMsMax, encodeMs)
+    }
+
+    var line: String {
+        let n = max(1, frames)
+        return "\(frames) frames (\(idrFrames) IDR), bytes avg \(bytesSum / n) max \(bytesMax) IDR max \(idrBytesMax), "
+            + "packets max \(packetsMax), encode avg \(encodeMsSum / n) max \(encodeMsMax) ms, send max \(sendMsMax) ms"
     }
 }

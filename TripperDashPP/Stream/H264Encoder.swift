@@ -57,6 +57,8 @@ nonisolated struct EncodedNAL: @unchecked Sendable {
     let bytes: Data            // RAW NAL — no start code, no length prefix
     let timestamp: CMTime
     let isKeyframe: Bool
+    /// Frame NALs: ms from `encode` to the encoder's output. 0 otherwise.
+    var encodeMs = 0
 
     var nalType: UInt8 {
         bytes.first.map { $0 & 0x1F } ?? 0
@@ -86,6 +88,9 @@ final class H264Encoder {
     /// when iOS suspends the app the encoder fails at the frame rate until we
     /// rebuild the session, and we don't want to spam the log file.
     private var consecutiveEncodeErrors = 0
+    /// Frames the encoder dropped in a row (callback thread only): the log
+    /// gets the first and a count, not one line per frame.
+    private var droppedRun = 0
 
     init(
         width: Int32 = 526,
@@ -215,6 +220,7 @@ final class H264Encoder {
             pendingForceKeyframe = false
         }
         var infoFlags = VTEncodeInfoFlags()
+        let submittedAt = ProcessInfo.processInfo.systemUptime
         let status = VTCompressionSessionEncodeFrame(
             session,
             imageBuffer: pixelBuffer,
@@ -222,8 +228,9 @@ final class H264Encoder {
             duration: CMTime(value: 1, timescale: fps),
             frameProperties: frameProperties as CFDictionary,
             infoFlagsOut: &infoFlags
-        ) { [weak self] status, _, sampleBuffer in
-            self?.handleEncoded(status: status, sampleBuffer: sampleBuffer)
+        ) { [weak self] status, flags, sampleBuffer in
+            self?.handleEncoded(status: status, flags: flags, sampleBuffer: sampleBuffer,
+                                encodeMs: Int((ProcessInfo.processInfo.systemUptime - submittedAt) * 1000))
         }
         if status != noErr {
             consecutiveEncodeErrors += 1
@@ -246,7 +253,16 @@ final class H264Encoder {
 
     // MARK: - Callback
 
-    private func handleEncoded(status: OSStatus, sampleBuffer: CMSampleBuffer?) {
+    private func handleEncoded(status: OSStatus, flags: VTEncodeInfoFlags, sampleBuffer: CMSampleBuffer?, encodeMs: Int) {
+        if flags.contains(.frameDropped) {
+            droppedRun += 1
+            if droppedRun == 1 { log.notice("encoder dropped a frame") }
+            return
+        }
+        if droppedRun > 0 {
+            log.notice("encoder frames back after \(self.droppedRun, privacy: .public) dropped")
+            droppedRun = 0
+        }
         guard status == noErr, let sampleBuffer, CMSampleBufferDataIsReady(sampleBuffer) else {
             return
         }
@@ -313,7 +329,7 @@ final class H264Encoder {
             case 8: kind = .pps
             default: kind = .other(nalType)
             }
-            onNAL?(EncodedNAL(kind: kind, bytes: bytes, timestamp: pts, isKeyframe: isKey))
+            onNAL?(EncodedNAL(kind: kind, bytes: bytes, timestamp: pts, isKeyframe: isKey, encodeMs: encodeMs))
         }
     }
 
