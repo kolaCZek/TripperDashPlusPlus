@@ -54,8 +54,8 @@ struct RouteProjectionTests {
             for len in [27.0, 40, 65, 110, 150, 400] {
                 for deg in stride(from: 0.0, to: 360, by: 5) {
                     let b = CGPoint(x: a.x + len * cos(deg * .pi / 180), y: a.y + len * sin(deg * .pi / 180))
-                    let c = MapViewSource.trackBackPillCenter(from: a, to: b, size: size, ring: ring,
-                                                              frame: frame, bottomZone: bottom)
+                    let c = MapFrame.trackBackPillCenter(from: a, to: b, size: size, ring: ring,
+                                                         frame: frame, bottomZone: bottom)
                     let pill = CGRect(x: c.x - w / 2, y: c.y - 14, width: w, height: 28)
                     let gap = hypot(max(abs(c.x - a.x) - w / 2, 0), max(abs(c.y - a.y) - 14, 0))
                     #expect(gap >= ring - 0.01, "on the puck: len \(len) at \(deg)°")
