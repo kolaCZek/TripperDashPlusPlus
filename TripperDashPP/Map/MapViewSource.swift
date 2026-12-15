@@ -629,6 +629,18 @@ final class MapViewSource: NSObject, FrameSource {
         }
     }
 
+    /// Follow track: the fine (z=16) corridor along `coords`, which is what
+    /// the dash draws up to ~65 km/h (z=15 only above). Installed empty at
+    /// once; `extendTileCache` bakes it ahead of the rider, like navigation's
+    /// fine layer (`buildFineLayer`, which needs an MKRoute).
+    func startFollowedTrackFineLayer(_ coords: [CLLocationCoordinate2D]) {
+        let fine = RouteTileCache(style: routeTileCache?.style ?? currentStyle,
+                                  zoom: Self.fineLayerZoom, gridSide: 7,
+                                  bakeAheadMeters: 2000, bakesLateralRows: false)
+        fine.followTrack(coords)
+        fineTileCache = fine
+    }
+
     /// Bake the coarse overview layer (z=13) the first time the renderer
     /// selects `.coarse` and it is missing. Coarse is only picked below
     /// ~0.77× zoom, which autozoom never reaches (floor 0.8) — only a
@@ -771,6 +783,7 @@ final class MapViewSource: NSObject, FrameSource {
         if currentRoute == nil, let old = routeTileCache, old.tiles.isEmpty || old.followsTrack, old.style != style {
             let fresh = RouteTileCache(style: style)
             if old.followsTrack { fresh.followTrack(fullRouteCoords) }
+            let followed = old.followsTrack ? fullRouteCoords : []
             Task { @MainActor in
                 if let c = lastFix?.coordinate {
                     await fresh.ensurePositionFallback(near: c)
@@ -780,6 +793,8 @@ final class MapViewSource: NSObject, FrameSource {
                       fresh.positionFallbackTile != nil || old.positionFallbackTile == nil else { return }
                 routeTileCache = fresh
                 lastPositionFallbackAt = nil
+                // The z=16 corridor is in the old palette too.
+                if !followed.isEmpty { startFollowedTrackFineLayer(followed) }
             }
         }
         // Not navigating yet: nothing to re-bake. The next prerender (when

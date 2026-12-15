@@ -138,6 +138,12 @@ def test_followed_track_bakes_its_corridor_ahead_of_the_rider_like_navigation():
     assert install.index("emptyCache.followTrack(track)") < install.index("mapViewSource.setTileCache(emptyCache)")
     # Free ride has no navigator ingest: the fix subscription tops the window up.
     assert "if self?.trackProjection != nil { self?.mapViewSource.extendTileCache(near: fix.coordinate) }" in install
+    # The dash draws z=16 up to ~65 km/h: the fine corridor is a followed track too.
+    assert "if track.count > 1 { mapViewSource.startFollowedTrackFineLayer(track) }" in install
+    assert install.index("mapViewSource.setTileCache(emptyCache)") < install.index("startFollowedTrackFineLayer(track)")
+    fine = decl_body(_src("Map/MapViewSource.swift"), "func startFollowedTrackFineLayer(")
+    assert "zoom: Self.fineLayerZoom, gridSide: 7" in fine and "fine.followTrack(coords)" in fine
+    assert "bakeAnchors" not in fine and "prerender" not in fine
 
 
 def test_followed_track_corridor_survives_a_palette_switch():
@@ -146,3 +152,4 @@ def test_followed_track_corridor_survives_a_palette_switch():
     assert "old.tiles.isEmpty || old.followsTrack" in body
     assert "if old.followsTrack { fresh.followTrack(fullRouteCoords) }" in body
     assert "await fresh.extend(near: c)" in body
+    assert "if !followed.isEmpty { startFollowedTrackFineLayer(followed) }" in body

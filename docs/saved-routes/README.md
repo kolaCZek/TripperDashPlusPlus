@@ -215,7 +215,8 @@ Maps can't route (dirt, off-road):
   track is baked **ahead of the rider** (the rolling `RouteTileCache.extend`,
   ~5 km ahead, as in navigation), from wherever they join it, while they are
   within ~3 km of the track. Nothing is downloaded in advance for the whole
-  track (the OSM tile policy forbids bulk pre-fetching), so with no signal the
+  track (the OSM tile policy forbids bulk pre-fetching; the z=16 layer the
+  dash draws up to ~65 km/h is baked the same way), so with no signal the
   line and the position stay and the map is whatever the 30-day tile cache
   holds. Rides against the track's direction only get the tile round the rider.
 - Not connected: the tap connects to the saved bike (or the demo link)

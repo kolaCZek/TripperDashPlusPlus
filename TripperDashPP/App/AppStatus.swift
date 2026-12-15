@@ -945,6 +945,7 @@ final class AppStatus {
         // free-ride fix subscription if that is ever wanted.
         clearWeather()
         mapViewSource.setTileCache(emptyCache)
+        if track.count > 1 { mapViewSource.startFollowedTrackFineLayer(track) }
 
         // Free-ride has no route corridor to prefetch along, so cameras and
         // speed limits are fetched AROUND the rider instead, and again each
