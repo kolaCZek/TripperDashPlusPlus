@@ -2541,22 +2541,27 @@ nonisolated extension MapFrame {
     private func drawTrackBackLine(into ctx: CGContext, from a: CGPoint, to b: CGPoint, label: String) {
         let len = hypot(b.x - a.x, b.y - a.y)
         guard len > 1 else { return }
-        // Start clear of the chevron: in 3D the puck is drawn before this.
-        let a0 = CGPoint(x: a.x + (b.x - a.x) * min(14, len) / len, y: a.y + (b.y - a.y) * min(14, len) / len)
-        ctx.saveGState()
-        ctx.setLineCap(.butt)
-        ctx.setLineDash(phase: 0, lengths: [12, 9])
-        ctx.move(to: a0); ctx.addLine(to: b)
-        ctx.setStrokeColor(currentStyle.routeCasingColor)
-        ctx.setLineWidth(8)
-        ctx.strokePath()
-        ctx.move(to: a0); ctx.addLine(to: b)
-        ctx.setStrokeColor(currentStyle.trackLineColor)
-        ctx.setLineWidth(5)
-        ctx.strokePath()
-        ctx.restoreGState()
-        let d = min(len / 2, Self.trackBackPillMaxPx)
+        let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
+        // Clear of the puck ring (in 3D the puck is drawn before this).
+        let r = 14 * puckScale + 2
+        if len > r {
+            let a0 = CGPoint(x: a.x + ux * r, y: a.y + uy * r)
+            ctx.saveGState()
+            ctx.setLineCap(.butt)
+            ctx.setLineDash(phase: 0, lengths: [12, 9])
+            ctx.move(to: a0); ctx.addLine(to: b)
+            ctx.setStrokeColor(currentStyle.routeCasingColor)
+            ctx.setLineWidth(8)
+            ctx.strokePath()
+            ctx.move(to: a0); ctx.addLine(to: b)
+            ctx.setStrokeColor(currentStyle.trackLineColor)
+            ctx.setLineWidth(5)
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
         let size = etaBubbleSize(label)
+        // Mid-line, but never on the puck (a short line: past its end).
+        let d = max(min(len / 2, Self.trackBackPillMaxPx), r + (abs(ux) * size.width + abs(uy) * size.height) / 2)
         let c = CGPoint(x: min(max(a.x + (b.x - a.x) * d / len, size.width / 2 + 4), frameSize.width - size.width / 2 - 4),
                         y: min(max(a.y + (b.y - a.y) * d / len, size.height / 2 + 4),
                                frameSize.height - Self.progressBarZoneHeight - size.height / 2))

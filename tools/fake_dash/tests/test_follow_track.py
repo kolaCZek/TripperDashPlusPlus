@@ -30,7 +30,7 @@ def test_track_is_drawn_whole_without_simplification():
 
 def test_track_is_cleared_on_stop_and_arrival():
     app = _src("App/AppStatus.swift")
-    assert "followedTrack = nil" in decl_body(app, "func stopFreeRide()")
+    assert "followedTrackName = nil" in decl_body(app, "func stopFreeRide()")
     assert "followedTrackCoords = []" in decl_body(app, "func stopFreeRide()")
     assert "mapViewSource.setFollowedTrack([])" in decl_body(app, "func stopFreeRide()")
     # Any route install (navigation, plain free ride) drops the track look.
@@ -51,7 +51,8 @@ def test_pending_follow_track_lifecycle():
     # Held awake while connecting (a pocketed phone must not stall the start),
     # cancelled by the Stop ride shortcut, and the latest tap wins.
     assert "pendingFollowTrack != nil" in decl_body(app, "func applyKeepAwake")
-    assert "pendingFollowTrack = nil" in decl_body(app, "func stopRideFromShortcut")
+    stop = decl_body(app, "func stopRideFromShortcut")
+    assert "pendingFollowTrack = nil" in stop and "if hadFollow { applyKeepAwake() }" in stop
     follow = decl_body(app, "func followTrack(")
     assert "if pendingRideRequest == .freeRide { pendingRideRequest = nil }" in follow
     assert "await wakeSleepingReconnect()" in follow
@@ -72,6 +73,9 @@ def test_back_line_uses_the_nearest_point_with_hysteresis():
     # The pill stays in the frame, above the bottom row.
     draw = decl_body(_src("Map/MapViewSource.swift"), "private func drawTrackBackLine(")
     assert "frameSize.height - Self.progressBarZoneHeight - size.height / 2" in draw
+    # ...and off the puck ring: the dashes start past it, the pill sits past it.
+    assert "let r = 14 * puckScale + 2" in draw and "if len > r {" in draw
+    assert "let d = max(min(len / 2, Self.trackBackPillMaxPx), r + " in draw
 
 
 def test_track_is_purple_and_flagged_on_both_render_paths():

@@ -772,11 +772,11 @@ final class AppStatus {
     /// button's "Stop free ride" state.
     private(set) var isFreeRiding: Bool = false
 
-    /// The saved route a free ride follows ("Follow track"): drawn on the
-    /// dash as-is, every point, no routing. nil = a plain free ride.
-    private(set) var followedTrack: SavedRoute?
-    /// Its points as coordinates, converted once at the start: the dash and
-    /// the phone HUD (re-evaluated every stats tick) read this.
+    /// The saved route a free ride follows ("Follow track"), drawn on the
+    /// dash as-is, every point, no routing: its name and its points as
+    /// coordinates, converted once at the start (the phone HUD is
+    /// re-evaluated every stats tick). nil / empty = a plain free ride.
+    private(set) var followedTrackName: String?
     private(set) var followedTrackCoords: [CLLocationCoordinate2D] = []
     /// A Follow track tapped while the dash wasn't connected; started by
     /// `observeBikeLink` once the link is up, dropped if the connect fails.
@@ -816,7 +816,7 @@ final class AppStatus {
         let alive = streamer.map { $0.state == .running || $0.state == .starting } ?? false
         guard bikeLink.state == .connected, !alive, !isFreeRiding else { return }
         isFreeRiding = true
-        followedTrack = track
+        followedTrackName = track?.name
         followedTrackCoords = track?.points.map(\.coordinate) ?? []
         installFreeRideContent()
         await startStreaming()
@@ -1114,7 +1114,7 @@ final class AppStatus {
     func stopFreeRide() {
         guard isFreeRiding else { return }
         isFreeRiding = false
-        followedTrack = nil
+        followedTrackName = nil
         followedTrackCoords = []
         trackProjection = nil
         freeRideFixSubscription = nil
@@ -2191,10 +2191,13 @@ final class AppStatus {
         let hadRequest = pendingRideRequest != nil || pendingFollowTrack != nil
         let hadNavigate = pendingRideRequest == .navigate
         pendingRideRequest = nil
+        let hadFollow = pendingFollowTrack != nil
         pendingFollowTrack = nil
         // Also stops a shortcut connect still looking up the Wi-Fi name.
         let ownConnect = shortcutConnect
         shortcutConnect = false
+        // `pendingFollowTrack` isn't observed: let its wakelock go now.
+        if hadFollow { applyKeepAwake() }
         // First: the ride branches below return, and a connect a shortcut
         // started for a ride (after a give-up) must not finish without one.
         switch bikeLink.state {
