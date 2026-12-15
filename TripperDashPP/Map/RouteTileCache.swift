@@ -681,6 +681,11 @@ final class RouteTileCache {
     /// so it is the `imageCache` key.
     fileprivate var tileAnchorIndex: [Int] = []
 
+    /// A followed track (a saved route ridden as a free ride) instead of a
+    /// navigation route: set by `followTrack`, the rider joins it anywhere
+    /// and the corridor is only baked while they are on it (see `extend`).
+    private(set) var followsTrack = false
+
     /// All anchors for the current route. `allAnchors[i]` is unbaked
     /// unless `bakedIndices.contains(i)`. Used as the source of truth
     /// for `extend()` — we never re-derive anchors per fix, that'd
@@ -826,7 +831,7 @@ final class RouteTileCache {
         imageCache.removeAllObjects()
         bakedTileByIndex.removeAll(keepingCapacity: true)
         inFlight.removeAll(keepingCapacity: true)
-        allAnchors = computeAllAnchors(for: route)
+        allAnchors = computeAllAnchors(for: route.polyline)
         lastRiderRouteOffset = 0
         log.info("Route has \(self.allAnchors.count, privacy: .public) total anchors (main + wings); fast-start window = \(self.bakeAheadMeters, privacy: .public) m")
         progress(0)
@@ -876,7 +881,7 @@ final class RouteTileCache {
         imageCache.removeAllObjects()
         bakedTileByIndex.removeAll(keepingCapacity: true)
         inFlight.removeAll(keepingCapacity: true)
-        allAnchors = computeAllAnchors(for: route)
+        allAnchors = computeAllAnchors(for: route.polyline)
         progress(0)
 
         // Snap the rider to the nearest main anchor to get a route offset;
@@ -897,6 +902,16 @@ final class RouteTileCache {
         let initialIndices = anchorIndices(withinOffsetRange: backEdge...frontEdge)
         await bakeAnchors(at: initialIndices, progress: progress)
         progress(1)
+    }
+
+    /// Make this (fresh) cache the corridor of a followed track: the anchors
+    /// along every point of it, nothing baked yet. `extend(near:)` then bakes
+    /// the stretch ahead of the rider, like navigation does along its route.
+    // ponytail: ahead means higher route offset: a track ridden against its
+    // direction is covered by the rescue tile round the rider only.
+    func followTrack(_ coords: [CLLocationCoordinate2D]) {
+        followsTrack = true
+        allAnchors = computeAllAnchors(for: MKPolyline(coordinates: coords, count: coords.count))
     }
 
     /// Top up the cache to cover `near` + `lookaheadMeters` along the
@@ -923,7 +938,11 @@ final class RouteTileCache {
         // rather than jumping somewhere wrong), and a genuine off-route
         // excursion is picked up by the reroute path, which re-bakes with
         // `allowJump: true`.
-        let snapResult = snapToMainAnchor(coord: coord)
+        // A followed track is joined anywhere (`allowJump`), and not ridden
+        // from its start: while the rider is not within reach of it (the way
+        // there) nothing is baked, so no tiles of a stretch they are not at.
+        let snapResult = snapToMainAnchor(coord: coord, allowJump: followsTrack)
+        if followsTrack && snapResult == nil { return }
         let snappedOffset = snapResult ?? lastRiderRouteOffset
         lastRiderRouteOffset = snappedOffset
 
@@ -1101,9 +1120,9 @@ final class RouteTileCache {
     /// Build the full anchor list for `route` — every main anchor
     /// along the polyline + every lateral wing anchor — without
     /// baking anything. Pure arithmetic, runs in microseconds.
-    private func computeAllAnchors(for route: MKRoute) -> [Anchor] {
-        guard route.polyline.pointCount > 0 else { return [] }
-        let mainCoords = anchorsAlongPolyline(route.polyline, stride: anchorStride)
+    private func computeAllAnchors(for polyline: MKPolyline) -> [Anchor] {
+        guard polyline.pointCount > 0 else { return [] }
+        let mainCoords = anchorsAlongPolyline(polyline, stride: anchorStride)
         // Tag each main anchor with its routeOffset (distance along
         // the polyline from start). We need this to define the
         // rolling window — Euclidean distance to the rider doesn't

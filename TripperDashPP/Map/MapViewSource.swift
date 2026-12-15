@@ -766,11 +766,16 @@ final class MapViewSource: NSObject, FrameSource {
         // palette. A fresh one re-bakes it (z=13 / z=16 follow the style in
         // `positionCache`), so the map isn't a patchwork of both palettes.
         // Swapped in once baked: the old tile stays up meanwhile, never the
-        // vector frame.
-        if currentRoute == nil, let old = routeTileCache, old.tiles.isEmpty, old.style != style {
+        // vector frame. A followed track's corridor is re-baked the same way
+        // (its first stretch ahead of the rider; `extendTileCache` tops up).
+        if currentRoute == nil, let old = routeTileCache, old.tiles.isEmpty || old.followsTrack, old.style != style {
             let fresh = RouteTileCache(style: style)
+            if old.followsTrack { fresh.followTrack(fullRouteCoords) }
             Task { @MainActor in
-                if let c = lastFix?.coordinate { await fresh.ensurePositionFallback(near: c) }
+                if let c = lastFix?.coordinate {
+                    await fresh.ensurePositionFallback(near: c)
+                    await fresh.extend(near: c)
+                }
                 guard currentStyle == style, currentRoute == nil, routeTileCache === old,
                       fresh.positionFallbackTile != nil || old.positionFallbackTile == nil else { return }
                 routeTileCache = fresh

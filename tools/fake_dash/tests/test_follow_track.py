@@ -115,3 +115,34 @@ def test_follow_track_is_offered_in_the_detail_and_on_the_plan():
     assert picker.count("followPlanTrackButton") == 3   # declared + two plan arms
     app = _src("App/AppStatus.swift")
     assert "plan.libraryRouteId = route.id" in decl_body(app, "func savedRoutePlan(")
+
+
+def test_followed_track_bakes_its_corridor_ahead_of_the_rider_like_navigation():
+    """The corridor along the saved track is baked as the rider rides it (the
+    same rolling `extend` as navigation: a few km ahead, nothing downloaded
+    in advance), and not at all while the rider is not near it."""
+    cache = _src("Map/RouteTileCache.swift")
+    follow = decl_body(cache, "func followTrack(")
+    assert "followsTrack = true" in follow
+    assert "computeAllAnchors(for: MKPolyline(coordinates: coords, count: coords.count))" in follow
+    # No prerender of a window up front for a track: only `extend` bakes.
+    assert "bakeAnchors" not in follow
+    ext = decl_body(cache, "func extend(")
+    assert "snapToMainAnchor(coord: coord, allowJump: followsTrack)" in ext
+    assert "if followsTrack && snapResult == nil { return }" in ext
+    # The anchor list takes a polyline: navigation passes its route's.
+    assert cache.count("computeAllAnchors(for: route.polyline)") == 2
+    app = _src("App/AppStatus.swift")
+    install = decl_body(app, "private func installFreeRideContent()")
+    assert "if track.count > 1 { emptyCache.followTrack(track) }" in install
+    assert install.index("emptyCache.followTrack(track)") < install.index("mapViewSource.setTileCache(emptyCache)")
+    # Free ride has no navigator ingest: the fix subscription tops the window up.
+    assert "if self?.trackProjection != nil { self?.mapViewSource.extendTileCache(near: fix.coordinate) }" in install
+
+
+def test_followed_track_corridor_survives_a_palette_switch():
+    src = _src("Map/MapViewSource.swift")
+    body = decl_body(src, "private func restyleCurrentRoute(")
+    assert "old.tiles.isEmpty || old.followsTrack" in body
+    assert "if old.followsTrack { fresh.followTrack(fullRouteCoords) }" in body
+    assert "await fresh.extend(near: c)" in body

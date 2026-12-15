@@ -928,6 +928,9 @@ final class AppStatus {
         // in the track colour; a plain free ride clears the route line.
         let track = followedTrackCoords
         mapViewSource.setFollowedTrack(track)
+        // Follow track: the corridor along it, baked ahead of the rider like
+        // navigation does (`extendTileCache` from the fix subscription).
+        if track.count > 1 { emptyCache.followTrack(track) }
         trackProjection = track.count > 1
             ? RouteProjection(coords: track.map { RouteProjection.Point(latitude: $0.latitude, longitude: $0.longitude) })
             : nil
@@ -958,6 +961,7 @@ final class AppStatus {
             Task { @MainActor in
                 self?.refreshFreeRideAlerts(near: fix.coordinate)
                 self?.updateTrackBackLine(near: fix.coordinate)
+                if self?.trackProjection != nil { self?.mapViewSource.extendTileCache(near: fix.coordinate) }
             }
         }
     }
