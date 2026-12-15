@@ -1909,7 +1909,7 @@ final class AppStatus {
         let bikeBack = bikeLink.state == .reconnecting
             && (bikeLink.secondsSinceDrop ?? 0) > Self.bikeBackAfterSeconds
         return ShortcutPolicy.freeRide(rideActive: rideActive,
-                                       requestPending: pendingRideRequest != nil,
+                                       requestPending: pendingRideRequest != nil || pendingFollowTrack != nil,
                                        planStaged: plannedRoute != nil,
                                        link: bikeLink.state,
                                        shortcutConnect: shortcutConnect,

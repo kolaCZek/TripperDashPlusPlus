@@ -2541,14 +2541,16 @@ nonisolated extension MapFrame {
     private func drawTrackBackLine(into ctx: CGContext, from a: CGPoint, to b: CGPoint, label: String) {
         let len = hypot(b.x - a.x, b.y - a.y)
         guard len > 1 else { return }
+        // Start clear of the chevron: in 3D the puck is drawn before this.
+        let a0 = CGPoint(x: a.x + (b.x - a.x) * min(14, len) / len, y: a.y + (b.y - a.y) * min(14, len) / len)
         ctx.saveGState()
         ctx.setLineCap(.butt)
         ctx.setLineDash(phase: 0, lengths: [12, 9])
-        ctx.move(to: a); ctx.addLine(to: b)
+        ctx.move(to: a0); ctx.addLine(to: b)
         ctx.setStrokeColor(currentStyle.routeCasingColor)
         ctx.setLineWidth(8)
         ctx.strokePath()
-        ctx.move(to: a); ctx.addLine(to: b)
+        ctx.move(to: a0); ctx.addLine(to: b)
         ctx.setStrokeColor(currentStyle.trackLineColor)
         ctx.setLineWidth(5)
         ctx.strokePath()

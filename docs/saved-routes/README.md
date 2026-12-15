@@ -213,8 +213,8 @@ Maps can't route (dirt, off-road):
   it goes (`RouteProjection.backLineVisible`).
 - Not connected: the tap connects to the saved bike (or the demo link)
   and the ride starts once the dash is up; the phone is held awake
-  meanwhile. With several bikes the rider connects first (the button is
-  disabled until then). A staged road plan gives way.
+  meanwhile. With several bikes the rider connects first (until then the
+  button is disabled in the detail and hidden on the plan screen). A staged road plan gives way.
 
 ## Not done here / future
 

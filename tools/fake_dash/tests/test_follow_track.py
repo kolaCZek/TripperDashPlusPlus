@@ -52,6 +52,8 @@ def test_pending_follow_track_lifecycle():
     follow = decl_body(app, "func followTrack(")
     assert "if pendingRideRequest == .freeRide { pendingRideRequest = nil }" in follow
     assert "await wakeSleepingReconnect()" in follow
+    # A shortcut/widget free ride arriving meanwhile doesn't override it.
+    assert "requestPending: pendingRideRequest != nil || pendingFollowTrack != nil," in app
     # A reconnect redraws the track (installFreeRideContent reads it).
     assert "installFreeRideContent()" in decl_body(app, "private func resumeFreeRideAfterReconnect")
 
