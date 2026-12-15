@@ -30,10 +30,30 @@ def test_track_is_cleared_on_stop_and_arrival():
     app = _src("App/AppStatus.swift")
     assert "followedTrack = nil" in decl_body(app, "func stopFreeRide()")
     assert "mapViewSource.setFollowedTrack([])" in decl_body(app, "func stopFreeRide()")
-    assert "followedTrack = nil" in decl_body(app, "func transitionToFreeRideInPlace()")
     # Any route install (navigation, plain free ride) drops the track look.
     full = decl_body(_src("Map/MapViewSource.swift"), "func setFullRoute(")
     assert "followingTrack = false" in full and "trackBackLine = nil" in full
+
+
+def test_pending_follow_track_lifecycle():
+    app = _src("App/AppStatus.swift")
+    obs = decl_body(app, "private func observeBikeLink")
+    # Dropped with a failed or cancelled connect...
+    failed = obs[obs.index("case .idle, .error:"):obs.index("case .connected:")]
+    assert "self.pendingFollowTrack = nil" in failed
+    # ...started once the dash is up, unless something else started meanwhile.
+    up = obs[obs.index("case .connected:"):]
+    assert "if let track = self.pendingFollowTrack {" in up
+    assert "await self.startFreeRide(following: track)" in up
+    # Held awake while connecting (a pocketed phone must not stall the start),
+    # cancelled by the Stop ride shortcut, and the latest tap wins.
+    assert "pendingFollowTrack != nil" in decl_body(app, "func applyKeepAwake")
+    assert "pendingFollowTrack = nil" in decl_body(app, "func stopRideFromShortcut")
+    follow = decl_body(app, "func followTrack(")
+    assert "if pendingRideRequest == .freeRide { pendingRideRequest = nil }" in follow
+    assert "await wakeSleepingReconnect()" in follow
+    # A reconnect redraws the track (installFreeRideContent reads it).
+    assert "installFreeRideContent()" in decl_body(app, "private func resumeFreeRideAfterReconnect")
 
 
 def test_back_line_uses_the_nearest_point_with_hysteresis():
@@ -44,6 +64,9 @@ def test_back_line_uses_the_nearest_point_with_hysteresis():
     proj = _src("RideAlerts/RouteProjection.swift")
     assert "static let backLineShowMeters = 100.0" in proj
     assert "static let backLineHideMeters = 50.0" in proj
+    # The pill stays in the frame, above the bottom row.
+    draw = decl_body(_src("Map/MapViewSource.swift"), "private func drawTrackBackLine(")
+    assert "frameSize.height - Self.progressBarZoneHeight - size.height / 2" in draw
 
 
 def test_track_is_purple_and_flagged_on_both_render_paths():
@@ -59,6 +82,11 @@ def test_follow_track_is_offered_in_the_detail_and_on_the_plan():
     assert "await status.followTrack(route)" in detail
     picker = _src("UI/MapPickerView.swift")
     assert "status.plannedRoute?.libraryRouteId" in picker
+    # Same offer rule everywhere: one bike, demo or connected (several bikes
+    # connect first, picking the bike), no ride running.
+    assert "status.canFollowTrack(route)" in picker and "status.canFollowTrack(route)" in detail
+    rule = decl_body(_src("App/AppStatus.swift"), "func canFollowTrack(")
+    assert "savedBikes.bikes.count == 1" in rule and "!rideActive" in rule
     assert picker.count("followPlanTrackButton") == 3   # declared + two plan arms
     app = _src("App/AppStatus.swift")
     assert "plan.libraryRouteId = route.id" in decl_body(app, "func savedRoutePlan(")

@@ -13,6 +13,8 @@
 //       destination) and shows only Duration + Distance ridden.
 //    3. The bottom map frames just the rider's current position (a clean
 //       basemap + position puck) — no route line, because there is none.
+//       Follow track: the card shows the route's name and the map the
+//       route in purple (the dash's track colour) plus the rider.
 //
 //  Like NavigationHUD this replaces the live MKMapView while streaming
 //  (the picker's live map is unmounted), so the map here is the
@@ -120,7 +122,8 @@ struct FreeRideHUD: View {
     private var positionMap: some View {
         if position != nil {
             RouteProgressMap(traveled: [], ahead: track, position: position,
-                             aheadColor: UIColor(cgColor: MapStyle.light.trackLineColor))
+                             aheadColor: UIColor(cgColor: MapStyle.light.trackLineColor),
+                             framesPosition: true)
                 .frame(height: 150)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(

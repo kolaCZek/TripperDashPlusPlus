@@ -1280,7 +1280,7 @@ struct MapPickerView: View {
     @ViewBuilder
     private var followPlanTrackButton: some View {
         if let id = status.plannedRoute?.libraryRouteId,
-           let route = status.savedRoutesStore.route(id: id), route.points.count > 1 {
+           let route = status.savedRoutesStore.route(id: id), status.canFollowTrack(route) {
             let purple = Color(cgColor: MapStyle.light.trackLineColor)
             Button {
                 Task { @MainActor in await status.followTrack(route) }

@@ -211,8 +211,10 @@ Maps can't route (dirt, off-road):
   round the rider touches: `RouteProjection.project(...).nearest`, on a
   segment, not the nearest vertex), with the distance in a pill. Under 50 m
   it goes (`RouteProjection.backLineVisible`).
-- Not connected: the tap connects to the selected bike (or the demo link)
-  and the ride starts once the dash is up. A staged road plan gives way.
+- Not connected: the tap connects to the saved bike (or the demo link)
+  and the ride starts once the dash is up; the phone is held awake
+  meanwhile. With several bikes the rider connects first (the button is
+  disabled until then). A staged road plan gives way.
 
 ## Not done here / future
 

@@ -51,9 +51,10 @@
 //  route-AHEAD slice (the caller passes `routeAheadCoordinates`, already
 //  trimmed to the rider's current segment onward), which bounds the segment
 //  count to the remaining ride and keeps the rider's own projection near
-//  the head of the array. No caching is needed at this scale; if a future
-//  route ever had thousands of points the projection could be windowed
-//  around the rider's last-known segment index — noted, not needed today.
+//  the head of the array. No caching is needed at this scale. Follow track
+//  projects the rider onto a WHOLE saved track (thousands of points) once
+//  per fix: still O(segments); window it around the last match if that
+//  ever shows in the main-actor timing.
 //
 
 import Foundation

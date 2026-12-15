@@ -117,14 +117,14 @@ struct SavedRouteDetailView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .tint(Color(cgColor: MapStyle.light.trackLineColor))
-                    .disabled(!canFollow(route))
+                    .disabled(!status.canFollowTrack(route))
                 }
                 .buttonStyle(.borderedProminent)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .disabled(editMode == .active)
             } footer: {
-                Text("Start navigation: a route on roads (Apple Maps) through these points, from your current location, with turns and arrival time.\nFollow track: this route on the dash exactly as it is, every point, no turns or rerouting. For off-road.")
+                Text("Start navigation: a route on roads (Apple Maps) through these points, from your current location, with turns and arrival time.\nFollow track: this route on the dash exactly as it is, every point, no turns or rerouting. For off-road. With several bikes, connect first.")
             }
 
             Section {
@@ -405,14 +405,6 @@ struct SavedRouteDetailView: View {
         Task { await status.followTrack(route) }
         dismiss()
         status.requestDismissSavedRoutes = true
-    }
-
-    /// Not during a ride (stop it first), and only with a dash to show it
-    /// on: connected, the demo link, or a saved bike to connect to.
-    private func canFollow(_ route: SavedRoute) -> Bool {
-        route.points.count >= 2
-            && !status.activeNavigator.isNavigating && !status.isFreeRiding
-            && (status.bikeLink.state == .connected || status.bikeLink.demoMode || !status.savedBikes.bikes.isEmpty)
     }
 
     private func startPromptMessage(_ d: RouteStartDecision) -> String {

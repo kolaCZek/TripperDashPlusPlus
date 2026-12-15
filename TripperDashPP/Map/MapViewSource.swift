@@ -2535,7 +2535,9 @@ nonisolated extension MapFrame {
 
     /// Dashed track-coloured line (dark casing) from the puck to `end`, and
     /// the distance pill on it (the alternative-route pill), at most
-    /// `trackBackPillMaxPx` out from the puck so it stays on the glass.
+    /// `trackBackPillMaxPx` out from the puck, then clamped into the frame
+    /// above the bottom row (the puck sits low: a track behind the rider
+    /// would push it off the bottom).
     private func drawTrackBackLine(into ctx: CGContext, from a: CGPoint, to b: CGPoint, label: String) {
         let len = hypot(b.x - a.x, b.y - a.y)
         guard len > 1 else { return }
@@ -2551,10 +2553,12 @@ nonisolated extension MapFrame {
         ctx.setLineWidth(5)
         ctx.strokePath()
         ctx.restoreGState()
-        guard !label.isEmpty else { return }
         let d = min(len / 2, Self.trackBackPillMaxPx)
-        let c = CGPoint(x: a.x + (b.x - a.x) * d / len, y: a.y + (b.y - a.y) * d / len)
-        drawEtaBubble(into: ctx, at: c, label: label, size: etaBubbleSize(label))
+        let size = etaBubbleSize(label)
+        let c = CGPoint(x: min(max(a.x + (b.x - a.x) * d / len, size.width / 2 + 4), frameSize.width - size.width / 2 - 4),
+                        y: min(max(a.y + (b.y - a.y) * d / len, size.height / 2 + 4),
+                               frameSize.height - Self.progressBarZoneHeight - size.height / 2))
+        drawEtaBubble(into: ctx, at: c, label: label, size: size)
     }
 
     fileprivate static let trackBackPillMaxPx: CGFloat = 110
@@ -3094,10 +3098,14 @@ extension MapViewSource {
     }
 
     /// The dashed line from the rider to `target` on the followed track,
-    /// `label` (the distance) on it. nil hides it.
-    func setTrackBackLine(to target: CLLocationCoordinate2D?, label: String?) {
+    /// `label` (the distance) on it. nil hides it. Pushed every fix: only a
+    /// change dirties the frame, so a rider at rest still reuses frames.
+    func setTrackBackLine(_ line: (target: CLLocationCoordinate2D, label: String)?) {
+        guard line?.target.latitude != trackBackLine?.target.latitude
+                || line?.target.longitude != trackBackLine?.target.longitude
+                || line?.label != trackBackLine?.label else { return }
         frameDirty = true
-        trackBackLine = target.map { (target: $0, label: label ?? "") }
+        trackBackLine = line
     }
 
     /// Push the rider's travelled breadcrumb (grey "already ridden" line).

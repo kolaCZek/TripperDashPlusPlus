@@ -25,8 +25,6 @@ struct RouteProjectionTests {
     private typealias Point = RouteProjection.Point
     private typealias Target = RouteProjection.Target
 
-    // MARK: - Projection basics
-
     // MARK: - Follow track: nearest point and the line back
 
     /// The nearest point is the one a circle growing round the rider first
@@ -53,6 +51,8 @@ struct RouteProjectionTests {
             #expect(shown == want, "at \(m) m")
         }
     }
+
+    // MARK: - Projection basics
 
     @Test func projectsOntoStraightLine() {
         // A due-north line from (50.000) to (50.010) at lon 14.0.
