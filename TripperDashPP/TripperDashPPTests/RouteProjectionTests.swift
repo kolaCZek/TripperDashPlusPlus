@@ -51,7 +51,7 @@ struct RouteProjectionTests {
         let a = CGPoint(x: 263, y: 234)
         for w: CGFloat in [56, 80] {
             let size = CGSize(width: w, height: 28)
-            for len: CGFloat in [27, 40, 65, 110, 150, 400] {
+            for len: CGFloat in [27, 40, 65, 110, 165, 216] {
                 for deg in stride(from: CGFloat(0), to: 360, by: 5) {
                     let b = CGPoint(x: a.x + len * cos(deg * .pi / 180), y: a.y + len * sin(deg * .pi / 180))
                     let c = MapFrame.trackBackPillCenter(from: a, to: b, size: size, ring: ring,
@@ -60,7 +60,7 @@ struct RouteProjectionTests {
                     let gap = hypot(max(abs(c.x - a.x) - w / 2, 0), max(abs(c.y - a.y) - 14, 0))
                     #expect(gap >= ring - 0.01, "on the puck: len \(len) at \(deg)°")
                     // A line shorter than the pill may end under it: it only points.
-                    if len >= 150 { #expect(!pill.contains(b), "on the target: len \(len) at \(deg)°") }
+                    if len >= 165 { #expect(!pill.contains(b), "on the target: len \(len) at \(deg)°") }
                     #expect(pill.minX >= 0 && pill.maxX <= frame.width && pill.minY >= 0
                             && pill.maxY <= frame.height - bottom + 0.01, "off the frame: len \(len) at \(deg)°")
                 }
@@ -68,16 +68,16 @@ struct RouteProjectionTests {
         }
     }
 
-    /// Turning the line from straight ahead to oblique moves the pill smoothly:
-    /// no jump between neighbouring angles (the pill's distance from the
-    /// puck follows its extent along the line, not a switch at some angle),
-    /// for a long line (the capped 165 px) and a shorter one.
+    /// Turning the line all the way round moves the pill smoothly: no jump
+    /// between neighbouring angles, for a short, a mid and the longest line.
+    /// (Straight behind the rider the pill can't pass under the puck and
+    /// flips sides: ±1° round it are skipped.)
     @Test func backLinePillMovesSmoothlyWithTheAngle() {
         let frame = CGSize(width: 526, height: 300), bottom: CGFloat = 25, ring: CGFloat = 25.8
         let a = CGPoint(x: 263, y: 234), size = CGSize(width: 74, height: 28)
         for len: CGFloat in [60, 90, 165] {
             var prev: CGPoint?
-            for deg in stride(from: CGFloat(-175), through: -5, by: 0.5) {
+            for deg in stride(from: CGFloat(0), to: 360, by: 0.5) where abs(deg - 90) > 1 {
                 let b = CGPoint(x: a.x + len * cos(deg * .pi / 180), y: a.y + len * sin(deg * .pi / 180))
                 let c = MapFrame.trackBackPillCenter(from: a, to: b, size: size, ring: ring,
                                                      frame: frame, bottomZone: bottom)

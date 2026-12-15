@@ -2546,11 +2546,15 @@ nonisolated extension MapFrame {
     private func drawTrackBackLine(into ctx: CGContext, from a: CGPoint, to far: CGPoint, label: String) {
         let flen = hypot(far.x - a.x, far.y - a.y)
         guard flen > 1 else { return }
-        // At most `trackBackLineMaxPx` long, the same on screen in every
-        // direction: it points the way, the pill says how far. 165 px stays
-        // below the sky row straight ahead at full tilt (~174 px from the
-        // puck), so the cap, not the horizon, sets the length.
-        let f = min(1, Self.trackBackLineMaxPx / flen)
+        let size = etaBubbleSize(label)
+        // At most `trackBackLineMaxPx` of line beyond the pill, the same in
+        // every direction: the line points the way, the pill says how far.
+        // The pill lies on the line, so the cap grows by what it covers
+        // (sideways it covers its width: without that, a wide pill hid
+        // most of a sideways line). Straight ahead the cap stays 165 px,
+        // below the sky row at full tilt (~174 px from the puck).
+        let ext = (abs(far.x - a.x) * size.width + abs(far.y - a.y) * size.height) / (2 * flen)
+        let f = min(1, (Self.trackBackLineMaxPx + max(0, 2 * ext - size.height)) / flen)
         let b = CGPoint(x: a.x + (far.x - a.x) * f, y: a.y + (far.y - a.y) * f)
         let len = flen * f
         let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
@@ -2571,40 +2575,39 @@ nonisolated extension MapFrame {
             ctx.strokePath()
             ctx.restoreGState()
         }
-        let size = etaBubbleSize(label)
         let c = Self.trackBackPillCenter(from: a, to: b, size: size, ring: r, frame: frameSize,
                                          bottomZone: Self.progressBarZoneHeight)
         drawEtaBubble(into: ctx, at: c, label: label, size: size)
     }
 
-    nonisolated fileprivate static let trackBackPillMaxPx: CGFloat = 110
     nonisolated fileprivate static let trackBackLineMaxPx: CGFloat = 165
 
     /// Where the back-line pill goes: along the line at least a gap clear
-    /// of the puck ring (so its distance from the puck follows the pill's
-    /// own extent along the line, and turning the line moves the pill
-    /// smoothly), at most `trackBackPillMaxPx` out when the line is longer,
-    /// in the frame above the bottom row. Where that still touches the puck
-    /// ring (a track behind the rider, clamped up off the bottom row) it
-    /// moves beside the line (upwards, or right). On a line shorter than the
-    /// pill it can cover the line's end: the pill says how far, the line
-    /// only points.
+    /// of the puck ring (its distance from the puck follows its own extent
+    /// along the line, so turning the line moves it smoothly), halfway when
+    /// the line is longer, in the frame above the bottom row. Where that
+    /// still touches the puck ring (a track behind the rider, clamped up off
+    /// the bottom row) it slides sideways, only as far as the ring needs,
+    /// to the side the line leans to: no jump while the line turns. Straight
+    /// behind it flips sides (it can't pass under the puck). On a line
+    /// shorter than the pill it can cover the line's end: the pill says how
+    /// far, the line only points.
     nonisolated static func trackBackPillCenter(from a: CGPoint, to b: CGPoint, size: CGSize, ring r: CGFloat,
                                     frame: CGSize, bottomZone: CGFloat) -> CGPoint {
         let len = max(hypot(b.x - a.x, b.y - a.y), 1)
         let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
         let ext = (abs(ux) * size.width + abs(uy) * size.height) / 2   // half the pill along the line
-        let d = max(min(len / 2, trackBackPillMaxPx), r + 10 + ext)
+        let d = max(len / 2, r + 10 + ext)
         func clamped(_ p: CGPoint) -> CGPoint {
             CGPoint(x: min(max(p.x, size.width / 2 + 4), frame.width - size.width / 2 - 4),
                     y: min(max(p.y, size.height / 2 + 4), frame.height - bottomZone - size.height / 2))
         }
         let c = clamped(CGPoint(x: a.x + ux * d, y: a.y + uy * d))
-        guard hypot(max(abs(c.x - a.x) - size.width / 2, 0), max(abs(c.y - a.y) - size.height / 2, 0)) < r else { return c }
-        var px = -uy, py = ux
-        if py > 0 || (py == 0 && px < 0) { px = -px; py = -py }
-        let off = r + (abs(px) * size.width + abs(py) * size.height) / 2
-        return clamped(CGPoint(x: a.x + ux * d + px * off, y: a.y + uy * d + py * off))
+        let oy = max(abs(c.y - a.y) - size.height / 2, 0)
+        guard hypot(max(abs(c.x - a.x) - size.width / 2, 0), oy) < r else { return c }
+        let need = size.width / 2 + (r * r - oy * oy).squareRoot()
+        let s: CGFloat = ux >= 0 ? 1 : -1
+        return clamped(CGPoint(x: a.x + s * max(s * (c.x - a.x), need), y: c.y))
     }
 
     /// A chequered flag on a pole whose foot sits at `p` (the end of the

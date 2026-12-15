@@ -78,7 +78,7 @@ def test_back_line_uses_the_nearest_point_with_hysteresis():
     # The line is capped at the same length in every direction (the pill
     # carries the distance), and a target past the horizon is found by
     # bisection, not by halving (which made the length jump with the angle).
-    assert "let f = min(1, Self.trackBackLineMaxPx / flen)" in draw
+    assert "let f = min(1, (Self.trackBackLineMaxPx + max(0, 2 * ext - size.height)) / flen)" in draw
     marks = decl_body(_src("Map/MapViewSource.swift"), "private func drawTrackMarks(")
     assert "for _ in 0..<12 {" in marks and "fx /= 2" not in marks
     assert "trackBackLineMaxPx: CGFloat = 165" in _src("Map/MapViewSource.swift")
