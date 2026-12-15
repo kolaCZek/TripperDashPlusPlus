@@ -20,7 +20,9 @@ def test_track_is_drawn_whole_without_simplification():
     app = _src("App/AppStatus.swift")
     install = decl_body(app, "private func installFreeRideContent()")
     # Every point of the saved route: no Douglas-Peucker, no navigableCap.
-    assert "followedTrack?.points.map(\\.coordinate) ?? []" in install
+    assert "let track = followedTrackCoords" in install
+    start = decl_body(app, "func startFreeRide(following")
+    assert "followedTrackCoords = track?.points.map(\\.coordinate) ?? []" in start
     assert "mapViewSource.setFollowedTrack(track)" in install
     for banned in ("reduce(", "douglasPeucker", "navigableCap"):
         assert banned not in install, banned
@@ -29,6 +31,7 @@ def test_track_is_drawn_whole_without_simplification():
 def test_track_is_cleared_on_stop_and_arrival():
     app = _src("App/AppStatus.swift")
     assert "followedTrack = nil" in decl_body(app, "func stopFreeRide()")
+    assert "followedTrackCoords = []" in decl_body(app, "func stopFreeRide()")
     assert "mapViewSource.setFollowedTrack([])" in decl_body(app, "func stopFreeRide()")
     # Any route install (navigation, plain free ride) drops the track look.
     full = decl_body(_src("Map/MapViewSource.swift"), "func setFullRoute(")
@@ -83,6 +86,8 @@ def test_follow_track_is_offered_in_the_detail_and_on_the_plan():
     assert "Label(\"Start navigation\"" in detail and "Label(\"Follow track\"" in detail
     assert "await status.followTrack(route)" in detail
     picker = _src("UI/MapPickerView.swift")
+    # The HUD reads the coordinates converted once, not per body evaluation.
+    assert "track: status.followedTrackCoords" in picker
     assert "status.plannedRoute?.libraryRouteId" in picker
     # Same offer rule everywhere: one bike, demo or connected (several bikes
     # connect first, picking the bike), no ride running.

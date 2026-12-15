@@ -775,6 +775,9 @@ final class AppStatus {
     /// The saved route a free ride follows ("Follow track"): drawn on the
     /// dash as-is, every point, no routing. nil = a plain free ride.
     private(set) var followedTrack: SavedRoute?
+    /// Its points as coordinates, converted once at the start: the dash and
+    /// the phone HUD (re-evaluated every stats tick) read this.
+    private(set) var followedTrackCoords: [CLLocationCoordinate2D] = []
     /// A Follow track tapped while the dash wasn't connected; started by
     /// `observeBikeLink` once the link is up, dropped if the connect fails.
     @ObservationIgnored private var pendingFollowTrack: SavedRoute?
@@ -814,6 +817,7 @@ final class AppStatus {
         guard bikeLink.state == .connected, !alive, !isFreeRiding else { return }
         isFreeRiding = true
         followedTrack = track
+        followedTrackCoords = track?.points.map(\.coordinate) ?? []
         installFreeRideContent()
         await startStreaming()
         if track != nil {
@@ -922,7 +926,7 @@ final class AppStatus {
         mapViewSource.setRoadHazards([])
         // Follow track: the saved route, every point (no simplification),
         // in the track colour; a plain free ride clears the route line.
-        let track = followedTrack?.points.map(\.coordinate) ?? []
+        let track = followedTrackCoords
         mapViewSource.setFollowedTrack(track)
         trackProjection = track.count > 1
             ? RouteProjection(coords: track.map { RouteProjection.Point(latitude: $0.latitude, longitude: $0.longitude) })
@@ -1111,6 +1115,7 @@ final class AppStatus {
         guard isFreeRiding else { return }
         isFreeRiding = false
         followedTrack = nil
+        followedTrackCoords = []
         trackProjection = nil
         freeRideFixSubscription = nil
         mapViewSource.setFollowedTrack([])

@@ -1010,7 +1010,7 @@ struct MapPickerView: View {
                 useCommaDecimal: status.dashNavSettings.decimalSeparator == .comma,
                 position: status.locationService.lastFix?.coordinate,
                 trackName: status.followedTrack?.name,
-                track: status.followedTrack?.points.map(\.coordinate) ?? []
+                track: status.followedTrackCoords
             )
             .padding(.horizontal, 12)
         }
