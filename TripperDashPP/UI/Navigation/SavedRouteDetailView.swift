@@ -104,17 +104,13 @@ struct SavedRouteDetailView: View {
                     Button {
                         beginStart(route)
                     } label: {
-                        Label("Start navigation", systemImage: "play.circle.fill")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                        buttonLabel("Start navigation", "play.fill")
                     }
                     .tint(Color(cgColor: MapStyle.light.routeLineColor))
                     Button {
                         follow(route)
                     } label: {
-                        Label("Follow track", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                        buttonLabel("Follow track", "point.topleft.down.curvedto.point.bottomright.up")
                     }
                     .tint(Color(cgColor: MapStyle.light.trackLineColor))
                     .disabled(!status.canFollowTrack(route))
@@ -400,6 +396,18 @@ struct SavedRouteDetailView: View {
 
     /// "Follow track": the route drawn on the dash as it is, no routing.
     /// Connects first when the dash isn't up (`AppStatus.followTrack`).
+    /// White icon + title on the tinted button. A `Label` here drew its icon
+    /// in the accent blue (low contrast on the blue and purple buttons).
+    private func buttonLabel(_ title: String, _ symbol: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).symbolRenderingMode(.monochrome)
+            Text(title)
+        }
+        .font(.headline)
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, minHeight: 44)
+    }
+
     private func follow(_ route: SavedRoute) {
         commitName()
         let renamed = store.route(id: routeId) ?? route   // the name just committed

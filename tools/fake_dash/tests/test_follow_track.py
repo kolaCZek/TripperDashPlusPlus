@@ -81,6 +81,10 @@ def test_back_line_uses_the_nearest_point_with_hysteresis():
     assert "let f = min(1, Self.trackBackLineMaxPx / flen)" in draw
     marks = decl_body(_src("Map/MapViewSource.swift"), "private func drawTrackMarks(")
     assert "for _ in 0..<12 {" in marks and "fx /= 2" not in marks
+    assert "trackBackLineMaxPx: CGFloat = 165" in _src("Map/MapViewSource.swift")
+    # White icon and title on the tinted buttons (a Label drew the icon in the accent colour).
+    dv = _src("UI/Navigation/SavedRouteDetailView.swift")
+    assert 'buttonLabel("Start navigation", "play.fill")' in dv and ".foregroundStyle(.white)" in decl_body(dv, "private func buttonLabel(")
 
 
 def test_track_is_purple_and_flagged_on_both_render_paths():

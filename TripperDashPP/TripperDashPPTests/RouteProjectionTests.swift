@@ -71,11 +71,11 @@ struct RouteProjectionTests {
     /// Turning the line from straight ahead to oblique moves the pill smoothly:
     /// no jump between neighbouring angles (the pill's distance from the
     /// puck follows its extent along the line, not a switch at some angle),
-    /// for a long line (the capped 130 px) and a shorter one.
+    /// for a long line (the capped 165 px) and a shorter one.
     @Test func backLinePillMovesSmoothlyWithTheAngle() {
         let frame = CGSize(width: 526, height: 300), bottom: CGFloat = 25, ring: CGFloat = 25.8
         let a = CGPoint(x: 263, y: 234), size = CGSize(width: 74, height: 28)
-        for len: CGFloat in [60, 90, 130] {
+        for len: CGFloat in [60, 90, 165] {
             var prev: CGPoint?
             for deg in stride(from: CGFloat(-175), through: -5, by: 0.5) {
                 let b = CGPoint(x: a.x + len * cos(deg * .pi / 180), y: a.y + len * sin(deg * .pi / 180))

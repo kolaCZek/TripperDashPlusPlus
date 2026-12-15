@@ -2547,7 +2547,9 @@ nonisolated extension MapFrame {
         let flen = hypot(far.x - a.x, far.y - a.y)
         guard flen > 1 else { return }
         // At most `trackBackLineMaxPx` long, the same on screen in every
-        // direction: it points the way, the pill says how far.
+        // direction: it points the way, the pill says how far. 165 px stays
+        // below the sky row straight ahead at full tilt (~174 px from the
+        // puck), so the cap, not the horizon, sets the length.
         let f = min(1, Self.trackBackLineMaxPx / flen)
         let b = CGPoint(x: a.x + (far.x - a.x) * f, y: a.y + (far.y - a.y) * f)
         let len = flen * f
@@ -2576,7 +2578,7 @@ nonisolated extension MapFrame {
     }
 
     nonisolated fileprivate static let trackBackPillMaxPx: CGFloat = 110
-    nonisolated fileprivate static let trackBackLineMaxPx: CGFloat = 130
+    nonisolated fileprivate static let trackBackLineMaxPx: CGFloat = 165
 
     /// Where the back-line pill goes: along the line at least a gap clear
     /// of the puck ring (so its distance from the puck follows the pill's
