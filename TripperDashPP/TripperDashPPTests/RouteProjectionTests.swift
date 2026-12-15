@@ -27,6 +27,33 @@ struct RouteProjectionTests {
 
     // MARK: - Projection basics
 
+    // MARK: - Follow track: nearest point and the line back
+
+    /// The nearest point is the one a circle growing round the rider first
+    /// touches: mid-segment on a sparse line (the foot of the
+    /// perpendicular), not the nearest vertex, and a vertex past a segment end.
+    @Test func nearestPointIsOnTheLineNotTheNearestVertex() {
+        // Two points 2 km apart due north; the rider 150 m east of the middle.
+        let proj = RouteProjection(coords: [Point(latitude: 50.000, longitude: 14.0),
+                                            Point(latitude: 50.018, longitude: 14.0)])
+        let p = proj.project(Point(latitude: 50.009, longitude: 14.0021))!
+        #expect(abs(p.nearest.latitude - 50.009) < 0.00002)
+        #expect(abs(p.nearest.longitude - 14.0) < 0.00002)
+        #expect(abs(p.lateralMeters - 150) < 3)
+        // Beyond the end: the end vertex.
+        let q = proj.project(Point(latitude: 50.020, longitude: 14.001))!
+        #expect(abs(q.nearest.latitude - 50.018) < 1e-9 && abs(q.nearest.longitude - 14.0) < 1e-9)
+    }
+
+    @Test func backLineShowsPast100mAndHidesUnder50m() {
+        var shown = false
+        for (m, want) in [(40.0, false), (99.0, false), (101.0, true), (80.0, true),
+                          (50.0, true), (49.0, false), (90.0, false), (150.0, true)] {
+            shown = RouteProjection.backLineVisible(lateralMeters: m, wasVisible: shown)
+            #expect(shown == want, "at \(m) m")
+        }
+    }
+
     @Test func projectsOntoStraightLine() {
         // A due-north line from (50.000) to (50.010) at lon 14.0.
         let line = [

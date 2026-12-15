@@ -82,6 +82,10 @@ struct RouteProjection {
         /// nearest point ON the polyline — the "how far off the route is
         /// this" lateral offset, used to reject points that aren't on it.
         let lateralMeters: Double
+        /// That nearest point on the polyline (the foot of the perpendicular,
+        /// or a segment end): where a circle growing round the query point
+        /// first touches the line.
+        let nearest: Point
     }
 
     /// Polyline vertices in order. Two or more points make a usable route.
@@ -128,6 +132,7 @@ struct RouteProjection {
 
         var bestLateral = Double.infinity
         var bestAlong = 0.0
+        var bestFoot = coords[0]
 
         for i in 0..<(coords.count - 1) {
             if let r = alongRange, cumulative[i + 1] < r.lowerBound || cumulative[i] > r.upperBound { continue }
@@ -142,12 +147,25 @@ struct RouteProjection {
                 lat2: foot.latitude, lon2: foot.longitude)
             if lateral < bestLateral {
                 bestLateral = lateral
+                bestFoot = foot
                 let segLen = cumulative[i + 1] - cumulative[i]
                 bestAlong = cumulative[i] + t * segLen
             }
         }
 
-        return Projection(alongMeters: bestAlong, lateralMeters: bestLateral)
+        return Projection(alongMeters: bestAlong, lateralMeters: bestLateral, nearest: bestFoot)
+    }
+
+    // MARK: - Follow track: the line back to the track
+
+    /// The dashed line back to a followed track shows once the rider is
+    /// over `backLineShowMeters` off it and goes under `backLineHideMeters`;
+    /// in between it stays as it was, so it doesn't blink on the edge.
+    static let backLineShowMeters = 100.0
+    static let backLineHideMeters = 50.0
+
+    static func backLineVisible(lateralMeters: Double, wasVisible: Bool) -> Bool {
+        wasVisible ? lateralMeters >= backLineHideMeters : lateralMeters > backLineShowMeters
     }
 
     // MARK: - Along-route camera selection

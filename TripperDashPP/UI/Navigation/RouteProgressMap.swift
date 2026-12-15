@@ -48,6 +48,9 @@ struct RouteProgressMap: View {
     let ahead: [CLLocationCoordinate2D]
     /// Current rider position — the "you are here" puck.
     let position: CLLocationCoordinate2D?
+    /// Colour of the line ahead: the navigation blue, or the track purple
+    /// for a followed track (Follow track), matching the dash.
+    var aheadColor: UIColor = .systemBlue
 
     /// Cached basemap snapshot. Holding the `Snapshot` (not just its
     /// UIImage) lets every recomposite re-project coordinates with
@@ -218,7 +221,7 @@ struct RouteProgressMap: View {
             // Route ahead — the same blue the editor preview + dash use.
             strokeLine(cg, points: aheadPts,
                        casing: isDark ? .black : .white,
-                       color: .systemBlue,
+                       color: aheadColor,
                        width: 4)
 
             // Whole-route start (green) + end (red): start is the first

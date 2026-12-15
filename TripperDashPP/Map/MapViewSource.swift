@@ -139,6 +139,12 @@ final class MapViewSource: NSObject, FrameSource {
     /// marks the origin and the destination reads from the line's end.
     private var waypointDots: [CLLocationCoordinate2D] = []
 
+    /// Follow track: the route line is a saved track drawn as-is (track
+    /// colour, flag at its end), and while the rider is off it a dashed line
+    /// runs to its nearest point with the distance (`label`) on it.
+    private var followingTrack = false
+    private var trackBackLine: (target: CLLocationCoordinate2D, label: String)?
+
     /// Thinned GPS breadcrumb of where the rider has ACTUALLY ridden, pushed
     /// in by the nav pump from `ActiveNavigator.traveledCoordinates`. Drawn
     /// as a grey line over the full blue route (under `routeAheadCoords`) so the covered stretch reads as
@@ -1440,6 +1446,8 @@ extension MapViewSource {
         f.routePolylineCoords = routePolylineCoords
         f.fullRouteCoords = fullRouteCoords
         f.waypointDots = waypointDots
+        f.followingTrack = followingTrack
+        f.trackBackLine = trackBackLine
         f.traveledCoords = traveledCoords
         if let shown = shownFix?.coordinate {
             f.traveledCoords = RiderGlide.breadcrumb(traveledCoords, endingAt: shown,
@@ -1555,6 +1563,8 @@ nonisolated final class MapFrame: @unchecked Sendable {
     var routePolylineCoords: [CLLocationCoordinate2D] = []
     var fullRouteCoords: [CLLocationCoordinate2D] = []
     var waypointDots: [CLLocationCoordinate2D] = []
+    var followingTrack = false
+    var trackBackLine: (target: CLLocationCoordinate2D, label: String)?
     var traveledCoords: [CLLocationCoordinate2D] = []
     var routeAheadCoords: [CLLocationCoordinate2D] = []
     var alternativeRoutes: [AlternativeRouteRender] = []
@@ -1753,6 +1763,12 @@ nonisolated final class MapFrame: @unchecked Sendable {
     /// available, else the active-leg polyline (legacy / single-dest).
     fileprivate var routeDrawCoords: [CLLocationCoordinate2D] {
         fullRouteCoords.isEmpty ? routePolylineCoords : fullRouteCoords
+    }
+
+    /// Fill of the route line: blue, or the track colour for a followed
+    /// track, so a track never reads as road navigation.
+    fileprivate var routeFillColor: CGColor {
+        followingTrack ? currentStyle.trackLineColor : currentStyle.routeLineColor
     }
 
     /// Runs on `MapViewSource.queue`.
@@ -2229,9 +2245,9 @@ nonisolated extension MapFrame {
                 ctx.setStrokeColor(currentStyle.routeCasingColor)
                 ctx.setLineWidth(lineW + routeCasingScreenPx / drawZoom)
                 ctx.strokePath()
-                // 2. Blue route fill on top.
+                // 2. Blue route fill on top (a followed track: track colour).
                 ctx.addPath(path)
-                ctx.setStrokeColor(currentStyle.routeLineColor)
+                ctx.setStrokeColor(routeFillColor)
                 ctx.setLineWidth(lineW)
                 ctx.strokePath()
 
@@ -2304,6 +2320,10 @@ nonisolated extension MapFrame {
                          centerLat: centerLat, centerLon: centerLon,
                          pxPerDegLon: pxPerDegLon, pxPerDegLat: pxPerDegLat,
                          zoom: drawZoom)
+        drawTrackMarks(into: ctx,
+                       centerLat: centerLat, centerLon: centerLon,
+                       pxPerDegLon: pxPerDegLon, pxPerDegLat: pxPerDegLat,
+                       zoom: drawZoom)
 
         // ETA-delta bubbles for the alternative routes — on each alt's line
         // just past its fork, drawn upright + constant size in
@@ -2475,6 +2495,94 @@ nonisolated extension MapFrame {
             guard px > -28, px < w + 28, py > -48, py < h + 16 else { continue }
             drawWaypointPin(into: ctx, at: CGPoint(x: px, y: py))
         }
+    }
+
+    /// Follow track marks, upright in the outer ctx like the pins: the flag
+    /// at the track's end, and while the rider is off the track a dashed
+    /// line from the puck to its nearest point with the distance pill.
+    private func drawTrackMarks(into ctx: CGContext,
+                                centerLat: Double, centerLon: Double,
+                                pxPerDegLon: Double, pxPerDegLat: Double,
+                                zoom: CGFloat) {
+        guard followingTrack else { return }
+        let theta = -lastHeading * .pi / 180.0
+        let cosT = cos(theta), sinT = sin(theta)
+        let z = Double(zoom)
+        func flat(_ c: CLLocationCoordinate2D) -> (x: Double, y: Double) {
+            let zx = (c.longitude - centerLon) * pxPerDegLon * z
+            let zy = -(c.latitude - centerLat) * pxPerDegLat * z   // Y-DOWN
+            return (zx * cosT - zy * sinT, zx * sinT + zy * cosT)
+        }
+        if let back = trackBackLine, let rider = screenPoint(flatX: 0, flatY: 0) {
+            // Off the glass or past the 3D horizon: walk the target in along
+            // the same direction until it lands, so the line still points.
+            var (fx, fy) = flat(back.target)
+            var end = screenPoint(flatX: fx, flatY: fy)
+            for _ in 0..<8 where end == nil {
+                fx /= 2; fy /= 2
+                end = screenPoint(flatX: fx, flatY: fy)
+            }
+            if let end { drawTrackBackLine(into: ctx, from: rider, to: end, label: back.label) }
+        }
+        if let last = routeDrawCoords.last {
+            let (fx, fy) = flat(last)
+            if let p = screenPoint(flatX: fx, flatY: fy),
+               p.x > -30, p.x < frameSize.width + 30, p.y > -40, p.y < frameSize.height + 10 {
+                drawFinishFlag(into: ctx, at: p)
+            }
+        }
+    }
+
+    /// Dashed track-coloured line (dark casing) from the puck to `end`, and
+    /// the distance pill on it (the alternative-route pill), at most
+    /// `trackBackPillMaxPx` out from the puck so it stays on the glass.
+    private func drawTrackBackLine(into ctx: CGContext, from a: CGPoint, to b: CGPoint, label: String) {
+        let len = hypot(b.x - a.x, b.y - a.y)
+        guard len > 1 else { return }
+        ctx.saveGState()
+        ctx.setLineCap(.butt)
+        ctx.setLineDash(phase: 0, lengths: [12, 9])
+        ctx.move(to: a); ctx.addLine(to: b)
+        ctx.setStrokeColor(currentStyle.routeCasingColor)
+        ctx.setLineWidth(8)
+        ctx.strokePath()
+        ctx.move(to: a); ctx.addLine(to: b)
+        ctx.setStrokeColor(currentStyle.trackLineColor)
+        ctx.setLineWidth(5)
+        ctx.strokePath()
+        ctx.restoreGState()
+        guard !label.isEmpty else { return }
+        let d = min(len / 2, Self.trackBackPillMaxPx)
+        let c = CGPoint(x: a.x + (b.x - a.x) * d / len, y: a.y + (b.y - a.y) * d / len)
+        drawEtaBubble(into: ctx, at: c, label: label, size: etaBubbleSize(label))
+    }
+
+    fileprivate static let trackBackPillMaxPx: CGFloat = 110
+
+    /// A chequered flag on a pole whose foot sits at `p` (the end of the
+    /// line), upright and constant-size in the outer Y-DOWN ctx.
+    private func drawFinishFlag(into ctx: CGContext, at p: CGPoint) {
+        let pole: CGFloat = 32, cell: CGFloat = 6
+        let black = CGColor(red: 0, green: 0, blue: 0, alpha: 1)
+        let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.move(to: p); ctx.addLine(to: CGPoint(x: p.x, y: p.y - pole))
+        ctx.setStrokeColor(black); ctx.setLineWidth(5); ctx.strokePath()
+        ctx.move(to: p); ctx.addLine(to: CGPoint(x: p.x, y: p.y - pole))
+        ctx.setStrokeColor(white); ctx.setLineWidth(3); ctx.strokePath()
+        let flag = CGRect(x: p.x + 1, y: p.y - pole, width: cell * 4, height: cell * 3)
+        ctx.setFillColor(black)
+        ctx.fill(flag.insetBy(dx: -1, dy: -1))
+        for i in 0..<4 { for j in 0..<3 where (i + j) % 2 == 0 {
+            ctx.setFillColor(white)
+            ctx.fill(CGRect(x: flag.minX + CGFloat(i) * cell, y: flag.minY + CGFloat(j) * cell, width: cell, height: cell))
+        } }
+        ctx.setFillColor(white)
+        ctx.fillEllipse(in: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8))
+        ctx.setStrokeColor(black); ctx.setLineWidth(1)
+        ctx.strokeEllipse(in: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8))
+        ctx.restoreGState()
     }
 
     /// One upright map-pin marker whose TIP sits at `p` (Y-DOWN outer ctx):
@@ -2864,7 +2972,7 @@ nonisolated extension MapFrame {
             ctx.setLineWidth(lineW + routeCasingScreenPx / currentZoom)
             ctx.strokePath()
             ctx.addPath(path)
-            ctx.setStrokeColor(currentStyle.routeLineColor)
+            ctx.setStrokeColor(routeFillColor)
             ctx.setLineWidth(lineW)
             ctx.strokePath()
             drawRouteArrow(into: ctx, zoom: currentZoom, project: project)
@@ -2891,6 +2999,10 @@ nonisolated extension MapFrame {
                 drawWaypointPin(into: ctx, at: p)
             }
         }
+        drawTrackMarks(into: ctx,
+                       centerLat: centerLat, centerLon: centerLon,
+                       pxPerDegLon: mPerDegLon / metersPerPx, pxPerDegLat: mPerDegLat / metersPerPx,
+                       zoom: currentZoom)
 
         // User direction arrow in the centre (same chevron as the
         // tile-cache path; map is heading-up so arrow always points up).
@@ -2969,6 +3081,23 @@ extension MapViewSource {
         frameDirty = true
         fullRouteCoords = full
         waypointDots = waypoints
+        followingTrack = false
+        trackBackLine = nil
+    }
+
+    /// Follow track: draw `coords` (every point of the saved route) as the
+    /// route line in the track colour, with a flag at its end. Empty clears.
+    func setFollowedTrack(_ coords: [CLLocationCoordinate2D]) {
+        setFullRoute(coords: coords, waypoints: [])
+        followingTrack = !coords.isEmpty
+        frameDirty = true
+    }
+
+    /// The dashed line from the rider to `target` on the followed track,
+    /// `label` (the distance) on it. nil hides it.
+    func setTrackBackLine(to target: CLLocationCoordinate2D?, label: String?) {
+        frameDirty = true
+        trackBackLine = target.map { (target: $0, label: label ?? "") }
     }
 
     /// Push the rider's travelled breadcrumb (grey "already ridden" line).

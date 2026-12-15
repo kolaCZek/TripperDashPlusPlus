@@ -39,6 +39,10 @@ struct FreeRideHUD: View {
     var useCommaDecimal: Bool = false
     /// Current GPS fix for the position-only map puck.
     let position: CLLocationCoordinate2D?
+    /// Follow track: the saved route's name and points (drawn purple, the
+    /// dash's track colour). nil / empty = a plain free ride.
+    var trackName: String? = nil
+    var track: [CLLocationCoordinate2D] = []
 
     var body: some View {
         VStack(spacing: 16) {
@@ -66,10 +70,11 @@ struct FreeRideHUD: View {
                     .foregroundStyle(.blue)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Free ride")
+                Text(trackName ?? "Free ride")
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(.primary)
-                Text("Map projecting to your dash — no route")
+                    .lineLimit(2)
+                Text(trackName == nil ? "Map projecting to your dash — no route" : "Track on your dash as it is — no turns")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -114,7 +119,8 @@ struct FreeRideHUD: View {
     @ViewBuilder
     private var positionMap: some View {
         if position != nil {
-            RouteProgressMap(traveled: [], ahead: [], position: position)
+            RouteProgressMap(traveled: [], ahead: track, position: position,
+                             aheadColor: UIColor(cgColor: MapStyle.light.trackLineColor))
                 .frame(height: 150)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(

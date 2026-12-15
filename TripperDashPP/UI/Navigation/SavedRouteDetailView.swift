@@ -4,7 +4,8 @@
 //
 //  feat/saved-routes-gpx — actions for a single saved route: preview its
 //  shape on a map, rename, edit its points (add / reorder / delete), export
-//  it as GPX, delete the route, and start navigation.
+//  it as GPX, delete the route, and start navigation or Follow track (the
+//  route drawn on the dash as it is: a free ride with a track, no routing).
 //
 //  Start flow (rider-confirmed design):
 //    1. Analyse the route's points against the live GPS fix
@@ -96,19 +97,34 @@ struct SavedRouteDetailView: View {
 
             pointsSection(route)
 
+            // Two equal choices: blue = road navigation (the dash's route
+            // blue), purple = the track as it is (the dash's track colour).
             Section {
-                Button {
-                    beginStart(route)
-                } label: {
-                    Label("Start navigation", systemImage: "play.circle.fill")
-                        .frame(maxWidth: .infinity)
+                VStack(spacing: 10) {
+                    Button {
+                        beginStart(route)
+                    } label: {
+                        Label("Start navigation", systemImage: "play.circle.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .tint(Color(cgColor: MapStyle.light.routeLineColor))
+                    Button {
+                        follow(route)
+                    } label: {
+                        Label("Follow track", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .tint(Color(cgColor: MapStyle.light.trackLineColor))
+                    .disabled(!canFollow(route))
                 }
                 .buttonStyle(.borderedProminent)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .disabled(editMode == .active)
             } footer: {
-                Text("Builds a route from these points (origin = your current location) and opens it ready to connect & ride.")
+                Text("Start navigation: a route on roads (Apple Maps) through these points, from your current location, with turns and arrival time.\nFollow track: this route on the dash exactly as it is, every point, no turns or rerouting. For off-road.")
             }
 
             Section {
@@ -380,6 +396,23 @@ struct SavedRouteDetailView: View {
         // planning UI (staged plan) is visible underneath.
         dismiss()
         status.requestDismissSavedRoutes = true
+    }
+
+    /// "Follow track": the route drawn on the dash as it is, no routing.
+    /// Connects first when the dash isn't up (`AppStatus.followTrack`).
+    private func follow(_ route: SavedRoute) {
+        commitName()
+        Task { await status.followTrack(route) }
+        dismiss()
+        status.requestDismissSavedRoutes = true
+    }
+
+    /// Not during a ride (stop it first), and only with a dash to show it
+    /// on: connected, the demo link, or a saved bike to connect to.
+    private func canFollow(_ route: SavedRoute) -> Bool {
+        route.points.count >= 2
+            && !status.activeNavigator.isNavigating && !status.isFreeRiding
+            && (status.bikeLink.state == .connected || status.bikeLink.demoMode || !status.savedBikes.bikes.isEmpty)
     }
 
     private func startPromptMessage(_ d: RouteStartDecision) -> String {
