@@ -2547,14 +2547,14 @@ nonisolated extension MapFrame {
         let flen = hypot(far.x - a.x, far.y - a.y)
         guard flen > 1 else { return }
         let size = etaBubbleSize(label)
-        // At most `trackBackLineMaxPx` of line beyond the pill, the same in
-        // every direction: the line points the way, the pill says how far.
-        // The pill lies on the line, so the cap grows by what it covers
-        // (sideways it covers its width: without that, a wide pill hid
-        // most of a sideways line). Straight ahead the cap stays 165 px,
-        // below the sky row at full tilt (~174 px from the puck).
+        // Line length: `trackBackLineMaxPx` plus what the pill covers beyond
+        // its height, so the same bit of line shows in every direction (a
+        // wide pill hid most of a sideways one). The line points the way,
+        // the pill says how far. Straight ahead it is 165 px, below the sky
+        // row at full tilt (~174 px from the puck); a wide pill slightly
+        // off ahead can end on the sky row (the bisection stops it there).
         let ext = (abs(far.x - a.x) * size.width + abs(far.y - a.y) * size.height) / (2 * flen)
-        let f = min(1, (Self.trackBackLineMaxPx + max(0, 2 * ext - size.height)) / flen)
+        let f = min(1, (Self.trackBackLineMaxPx + 2 * ext - size.height) / flen)
         let b = CGPoint(x: a.x + (far.x - a.x) * f, y: a.y + (far.y - a.y) * f)
         let len = flen * f
         let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len

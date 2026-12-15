@@ -77,7 +77,8 @@ struct RouteProjectionTests {
         let a = CGPoint(x: 263, y: 234), size = CGSize(width: 74, height: 28)
         for len: CGFloat in [60, 90, 165] {
             var prev: CGPoint?
-            for deg in stride(from: CGFloat(0), to: 360, by: 0.5) where abs(deg - 90) > 1 {
+            for deg in stride(from: CGFloat(0), to: 360, by: 0.5) {
+                if abs(deg - 90) <= 1 { prev = nil; continue }   // the flip straight behind
                 let b = CGPoint(x: a.x + len * cos(deg * .pi / 180), y: a.y + len * sin(deg * .pi / 180))
                 let c = MapFrame.trackBackPillCenter(from: a, to: b, size: size, ring: ring,
                                                      frame: frame, bottomZone: bottom)

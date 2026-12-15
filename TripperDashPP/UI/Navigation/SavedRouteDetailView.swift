@@ -110,7 +110,8 @@ struct SavedRouteDetailView: View {
                     Button {
                         follow(route)
                     } label: {
-                        buttonLabel("Follow track", "point.topleft.down.curvedto.point.bottomright.up")
+                        buttonLabel("Follow track", "point.topleft.down.curvedto.point.bottomright.up",
+                                    enabled: status.canFollowTrack(route))
                     }
                     .tint(Color(cgColor: MapStyle.light.trackLineColor))
                     .disabled(!status.canFollowTrack(route))
@@ -394,20 +395,22 @@ struct SavedRouteDetailView: View {
         status.requestDismissSavedRoutes = true
     }
 
-    /// "Follow track": the route drawn on the dash as it is, no routing.
-    /// Connects first when the dash isn't up (`AppStatus.followTrack`).
     /// White icon + title on the tinted button. A `Label` here drew its icon
-    /// in the accent blue (low contrast on the blue and purple buttons).
-    private func buttonLabel(_ title: String, _ symbol: String) -> some View {
+    /// in the accent blue (low contrast on the blue and purple buttons). A
+    /// disabled button keeps the style's dimmed label: a fixed white on its
+    /// light grey fill is unreadable.
+    private func buttonLabel(_ title: String, _ symbol: String, enabled: Bool = true) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol).symbolRenderingMode(.monochrome)
+            Image(systemName: symbol).symbolRenderingMode(.monochrome).accessibilityHidden(true)
             Text(title)
         }
         .font(.headline)
-        .foregroundStyle(.white)
+        .foregroundStyle(enabled ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
         .frame(maxWidth: .infinity, minHeight: 44)
     }
 
+    /// "Follow track": the route drawn on the dash as it is, no routing.
+    /// Connects first when the dash isn't up (`AppStatus.followTrack`).
     private func follow(_ route: SavedRoute) {
         commitName()
         let renamed = store.route(id: routeId) ?? route   // the name just committed
