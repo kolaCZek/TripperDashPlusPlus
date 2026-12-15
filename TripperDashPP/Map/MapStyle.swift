@@ -200,10 +200,17 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
         }
     }
 
-    /// Fill of the intermediate-waypoint pin drawn on the route line.
-    /// Same blue as the route; a white outline is drawn around it
-    /// (`drawWaypointPin`) so it reads as a distinct marker.
-    var waypointDotColor: CGColor { routeLineColor }
+    /// Fill of the via-stop pin on the route line: red, so it never melts
+    /// into the blue route or the purple track it stands on.
+    var waypointDotColor: CGColor { CGColor(red: 0.90, green: 0.22, blue: 0.27, alpha: 1) }
+
+    /// Ring round the via-stop pin: white on Light, black on Dark.
+    var waypointRingColor: CGColor {
+        switch self {
+        case .light: return CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+        case .dark:  return CGColor(red: 0, green: 0, blue: 0, alpha: 1)
+        }
+    }
 
     /// Colour of the TRAVELLED breadcrumb — the stretch the rider has
     /// already ridden — drawn over the blue active route (under the blue

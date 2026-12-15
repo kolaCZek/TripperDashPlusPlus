@@ -1468,7 +1468,7 @@ struct MapPickerView: View {
         let dots = firstAhead < wps.count - 1
             ? wps[firstAhead..<(wps.count - 1)].map(\.coordinate)
             : []
-        status.mapViewSource.setFullRoute(coords: full, waypoints: dots)
+        status.mapViewSource.setFullRoute(coords: full, waypoints: dots, firstNumber: firstAhead)
     }
 
     /// Wire the shared route-changed hook (covers initial bake, reroute,
