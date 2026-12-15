@@ -75,6 +75,12 @@ def test_back_line_uses_the_nearest_point_with_hysteresis():
     draw = decl_body(_src("Map/MapViewSource.swift"), "private func drawTrackBackLine(")
     assert "let r = 14 * puckScale + 2" in draw and "if len > r {" in draw
     assert "Self.trackBackPillCenter(from: a, to: b, size: size, ring: r, frame: frameSize," in draw
+    # The line is capped at the same length in every direction (the pill
+    # carries the distance), and a target past the horizon is found by
+    # bisection, not by halving (which made the length jump with the angle).
+    assert "let f = min(1, Self.trackBackLineMaxPx / flen)" in draw
+    marks = decl_body(_src("Map/MapViewSource.swift"), "private func drawTrackMarks(")
+    assert "for _ in 0..<12 {" in marks and "fx /= 2" not in marks
 
 
 def test_track_is_purple_and_flagged_on_both_render_paths():

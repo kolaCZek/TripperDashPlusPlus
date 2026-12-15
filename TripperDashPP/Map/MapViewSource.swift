@@ -2522,13 +2522,19 @@ nonisolated extension MapFrame {
             }
         }
         if let back = trackBackLine, let rider = screenPoint(flatX: 0, flatY: 0) {
-            // Off the glass or past the 3D horizon: walk the target in along
-            // the same direction until it lands, so the line still points.
-            var (fx, fy) = flat(back.target)
+            // The farthest point of the way to the target that still lands
+            // on the screen (off the glass is fine, past the 3D horizon is
+            // not): bisect the flat vector, so the line's length follows the
+            // geometry smoothly instead of jumping with each halving.
+            let (fx, fy) = flat(back.target)
             var end = screenPoint(flatX: fx, flatY: fy)
-            for _ in 0..<8 where end == nil {
-                fx /= 2; fy /= 2
-                end = screenPoint(flatX: fx, flatY: fy)
+            if end == nil {
+                var lo = 0.0, hi = 1.0
+                for _ in 0..<12 {
+                    let m = (lo + hi) / 2
+                    if screenPoint(flatX: fx * m, flatY: fy * m) == nil { hi = m } else { lo = m }
+                }
+                end = screenPoint(flatX: fx * lo, flatY: fy * lo)
             }
             if let end { drawTrackBackLine(into: ctx, from: rider, to: end, label: back.label) }
         }
@@ -2537,9 +2543,14 @@ nonisolated extension MapFrame {
     /// Dashed track-coloured line (dark casing) from the puck to `end`, and
     /// the distance pill on it (the alternative-route pill), placed by
     /// `trackBackPillCenter`.
-    private func drawTrackBackLine(into ctx: CGContext, from a: CGPoint, to b: CGPoint, label: String) {
-        let len = hypot(b.x - a.x, b.y - a.y)
-        guard len > 1 else { return }
+    private func drawTrackBackLine(into ctx: CGContext, from a: CGPoint, to far: CGPoint, label: String) {
+        let flen = hypot(far.x - a.x, far.y - a.y)
+        guard flen > 1 else { return }
+        // At most `trackBackLineMaxPx` long, the same on screen in every
+        // direction: it points the way, the pill says how far.
+        let f = min(1, Self.trackBackLineMaxPx / flen)
+        let b = CGPoint(x: a.x + (far.x - a.x) * f, y: a.y + (far.y - a.y) * f)
+        let len = flen * f
         let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
         // Clear of the puck ring (in 3D the puck is drawn before this).
         let r = 14 * puckScale + 2
@@ -2565,31 +2576,33 @@ nonisolated extension MapFrame {
     }
 
     nonisolated fileprivate static let trackBackPillMaxPx: CGFloat = 110
+    nonisolated fileprivate static let trackBackLineMaxPx: CGFloat = 130
 
-    /// Where the back-line pill goes: mid-line (at most `trackBackPillMaxPx`
-    /// out), kept in the frame above the bottom row. Where that touches the
-    /// puck ring (`ring` radius round `a`: a short line, or a track behind
-    /// the rider clamped up off the bottom row) it moves off the line,
-    /// upwards or to the right, far enough to clear the ring and the target.
+    /// Where the back-line pill goes: along the line at least a gap clear
+    /// of the puck ring (so its distance from the puck follows the pill's
+    /// own extent along the line, and turning the line moves the pill
+    /// smoothly), at most `trackBackPillMaxPx` out when the line is longer,
+    /// in the frame above the bottom row. Where that still touches the puck
+    /// ring (a track behind the rider, clamped up off the bottom row) it
+    /// moves beside the line (upwards, or right). On a line shorter than the
+    /// pill it can cover the line's end: the pill says how far, the line
+    /// only points.
     nonisolated static func trackBackPillCenter(from a: CGPoint, to b: CGPoint, size: CGSize, ring r: CGFloat,
                                     frame: CGSize, bottomZone: CGFloat) -> CGPoint {
         let len = max(hypot(b.x - a.x, b.y - a.y), 1)
         let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
-        let d = min(len / 2, trackBackPillMaxPx)
-        let mid = CGPoint(x: a.x + ux * d, y: a.y + uy * d)
+        let ext = (abs(ux) * size.width + abs(uy) * size.height) / 2   // half the pill along the line
+        let d = max(min(len / 2, trackBackPillMaxPx), r + 10 + ext)
         func clamped(_ p: CGPoint) -> CGPoint {
             CGPoint(x: min(max(p.x, size.width / 2 + 4), frame.width - size.width / 2 - 4),
                     y: min(max(p.y, size.height / 2 + 4), frame.height - bottomZone - size.height / 2))
         }
-        func onRing(_ c: CGPoint) -> Bool {
-            hypot(max(abs(c.x - a.x) - size.width / 2, 0), max(abs(c.y - a.y) - size.height / 2, 0)) < r
-        }
-        let c = clamped(mid)
-        guard onRing(c) else { return c }
+        let c = clamped(CGPoint(x: a.x + ux * d, y: a.y + uy * d))
+        guard hypot(max(abs(c.x - a.x) - size.width / 2, 0), max(abs(c.y - a.y) - size.height / 2, 0)) < r else { return c }
         var px = -uy, py = ux
         if py > 0 || (py == 0 && px < 0) { px = -px; py = -py }
         let off = r + (abs(px) * size.width + abs(py) * size.height) / 2
-        return clamped(CGPoint(x: mid.x + px * off, y: mid.y + py * off))
+        return clamped(CGPoint(x: a.x + ux * d + px * off, y: a.y + uy * d + py * off))
     }
 
     /// A chequered flag on a pole whose foot sits at `p` (the end of the
