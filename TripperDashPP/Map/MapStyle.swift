@@ -201,7 +201,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     }
 
     /// Fill of the via-stop pin on the route line: red, so it never melts
-    /// into the blue route or the purple track it stands on.
+    /// into the blue route it stands on.
     var waypointDotColor: CGColor { CGColor(red: 0.90, green: 0.22, blue: 0.27, alpha: 1) }
 
     /// Ring round the via-stop pin: white on Light, black on Dark.

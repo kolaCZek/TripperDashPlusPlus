@@ -37,3 +37,6 @@ def test_stop_pin_is_not_route_blue():
     style = _src("Map/MapStyle.swift")
     assert "var waypointDotColor: CGColor { routeLineColor }" not in style
     assert "var waypointRingColor: CGColor {" in style
+    pin = decl_body(_src("Map/MapViewSource.swift"), "private func drawWaypointPin(")
+    assert "ctx.setStrokeColor(currentStyle.waypointRingColor)" in pin
+    assert "ctx.setFillColor(currentStyle.waypointDotColor)" in pin

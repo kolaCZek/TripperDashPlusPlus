@@ -1436,13 +1436,13 @@ struct MapPickerView: View {
     /// Concatenate the selected-option polylines of the legs still ahead
     /// (from `fromLeg`, the current one) into one coordinate array and
     /// collect the via-stops still ahead, then push both into the renderer
-    /// so the dash draws the rest of the route + a dot at each stop. Legs
-    /// already behind are left out: the grey breadcrumb shows what was
-    /// ridden, and a stop removed from the dash (`skipCurrentLeg`) must not
-    /// keep its blue line and dot. The final destination is excluded from
-    /// the dots — the line's end marks it. A single-destination plan (n=2)
-    /// yields no dots, so this is a no-op visual-wise beyond the full line
-    /// (which equals the single leg anyway).
+    /// so the dash draws the rest of the route + a numbered pin at each
+    /// stop. Legs already behind are left out: the grey breadcrumb shows
+    /// what was ridden, and a stop removed from the dash (`skipCurrentLeg`)
+    /// must not keep its line and pin. The final destination is excluded
+    /// from the pins — the chequered flag at the line's end marks it. A
+    /// single-destination plan (n=2) yields no pins, so this is a no-op
+    /// visual-wise beyond the full line (which equals the single leg anyway).
     private func installFullRouteContext(plan: PlannedRoute, fromLeg: Int) {
         var full: [CLLocationCoordinate2D] = []
         for leg in plan.legs.dropFirst(fromLeg) {
