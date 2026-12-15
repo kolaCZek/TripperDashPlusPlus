@@ -70,12 +70,11 @@ def test_back_line_uses_the_nearest_point_with_hysteresis():
     proj = _src("RideAlerts/RouteProjection.swift")
     assert "static let backLineShowMeters = 100.0" in proj
     assert "static let backLineHideMeters = 50.0" in proj
-    # The pill stays in the frame, above the bottom row.
+    # The dashes start past the puck ring; the pill is placed by
+    # trackBackPillCenter (its geometry: RouteProjectionTests).
     draw = decl_body(_src("Map/MapViewSource.swift"), "private func drawTrackBackLine(")
-    assert "frameSize.height - Self.progressBarZoneHeight - size.height / 2" in draw
-    # ...and off the puck ring: the dashes start past it, the pill sits past it.
     assert "let r = 14 * puckScale + 2" in draw and "if len > r {" in draw
-    assert "let d = max(min(len / 2, Self.trackBackPillMaxPx), r + " in draw
+    assert "Self.trackBackPillCenter(from: a, to: b, size: size, ring: r, frame: frameSize," in draw
 
 
 def test_track_is_purple_and_flagged_on_both_render_paths():
@@ -88,7 +87,8 @@ def test_track_is_purple_and_flagged_on_both_render_paths():
 def test_follow_track_is_offered_in_the_detail_and_on_the_plan():
     detail = _src("UI/Navigation/SavedRouteDetailView.swift")
     assert "Label(\"Start navigation\"" in detail and "Label(\"Follow track\"" in detail
-    assert "await status.followTrack(route)" in detail
+    assert "await status.followTrack(renamed)" in detail
+    assert "let renamed = store.route(id: routeId) ?? route" in detail
     picker = _src("UI/MapPickerView.swift")
     # The HUD reads the coordinates converted once, not per body evaluation.
     assert "track: status.followedTrackCoords" in picker

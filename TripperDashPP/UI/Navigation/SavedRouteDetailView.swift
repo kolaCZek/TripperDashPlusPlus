@@ -402,7 +402,8 @@ struct SavedRouteDetailView: View {
     /// Connects first when the dash isn't up (`AppStatus.followTrack`).
     private func follow(_ route: SavedRoute) {
         commitName()
-        Task { await status.followTrack(route) }
+        let renamed = store.route(id: routeId) ?? route   // the name just committed
+        Task { await status.followTrack(renamed) }
         dismiss()
         status.requestDismissSavedRoutes = true
     }

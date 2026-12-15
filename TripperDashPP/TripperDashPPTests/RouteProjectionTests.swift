@@ -43,6 +43,30 @@ struct RouteProjectionTests {
         #expect(abs(q.nearest.latitude - 50.018) < 1e-9 && abs(q.nearest.longitude - 14.0) < 1e-9)
     }
 
+    /// The back-line pill never sits on the puck ring nor on the point it
+    /// shows, stays in the frame above the bottom row: every direction,
+    /// short and long lines, a track straight behind the rider included.
+    @Test func backLinePillClearsThePuckAndTheTarget() {
+        let frame = CGSize(width: 526, height: 300), bottom: CGFloat = 25, ring: CGFloat = 25.8
+        let a = CGPoint(x: 263, y: 234)
+        for w in [56.0, 80.0] {
+            let size = CGSize(width: w, height: 28)
+            for len in [27.0, 40, 65, 110, 150, 400] {
+                for deg in stride(from: 0.0, to: 360, by: 5) {
+                    let b = CGPoint(x: a.x + len * cos(deg * .pi / 180), y: a.y + len * sin(deg * .pi / 180))
+                    let c = MapViewSource.trackBackPillCenter(from: a, to: b, size: size, ring: ring,
+                                                              frame: frame, bottomZone: bottom)
+                    let pill = CGRect(x: c.x - w / 2, y: c.y - 14, width: w, height: 28)
+                    let gap = hypot(max(abs(c.x - a.x) - w / 2, 0), max(abs(c.y - a.y) - 14, 0))
+                    #expect(gap >= ring - 0.01, "on the puck: len \(len) at \(deg)°")
+                    #expect(!pill.contains(b), "on the target: len \(len) at \(deg)°")
+                    #expect(pill.minX >= 0 && pill.maxX <= frame.width && pill.minY >= 0
+                            && pill.maxY <= frame.height - bottom + 0.01, "off the frame: len \(len) at \(deg)°")
+                }
+            }
+        }
+    }
+
     @Test func backLineShowsPast100mAndHidesUnder50m() {
         var shown = false
         for (m, want) in [(40.0, false), (99.0, false), (101.0, true), (80.0, true),
