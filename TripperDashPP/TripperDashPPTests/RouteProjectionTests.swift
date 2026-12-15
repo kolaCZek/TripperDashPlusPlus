@@ -49,10 +49,10 @@ struct RouteProjectionTests {
     @Test func backLinePillClearsThePuckAndTheTarget() {
         let frame = CGSize(width: 526, height: 300), bottom: CGFloat = 25, ring: CGFloat = 25.8
         let a = CGPoint(x: 263, y: 234)
-        for w in [56.0, 80.0] {
+        for w: CGFloat in [56, 80] {
             let size = CGSize(width: w, height: 28)
-            for len in [27.0, 40, 65, 110, 150, 400] {
-                for deg in stride(from: 0.0, to: 360, by: 5) {
+            for len: CGFloat in [27, 40, 65, 110, 150, 400] {
+                for deg in stride(from: CGFloat(0), to: 360, by: 5) {
                     let b = CGPoint(x: a.x + len * cos(deg * .pi / 180), y: a.y + len * sin(deg * .pi / 180))
                     let c = MapFrame.trackBackPillCenter(from: a, to: b, size: size, ring: ring,
                                                          frame: frame, bottomZone: bottom)
