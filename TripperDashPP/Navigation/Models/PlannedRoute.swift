@@ -197,6 +197,16 @@ final class PlannedRoute {
         legs[legIndex].selectedOptionIndex = 0
     }
 
+    /// Google counterpart: the leg now follows the SDK's new route (its
+    /// token belonged to the old one).
+    func replaceLegRoute(legIndex: Int, coordinates: [CLLocationCoordinate2D]) {
+        guard legs.indices.contains(legIndex), var google = legs[legIndex].selected?.google else { return }
+        google.coordinates = coordinates
+        google.routeToken = nil
+        legs[legIndex].options = [RouteOption(index: 0, google: google)]
+        legs[legIndex].selectedOptionIndex = 0
+    }
+
     // MARK: - Mutation (returns the leg indices needing recompute)
 
     /// Insert a waypoint at `index` (clamped to [1, count] so the

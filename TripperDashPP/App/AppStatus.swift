@@ -2182,6 +2182,12 @@ final class AppStatus {
             }
         }
         guard let reply else { return }
+        showNotice(reply)
+    }
+
+    /// A short notice over the map for 6 s (a widget tap's refusal, a
+    /// Google route that failed).
+    func showNotice(_ reply: String) {
         widgetNotice = reply
         UIAccessibility.post(notification: .announcement, argument: reply)
         widgetNoticeClear?.cancel()

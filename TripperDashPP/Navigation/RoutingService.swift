@@ -56,7 +56,8 @@ final class RoutingService {
                       preferences: RoutePreferences,
                       alternates: Bool = true,
                       timeout: TimeInterval? = nil,
-                      fromRider: Bool = false) async throws -> [RouteOption] {
+                      fromRider: Bool = false,
+                      provider: MapProvider? = nil) async throws -> [RouteOption] {
         log.info("Calculating leg to \(to.name, privacy: .public) (avoid highways=\(preferences.avoidHighways), tolls=\(preferences.avoidTolls))")
         // Apple's routes are car routes. Roads closed to motorcycles are a
         // HARD filter with no fallback (issue #239): never navigate where a
@@ -67,7 +68,7 @@ final class RoutingService {
         // From the rider's position they may already be ON a closed road:
         // that road doesn't count (MotorcycleBans.bannedRun ignoringLeadingRun).
         let fromRider = fromRider || (from?.isCurrentLocation ?? true)
-        if MapProvider.current == .google {
+        if (provider ?? MapProvider.current) == .google {
             return try await googleLeg(from: from, to: to, preferences: preferences, alternates: alternates)
         }
         var fetched = try await directionsRoutes(from: from, to: to, preferences: preferences,
@@ -264,6 +265,9 @@ final class RoutingService {
 
         var failed: [Int] = []
         var closedRoad: String?
+        // One engine for the whole plan: a leg's Google call can spend the
+        // allowance, which must not turn the remaining legs into Apple ones.
+        let provider = MapProvider.current
         for i in dirty {
             guard stillLive() else { return }
             let leg = plan.legs[i]
@@ -274,7 +278,7 @@ final class RoutingService {
             }
             do {
                 let opts = try await calculateLeg(from: fromWp, to: toWp, preferences: preferences,
-                                                  timeout: timeout)
+                                                  timeout: timeout, provider: provider)
                 // Re-check AFTER the await — this is the window the crash
                 // lands in. Returning without throwing is deliberate: the
                 // work was abandoned, not failed, so no error is surfaced

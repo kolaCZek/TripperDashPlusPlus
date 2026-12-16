@@ -62,9 +62,14 @@ final class Pro {
     // The Google choice stays stored while the allowance is spent, so
     // `MapProvider.current` returns to Google on its own when the next
     // period starts; only the rider picking Apple changes it.
-    var exhausted: Bool { spent >= (plan?.allowance ?? 0) }
+    /// A count of an earlier period no longer counts (the app can stay
+    /// alive across the reset).
+    private var spentNow: Double {
+        period == Self.periodKey(.now, weekly: plan?.weekly ?? false) ? spent : 0
+    }
+    var exhausted: Bool { spentNow >= (plan?.allowance ?? 0) }
     var googleAllowed: Bool { isActive && !exhausted }
-    var usedFraction: Double { min(1, spent / (plan?.allowance ?? 1)) }
+    var usedFraction: Double { min(1, spentNow / (plan?.allowance ?? 1)) }
     var resetDate: Date { Self.periodStart(after: .now, weekly: plan?.weekly ?? false) }
 
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "Pro")

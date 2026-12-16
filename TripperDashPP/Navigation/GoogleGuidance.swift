@@ -29,6 +29,8 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
     /// The first route change after `setDestinations` is the route we
     /// asked for, not a reroute.
     private var awaitingFirstRoute = false
+    /// The request in flight, to retry once without the token.
+    private var pending: (destination: Destination, token: String?, twoWheeler: Bool)?
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "GoogleGuidance")
 
     init(navigator: ActiveNavigator) {
@@ -37,11 +39,13 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
 
     /// Guide to `destination`, on `routeToken` when given (the planned
     /// alternative), else on Google's own route from here.
-    func route(to destination: Destination, routeToken: String?, twoWheeler: Bool) {
+    func route(to destination: Destination, routeToken: String?, twoWheeler: Bool, isRetry: Bool = false) {
         guard let nav = startSession() else {
             log.error("no Navigation SDK session (terms not accepted?)")
+            fail("Google navigation couldn't start. Check Google's terms under Maps in Settings, or switch to Apple.")
             return
         }
+        pending = (destination, routeToken, twoWheeler)
         session?.travelMode = twoWheeler ? .twoWheeler : .driving
         awaitingFirstRoute = true
         let done = { @Sendable [weak self] (route: (any NavigationRouteDescription)?, error: (any Error)?) in
@@ -54,8 +58,15 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         } else if let waypoint = GMSNavigationWaypoint(location: destination.coordinate, title: destination.name) {
             nav.setDestinations([waypoint], completionHandler: done)
         }
-        Pro.shared.charge(GoogleMaps.navigationDestinationPrice)
+        if !isRetry { Pro.shared.charge(GoogleMaps.navigationDestinationPrice) }
         log.info("setDestinations to \(destination.name, privacy: .public) token=\(routeToken != nil, privacy: .public) twoWheeler=\(twoWheeler, privacy: .public)")
+    }
+
+    /// No guidance and no retry left: tell the rider instead of riding on
+    /// a line with no turns.
+    private func fail(_ message: String) {
+        log.error("\(message, privacy: .public)")
+        AppStatus.shared.showNotice(message)
     }
 
     func stop() {
@@ -65,6 +76,7 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         session?.roadSnappedLocationProvider?.stopUpdatingLocation()
         session?.isStarted = false
         session = nil
+        pending = nil
         #if DEBUG
         AppStatus.shared.locationService.simulating = false
         #endif
@@ -87,7 +99,16 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
 
     private func routeSet(_ status: GMSRouteStatus, _ message: String) {
         log.info("route status=\(status.rawValue, privacy: .public) \(message, privacy: .public)")
-        guard status == .OK else { return }
+        guard status != .canceled else { return }   // a newer request replaced it
+        guard status == .OK else {
+            // A rejected token: once more on Google's own route from here.
+            if let p = pending, p.token != nil {
+                route(to: p.destination, routeToken: nil, twoWheeler: p.twoWheeler, isRetry: true)
+            } else {
+                fail("Google couldn't find a route. Check your connection or switch to Apple.")
+            }
+            return
+        }
         session?.navigator?.isGuidanceActive = true
         #if DEBUG
         if Self.simulate, let sim = session?.locationSimulator {
@@ -107,6 +128,7 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
             self.navigator?.googleUpdate(
                 maneuver: step.map { GoogleManeuver.kind($0.maneuver.rawValue, roundaboutExit: $0.roundaboutTurnNumber) },
                 instructions: step?.fullInstructionText ?? "",
+                stepNumber: step?.stepNumber ?? 0,
                 distanceToStep: navInfo.distanceToCurrentStepMeters,
                 lookahead: next.map { GoogleManeuver.kind($0.maneuver.rawValue, roundaboutExit: $0.roundaboutTurnNumber) },
                 lookaheadGap: next?.distanceFromPrevStepMeters,
@@ -118,9 +140,9 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
 
     nonisolated func navigatorDidChangeRoute(_ navigator: GMSNavigator) {
         MainActor.assumeIsolated {
+            guard let path = navigator.currentRouteLeg?.path else { return }   // cleared, not changed
             let first = self.awaitingFirstRoute
             self.awaitingFirstRoute = false
-            guard let path = navigator.currentRouteLeg?.path else { return }
             let coords = (0..<path.count()).map { path.coordinate(at: $0) }
             Task { await self.navigator?.googleRouteChanged(coords, isReroute: !first) }
         }

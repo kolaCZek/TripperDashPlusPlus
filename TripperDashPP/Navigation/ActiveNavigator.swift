@@ -52,6 +52,8 @@ final class ActiveNavigator {
     var isGoogleGuided: Bool { googleGuidance != nil }
     /// The SDK's upcoming maneuvers, in place of the MKRoute steps.
     private(set) var googleStep: GoogleStepState?
+    /// Bumped on every route the SDK installs: the step nodes are re-measured.
+    private var googleRouteEpoch = 0
     /// The current Google leg's line.
     private var googleRouteLine: MKPolyline?
 
@@ -850,6 +852,13 @@ final class ActiveNavigator {
         refreshAlternatives()
     }
 
+    private func endGoogleGuidance() {
+        googleGuidance?.stop()
+        googleGuidance = nil
+        googleStep = nil
+        googleRouteLine = nil
+    }
+
     /// Google counterpart of `seed`: hand the leg to the Navigation SDK and
     /// seed the display from the planned route until its first update.
     /// The Apple step model, reroute timers and ETA pump stay off.
@@ -1034,10 +1043,7 @@ final class ActiveNavigator {
     func stop() {
         log.info("Navigation stopped")
         self.isNavigating = false
-        googleGuidance?.stop()
-        googleGuidance = nil
-        googleStep = nil
-        googleRouteLine = nil
+        endGoogleGuidance()
         self.isRerouting = false
         self.activeRoute = nil
         self.destination = nil
@@ -1527,6 +1533,7 @@ final class ActiveNavigator {
             return
         }
         log.info("Leg advance \(self.currentLegIndex + 1)→\(next + 1) of \(plan.legs.count) — now to \(destWp.name, privacy: .public)")
+        endGoogleGuidance()   // a plan never mixes engines; if it did, Apple takes over
         currentLegIndex = next
         remainingWaypoints = plan.legs.count - next
         // seed() reseeds `legArrivalDate` from the NEW leg's own fresh
@@ -1947,13 +1954,25 @@ struct GoogleStepState: Equatable {
     var node: CLLocationCoordinate2D?
     var lookahead: ManeuverKind?
     var lookaheadNode: CLLocationCoordinate2D?
+    /// The SDK's step number and our route epoch the nodes were computed for.
+    var number = 0
+    var epoch = 0
+
+    /// The nodes are measured from the raw GPS fix, which jitters against
+    /// the SDK's road-snapped distance; a moving node would reset the voice
+    /// scheduler's tiers (its token is the node) on every update. So they
+    /// are fixed per step and route, and only the texts follow the SDK.
+    func keepingNodes(number: Int, epoch: Int) -> GoogleStepState? {
+        self.number == number && self.epoch == epoch ? self : nil
+    }
 }
 
 extension ActiveNavigator {
     /// A turn-by-turn update from the SDK. While it reroutes, the last
     /// maneuver stays and `isRerouting` puts the dash on its
     /// "recalculating" glyph, as for Apple.
-    func googleUpdate(maneuver: ManeuverKind?, instructions: String, distanceToStep: CLLocationDistance,
+    func googleUpdate(maneuver: ManeuverKind?, instructions: String, stepNumber: Int,
+                      distanceToStep: CLLocationDistance,
                       lookahead: ManeuverKind?, lookaheadGap: CLLocationDistance?,
                       distanceToDestination: CLLocationDistance, timeToDestination: TimeInterval,
                       rerouting: Bool) {
@@ -1965,6 +1984,13 @@ extension ActiveNavigator {
         distanceToSecondNextStep = distanceToStep + (lookaheadGap ?? 0)
         remainingDistance = distanceToDestination
         legArrivalDate = Date(timeIntervalSinceNow: timeToDestination)
+        if var kept = googleStep?.keepingNodes(number: stepNumber, epoch: googleRouteEpoch) {
+            kept.maneuver = maneuver
+            kept.instructions = instructions
+            kept.lookahead = lookahead
+            googleStep = kept
+            return
+        }
         // The route ahead from the rider: their position, then the line
         // past the segment they are on.
         var ahead = currentCoordinate.map { [$0] } ?? []
@@ -1976,7 +2002,8 @@ extension ActiveNavigator {
             instructions: instructions,
             node: Self.point(along: ahead, meters: distanceToStep),
             lookahead: lookahead,
-            lookaheadNode: lookaheadGap.flatMap { Self.point(along: ahead, meters: distanceToStep + $0) })
+            lookaheadNode: lookaheadGap.flatMap { Self.point(along: ahead, meters: distanceToStep + $0) },
+            number: stepNumber, epoch: googleRouteEpoch)
     }
 
     /// The SDK switched route: a reroute (or traffic) installs the new line
@@ -1986,7 +2013,14 @@ extension ActiveNavigator {
         guard googleGuidance != nil, isNavigating, !hasArrived, coords.count > 1 else { return }
         let line = MKPolyline(coordinates: coords, count: coords.count)
         googleRouteLine = line
+        googleRouteEpoch += 1
         lastSegmentIndex = 0
+        if isReroute, let plan, plan.legs.indices.contains(currentLegIndex) {
+            // As for Apple: the plan's leg follows the new road BEFORE the
+            // hook rebuilds the trip line from the plan.
+            plan.replaceLegRoute(legIndex: currentLegIndex, coordinates: coords)
+            refreshAlternatives()
+        }
         refreshOverviewCaches()
         guard isReroute else { return }
         log.info("Google reroute — \(coords.count) points")

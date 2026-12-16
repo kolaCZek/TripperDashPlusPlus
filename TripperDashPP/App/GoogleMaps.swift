@@ -147,7 +147,7 @@ enum GoogleAPIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noKey: "Google Maps isn't available in this build."
-        case .quotaExceeded: "Google Maps is unavailable for today. Switch to Apple in Settings → Map."
+        case .quotaExceeded: "Google Maps is unavailable for today. Switch to Apple under Maps in Settings."
         case .http(let code): "Google Maps request failed (\(code))."
         }
     }

@@ -84,6 +84,13 @@ struct StreamingView: View {
         status.dashNavSettings.mapProvider = provider
     }
 
+    /// The rider's choice, so tapping Apple while the allowance is spent
+    /// sticks; during a ride, the engine it runs on.
+    private var shownMaps: MapProvider {
+        if status.activeNavigator.isNavigating { return MapProvider.current }
+        return status.dashNavSettings.mapProvider == .google && Pro.shared.isActive ? .google : .apple
+    }
+
     private var mapsFooter: String {
         let pro = Pro.shared
         if pro.isActive, pro.exhausted {
@@ -167,7 +174,7 @@ struct StreamingView: View {
             if GoogleMaps.apiKey != nil {
                 Section {
                     Picker("Maps", selection: Binding(
-                        get: { MapProvider.current },
+                        get: { shownMaps },
                         set: { provider in Task { await chooseMaps(provider) } }
                     )) {
                         ForEach(MapProvider.allCases) { Text($0.label).tag($0) }

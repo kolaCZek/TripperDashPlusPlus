@@ -155,4 +155,16 @@ struct GoogleMapsTests {
         #expect(GoogleMaps.price(for: URL(string: "https://places.googleapis.com/v1/places/ChIJ123")!) == 0.017)
         #expect(GoogleMaps.price(for: URL(string: "https://maps.googleapis.com/maps/api/geocode/json")!) == 0.005)
     }
+
+    @Test func googleStepKeepsItsNodesWhileTheStepAndRouteStay() {
+        let a = GoogleStepState(maneuver: .left, instructions: "", node: .init(latitude: 1, longitude: 1),
+                                number: 3, epoch: 2)
+        #expect(a.keepingNodes(number: 3, epoch: 2) == a)
+        #expect(a.keepingNodes(number: 4, epoch: 2) == nil)
+        #expect(a.keepingNodes(number: 3, epoch: 3) == nil)
+    }
+
+    @Test func allowanceOfAnEarlierPeriodDoesNotCount() {
+        #expect(Pro.periodKey(.now, weekly: false) != Pro.periodKey(.now.addingTimeInterval(40 * 86_400), weekly: false))
+    }
 }
