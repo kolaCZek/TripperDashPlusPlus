@@ -181,7 +181,7 @@ final class GoogleNavSpike: NSObject, GMSNavigatorListener {
             var last = Date()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))
-                guard let self else { return }
+                guard !Task.isCancelled, let self else { return }
                 let now = Date()
                 let gap = now.timeIntervalSince(last)
                 last = now
