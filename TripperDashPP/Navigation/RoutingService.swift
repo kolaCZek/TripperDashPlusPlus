@@ -68,8 +68,7 @@ final class RoutingService {
         // that road doesn't count (MotorcycleBans.bannedRun ignoringLeadingRun).
         let fromRider = fromRider || (from?.isCurrentLocation ?? true)
         if MapProvider.current == .google {
-            return try await googleLeg(from: from, to: to, preferences: preferences,
-                                       alternates: alternates, fromRider: fromRider)
+            return try await googleLeg(from: from, to: to, preferences: preferences, alternates: alternates)
         }
         var fetched = try await directionsRoutes(from: from, to: to, preferences: preferences,
                                                  avoidHighways: preferences.avoidHighways, timeout: timeout)
@@ -124,24 +123,21 @@ final class RoutingService {
         }
     }
 
-    /// Google mode: one Routes API call for the leg, with the same hard
-    /// rules as Apple's path — never a road closed to motorcycles, and
-    /// "avoid tolls" drops toll routes unless that leaves none. Google
-    /// can't flag highways, so "avoid highways" is only Google's preference.
-    /// The live fix is the origin for a current-location start, else the
-    /// waypoint (its coordinate is the fix at planning time).
+    /// Google mode: one Routes API call for the leg. No `MotorcycleBans`
+    /// filter: that list exists for Apple's car-only routing, Google has
+    /// two-wheeler routing of its own. "Avoid tolls" drops toll routes
+    /// unless that leaves none, as for Apple; Google can't flag highways,
+    /// so "avoid highways" is only Google's preference. The live fix is
+    /// the origin for a current-location start, else the waypoint (its
+    /// coordinate is the fix at planning time).
     private func googleLeg(from: Waypoint?, to: Waypoint, preferences: RoutePreferences,
-                           alternates: Bool, fromRider: Bool) async throws -> [RouteOption] {
+                           alternates: Bool) async throws -> [RouteOption] {
         let fix = (from?.isCurrentLocation ?? true) ? AppStatus.shared.locationService.lastFix?.coordinate : nil
         guard let origin = fix ?? from?.coordinate else { throw RoutingError.legComputationFailed(legIndices: [0]) }
         log.info("Google leg to \(to.name, privacy: .public) (avoid highways=\(preferences.avoidHighways), tolls=\(preferences.avoidTolls))")
         let fetched = try await GoogleRoutes.compute(from: origin, to: to.coordinate, preferences: preferences)
-        let legal = await openToMotorcycles(fetched, coordinates: \.coordinates, to: to, fromRider: fromRider)
-        if legal.routes.isEmpty, let road = legal.closedRoad {
-            throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: road)
-        }
-        let noTolls = legal.routes.filter { !(preferences.avoidTolls && $0.hasTolls) }
-        let chosen = noTolls.isEmpty ? Array(legal.routes.prefix(1)) : noTolls
+        let noTolls = fetched.filter { !(preferences.avoidTolls && $0.hasTolls) }
+        let chosen = noTolls.isEmpty ? Array(fetched.prefix(1)) : noTolls
         return chosen.prefix(alternates ? 3 : 1).enumerated().map { idx, r in
             RouteOption(index: idx, google: r, violatesTollFilter: preferences.avoidTolls && r.hasTolls)
         }
@@ -176,16 +172,10 @@ final class RoutingService {
     /// road for the error.
     private func routesOpenToMotorcycles(_ routes: [MKRoute], to: Waypoint,
                                          fromRider: Bool) async -> (routes: [MKRoute], closedRoad: String?) {
-        await openToMotorcycles(routes, coordinates: { $0.polyline.coordinateList() }, to: to, fromRider: fromRider)
-    }
-
-    /// Same for any route type (Apple's or Google's).
-    private func openToMotorcycles<R>(_ routes: [R], coordinates: (R) -> [CLLocationCoordinate2D], to: Waypoint,
-                                      fromRider: Bool) async -> (routes: [R], closedRoad: String?) {
         guard !routes.isEmpty, let bans = await MotorcycleBans.current() else { return (routes, nil) }
-        let hits = await bans.bannedRuns(on: routes.map(coordinates),
+        let hits = await bans.bannedRuns(on: routes.map { $0.polyline.coordinateList() },
                                          ignoringLeadingRun: fromRider)
-        var kept: [R] = []
+        var kept: [MKRoute] = []
         var closedRoad: String?
         for (i, (route, road)) in zip(routes, hits).enumerated() {
             if let road {
