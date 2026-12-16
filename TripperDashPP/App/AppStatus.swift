@@ -919,7 +919,6 @@ final class AppStatus {
         // no baked corridor, the render path routes every frame through the
         // position-fallback bake around the rider's GPS. Clear any stale
         // route polyline so no old route line ghosts onto the free-ride map.
-        let emptyCache = RouteTileCache(style: mapViewSource.currentStyle)
         mapViewSource.setRoutePolyline(nil)
         // The route's hazards (bumps included) go; the free-ride fetch draws
         // the crossings, fords, toll booths and borders around the rider.
@@ -930,7 +929,8 @@ final class AppStatus {
         mapViewSource.setFollowedTrack(track)
         // Follow track: the corridor along it, baked ahead of the rider like
         // navigation does (`extendTileCache` from the fix subscription).
-        if track.count > 1 { emptyCache.followTrack(track) }
+        let emptyCache = RouteTileCache(style: mapViewSource.currentStyle,
+                                        following: track.count > 1 ? track : nil)
         trackProjection = track.count > 1
             ? RouteProjection(coords: track.map { RouteProjection.Point(latitude: $0.latitude, longitude: $0.longitude) })
             : nil

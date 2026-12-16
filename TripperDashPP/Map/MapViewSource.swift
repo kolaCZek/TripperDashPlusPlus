@@ -627,7 +627,7 @@ final class MapViewSource: NSObject, FrameSource {
         log.info("Tile cache installed: \(cache?.tiles.count ?? 0, privacy: .public) tiles")
         if buildLayers, let cache {
             if let route = currentRoute { buildFineLayer(route: route, around: lastFix?.coordinate) }
-            else if let track = cache.followedTrack { startFollowedTrackFineLayer(track) }
+            else if let track = cache.followedTrack { startFollowedTrackFineLayer(track, style: cache.style) }
         }
     }
 
@@ -635,11 +635,9 @@ final class MapViewSource: NSObject, FrameSource {
     /// the dash draws up to ~65 km/h (z=15 only above). Installed empty at
     /// once; `extendTileCache` bakes it ahead of the rider, like navigation's
     /// fine layer (`buildFineLayer`, which needs an MKRoute).
-    private func startFollowedTrackFineLayer(_ coords: [CLLocationCoordinate2D]) {
-        let fine = RouteTileCache(style: routeTileCache?.style ?? currentStyle,
-                                  zoom: Self.fineLayerZoom, gridSide: 7, bakesLateralRows: false)
-        fine.followTrack(coords)
-        fineTileCache = fine
+    private func startFollowedTrackFineLayer(_ track: [CLLocationCoordinate2D], style: MapStyle) {
+        fineTileCache = RouteTileCache(style: style, zoom: Self.fineLayerZoom, gridSide: 7,
+                                       bakesLateralRows: false, following: track)
         // ponytail: the z=16 position tile (~13 MB) stays baked while this
         // layer serves the frame; free it then if memory ever shows up.
     }
@@ -784,8 +782,7 @@ final class MapViewSource: NSObject, FrameSource {
         // vector frame. A followed track's corridor is re-baked the same way
         // (its first stretch ahead of the rider; `extendTileCache` tops up).
         if currentRoute == nil, let old = routeTileCache, old.tiles.isEmpty || old.followsTrack, old.style != style {
-            let fresh = RouteTileCache(style: style)
-            if let track = old.followedTrack { fresh.followTrack(track) }
+            let fresh = RouteTileCache(style: style, following: old.followedTrack)
             Task { @MainActor in
                 if let c = lastFix?.coordinate {
                     await fresh.ensurePositionFallback(near: c)

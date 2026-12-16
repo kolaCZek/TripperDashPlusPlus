@@ -122,17 +122,19 @@ def test_followed_track_bakes_its_corridor_ahead_of_the_rider_like_navigation():
     same rolling `extend` as navigation: a few km ahead, nothing downloaded
     in advance), and not at all while the rider is not near it."""
     cache = _src("Map/RouteTileCache.swift")
-    follow = decl_body(cache, "func followTrack(")
-    assert "computeAllAnchors(for: MKPolyline(coordinates: coords, count: coords.count))" in follow
-    # No prerender of a window up front for a track: only `extend` bakes.
-    assert "bakeAnchors" not in follow
+    init = decl_body(cache, "init(\n        style: MapStyle,")
+    # The track's anchors, nothing baked up front: only `extend` bakes.
+    assert "self.followedTrack = track" in init
+    assert "computeAllAnchors(for: MKPolyline(coordinates: track, count: track.count))" in init
+    assert "bakeAnchors" not in init and "prerender" not in init
     # A miss bakes nothing (the mirror below models the snap itself).
     assert "guard let snappedOffset = riderOffset(near: coord) else { return }" in decl_body(cache, "func extend(")
     # The anchor list takes a polyline: navigation passes its route's.
     assert cache.count("computeAllAnchors(for: route.polyline)") == 2
     app = _src("App/AppStatus.swift")
     install = decl_body(app, "private func installFreeRideContent()")
-    assert install.index("emptyCache.followTrack(track)") < install.index("mapViewSource.setTileCache(emptyCache)")
+    assert "following: track.count > 1 ? track : nil" in install
+    assert install.index("following: track") < install.index("mapViewSource.setTileCache(emptyCache)")
     # Free ride has no navigator ingest: the fix subscription tops the window up.
     assert "mapViewSource.extendTileCache(near: fix.coordinate)" in install
     # The dash draws z=16 up to ~65 km/h: the cache brings its fine corridor
@@ -140,10 +142,9 @@ def test_followed_track_bakes_its_corridor_ahead_of_the_rider_like_navigation():
     ms = _src("Map/MapViewSource.swift")
     st = decl_body(ms, "func setTileCache(")
     assert st.index("if let route = currentRoute { buildFineLayer(") \
-        < st.index("else if let track = cache.followedTrack { startFollowedTrackFineLayer(track) }")
-    assert "followedTrack = coords" in follow
+        < st.index("else if let track = cache.followedTrack { startFollowedTrackFineLayer(track, style: cache.style) }")
     fine = decl_body(ms, "private func startFollowedTrackFineLayer(")
-    assert "Self.fineLayerZoom" in fine and "fine.followTrack(coords)" in fine
+    assert "Self.fineLayerZoom" in fine and "following: track" in fine
     assert "bakeAnchors" not in fine and "prerender" not in fine
 
 
@@ -154,7 +155,7 @@ def test_followed_track_corridor_survives_a_palette_switch():
     assert "old.tiles.isEmpty || old.followsTrack, old.style != style" in body
     # Re-created along the same track, baked round the rider, then installed
     # (which brings the z=16 corridor in the new palette).
-    assert body.index("if let track = old.followedTrack { fresh.followTrack(track) }") \
+    assert body.index("RouteTileCache(style: style, following: old.followedTrack)") \
         < body.index("await fresh.extend(near: c)") < body.index("setTileCache(fresh)")
 
 
@@ -162,9 +163,10 @@ def test_followed_track_corridor_survives_a_palette_switch():
 # `RouteTileCache.extend` / `snapToMainAnchor` / `bakeAnchors` eviction ------
 
 import math
+import random
 
 _STRIDE, _TRAIL, _AHEAD, _EVICT, _CAP = 700.0, 500.0, 5000.0, 7000.0, 12
-_SNAP_MAX, _GATE_MAX = 3000.0, 1000.0  # jump / gated `maxDistance` for a track
+_SNAP_MAX, _TRACK_SNAP = 3000.0, 1000.0  # snapToMainAnchor default / trackSnapMeters
 _BACK_WIN, _FWD_WIN = 1500.0, 5000.0   # snapBackwardWindow / snapForwardWindow
 
 
@@ -172,14 +174,15 @@ def _xy(p):
     return p if isinstance(p, tuple) else (p, 0.0)
 
 
-def _ride(length, pos, rider_offsets, gated_first=True, evict_ahead=True, gate_max=_GATE_MAX,
-          hold_on_miss=False):
+def _ride(length, pos, rider_offsets, gated_first=True, evict_ahead=True, gate_max=_TRACK_SNAP,
+          jump_max=_TRACK_SNAP, hold_on_miss=False):
     """`pos(offset)` = where that point of the track lies (m, a number on a
     line or an (x, y) point), so a track can fold back onto itself. The rider
     is at `pos(o)` for each `o` in `rider_offsets`; the cache starts fresh
     (offset 0). Returns composites baked, peak tiles held, offset jumps, the
     offsets ever baked and the farthest the nearest baked main tile was from
-    the rider once anything was baked."""
+    the rider once anything was baked. A tuple in `rider_offsets` is a
+    rider position off the track."""
     offsets = [i * _STRIDE for i in range(int(length // _STRIDE) + 1)]
     anchors = [(o, row) for row in (0, -1, 1) for o in offsets]
     baked, composites, peak, jumps, last = set(), 0, 0, 0, 0.0
@@ -196,10 +199,10 @@ def _ride(length, pos, rider_offsets, gated_first=True, evict_ahead=True, gate_m
         return best if best_d < limit else None
 
     for ro in rider_offsets:
-        x = _xy(pos(ro))
+        x = ro if isinstance(ro, tuple) else _xy(pos(ro))
         s = snap(x, False, gate_max) if gated_first else None
         if s is None:
-            s = snap(x, True, _SNAP_MAX)
+            s = snap(x, True, jump_max)
         if s is None:
             if not hold_on_miss:
                 continue
@@ -270,19 +273,36 @@ def test_fresh_cache_on_a_loop_end_follows_the_rider_not_the_start():
     assert _ride(30_000, loop, _steps(27_000, 29_960), gate_max=_SNAP_MAX)["worst"] > 1_800
 
 
+def test_rider_parked_between_two_stretches_does_not_flip_the_window():
+    """A valley loop whose legs run 4 km apart, the rider stopped between
+    them, 2 km from each, GPS jittering: both stretches are out of the
+    rider's reach, so nothing flips and nothing is re-baked. A 3 km jump
+    took whichever leg was nearer on each fix and baked both, over and over."""
+    legs = lambda o: (o, 0.0) if o <= 20_000 else (40_000 - o, 4_000.0)
+    rnd = random.Random(7)
+    parked = [(10_000 + rnd.uniform(-30, 30), 2_000 + rnd.uniform(-30, 30)) for _ in range(300)]
+    ride = _steps(0, 10_000) + parked   # ride the first leg, then stop off it
+    assert _ride(40_000, legs, ride)["jumps"] == 0
+    assert _ride(40_000, legs, ride, jump_max=_SNAP_MAX)["jumps"] > 20
+
+
 def test_corridor_model_matches_the_swift_code():
     cache = _src("Map/RouteTileCache.swift")
     rider = decl_body(cache, "private func riderOffset(")
     track = rider[rider.index("guard followsTrack else"):]
     assert "snapToMainAnchor(coord: coord) ?? lastRiderRouteOffset" in rider   # navigation as before
-    assert track.index("snapToMainAnchor(coord: coord, maxDistance: 1_000)") \
-        < track.index("?? snapToMainAnchor(coord: coord, allowJump: true)")
+    assert "static let trackSnapMeters: CLLocationDistance = 1_000" in cache
+    assert track.index("snapToMainAnchor(coord: coord, maxDistance: Self.trackSnapMeters)") \
+        < track.index("?? snapToMainAnchor(coord: coord, allowJump: true, maxDistance: Self.trackSnapMeters)")
     assert "lastRiderRouteOffset" not in track.split("\n", 1)[1]           # a track miss bakes nothing
     snap = decl_body(cache, "private func snapToMainAnchor(")
     assert "maxDistance: CLLocationDistance = 3000" in snap
     assert "return bestDist < maxDistance ? bestOffset : nil" in snap
     bake = decl_body(cache, "private func bakeAnchors(")
-    assert "? lastRiderRouteOffset + Self.rollingLookaheadMeters + Self.evictBehindMeters" in bake
+    # Beyond the window only for a track; navigation never evicts ahead.
+    assert bake.index("let evictAfter = followsTrack") \
+        < bake.index("? lastRiderRouteOffset + Self.rollingLookaheadMeters + Self.evictBehindMeters") \
+        < bake.index(": .greatestFiniteMagnitude")
     assert "return o < evictBefore || o > evictAfter" in bake
     for line in ("static let rollingLookaheadMeters: CLLocationDistance = 5000",
                  "static let rollingTrailMeters: CLLocationDistance = 500",

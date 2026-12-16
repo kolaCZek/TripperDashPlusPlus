@@ -214,7 +214,7 @@ Maps can't route (dirt, off-road):
 - The map under it follows the route's own pattern: the corridor along the
   track is baked **ahead of the rider** (the rolling `RouteTileCache.extend`,
   ~5 km ahead, as in navigation), from wherever they join it, while they are
-  within ~3 km of the track. Nothing is downloaded in advance for the whole
+  within ~1 km of the track. Nothing is downloaded in advance for the whole
   track (the OSM tile policy forbids bulk pre-fetching; the z=16 layer the
   dash draws up to ~65 km/h is baked the same way), so with no signal the
   line and the position stay and the map is whatever the 30-day tile cache

@@ -682,10 +682,18 @@ final class RouteTileCache {
     fileprivate var tileAnchorIndex: [Int] = []
 
     /// A followed track (a saved route ridden as a free ride) instead of a
-    /// navigation route: set by `followTrack`, the rider joins it anywhere
-    /// and the corridor is only baked while they are on it (see `extend`).
-    private(set) var followedTrack: [CLLocationCoordinate2D]?
+    /// navigation route (`init(following:)`): the corridor along every point
+    /// of it, nothing baked up front; `extend(near:)` bakes the stretch ahead
+    /// of the rider, like navigation does along its route, from wherever
+    /// they join it (`riderOffset`).
+    // ponytail: ahead means higher route offset: a track ridden against its
+    // direction only gets the 500 m trail on the rider's side (the window
+    // ahead is behind them; `bakeAnchors` evicts it), plus the rescue tile.
+    let followedTrack: [CLLocationCoordinate2D]?
     var followsTrack: Bool { followedTrack != nil }
+
+    /// How near a followed track the rider must be for its corridor to bake.
+    static let trackSnapMeters: CLLocationDistance = 1_000
 
     /// All anchors for the current route. `allAnchors[i]` is unbaked
     /// unless `bakedIndices.contains(i)`. Used as the source of truth
@@ -796,7 +804,8 @@ final class RouteTileCache {
         gridSide: Int = RouteTileCache.gridSide,
         bakeAheadMeters: CLLocationDistance = RouteTileCache.initialBakeAheadMeters,
         anchorStride: CLLocationDistance = RouteTileCache.stride,
-        bakesLateralRows: Bool = true
+        bakesLateralRows: Bool = true,
+        following track: [CLLocationCoordinate2D]? = nil
     ) {
         precondition(gridSide % 2 == 1, "gridSide must be ODD (Pitfall 11); got \(gridSide)")
         self.style = style
@@ -805,7 +814,9 @@ final class RouteTileCache {
         self.bakeAheadMeters = bakeAheadMeters
         self.anchorStride = anchorStride
         self.bakesLateralRows = bakesLateralRows
+        self.followedTrack = track
         imageCache.countLimit = 8
+        if let track { allAnchors = computeAllAnchors(for: MKPolyline(coordinates: track, count: track.count)) }
     }
 
     // MARK: - Build
@@ -905,19 +916,6 @@ final class RouteTileCache {
         progress(1)
     }
 
-    /// Make this (fresh) cache the corridor of a followed track: the anchors
-    /// along every point of it, nothing baked yet. `extend(near:)` then bakes
-    /// the stretch ahead of the rider, like navigation does along its route.
-    // ponytail: ahead means higher route offset: a track ridden against its
-    // direction only gets the 500 m trail on the rider's side (the window
-    // ahead is behind them; `bakeAnchors` evicts it), plus the rescue tile.
-    // A 1-3 km detour off an out-and-back may come back on the other pass
-    // (the jump in `riderOffset`), and stays there until the turnaround.
-    func followTrack(_ coords: [CLLocationCoordinate2D]) {
-        followedTrack = coords
-        allAnchors = computeAllAnchors(for: MKPolyline(coordinates: coords, count: coords.count))
-    }
-
     /// The rider's offset along the route or track, snapped to the closest
     /// **main** anchor (wings would give a misleading offset for someone
     /// briefly drifting); nil = bake nothing.
@@ -929,11 +927,13 @@ final class RouteTileCache {
         guard followsTrack else { return snapToMainAnchor(coord: coord) ?? lastRiderRouteOffset }
         // A followed track, joined anywhere: gated first (an out-and-back or
         // a loop shares its road with itself, and the ungated nearest anchor
-        // would flip between the passes, re-baking each), tight (a fresh
-        // cache starts at offset 0: a 3 km gate held a loop's start while
-        // the rider rode its end), then a jump. More than 3 km off: nothing.
-        return snapToMainAnchor(coord: coord, maxDistance: 1_000)
-            ?? snapToMainAnchor(coord: coord, allowJump: true)
+        // would flip between the passes, re-baking each), then a jump. Both
+        // within `trackSnapMeters` of the rider: a fresh cache starts at
+        // offset 0 (a 3 km gate held a loop's start while the rider rode its
+        // end), and a rider 1-3 km off, between two stretches, flipped the
+        // jump between them every fix. Farther off: nothing.
+        return snapToMainAnchor(coord: coord, maxDistance: Self.trackSnapMeters)
+            ?? snapToMainAnchor(coord: coord, allowJump: true, maxDistance: Self.trackSnapMeters)
     }
 
     /// Top up the cache to cover `near` + `lookaheadMeters` along the
