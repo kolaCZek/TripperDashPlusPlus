@@ -104,7 +104,7 @@ struct StreamingView: View {
     private var mapsFooter: String {
         let pro = Pro.shared
         if pro.isActive, pro.exhausted {
-            return "This period's Google allowance is used up: Apple Maps until \(pro.resetDate.formatted(date: .abbreviated, time: .omitted))."
+            return "This period's Google allowance is used up until \(pro.resetDate.formatted(date: .abbreviated, time: .omitted))."
         }
         return "Google (TripperDash++ Pro): place search, routes and turn-by-turn from Google Maps. The dash map stays OpenStreetMap. Can't be changed while navigating."
     }

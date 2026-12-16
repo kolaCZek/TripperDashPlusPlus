@@ -28,11 +28,11 @@ There is no demo account: the app has no accounts and no login.
 
 LOCATION AND BACKGROUND MODES (Guideline 2.5.4)
 The app first asks for While Using, and While Using is enough for every feature. Location updates start in the foreground when the rider connects or starts a ride; the "location" background mode keeps the dash live after the phone is locked (the map during a ride; music controls and phone status while a real dash is connected; Demo mode only during a ride), with the blue indicator shown. The app then offers the Always upgrade once. It is optional: it only lets iOS keep or relaunch the app in the background more reliably, and declining it blocks nothing. Settings > About > Check permissions shows the current state.
-Location is used only to place the bike on the map, advance the route and render the dash frame, and to keep the connected dash session alive in the background. We do not use it for ads, analytics, tracking or profiling, and there is no backend or account of ours. With Google Maps chosen, Google's Navigation SDK receives it, as the privacy policy describes. It leaves the device only as the rendered map sent to the bike's dash over local Wi-Fi, and as the area and route requests the features need: map tiles (OpenStreetMap), routing and search (Apple MapKit, or Google Maps if chosen), place search in OpenStreetMap data (Photon by komoot), weather (Open-Meteo), speed cameras, road hazards and speed limits (OpenStreetMap Overpass), as listed in the privacy policy.
+Location is used only to place the bike on the map, advance the route and render the dash frame, and to keep the connected dash session alive in the background. We do not use it for ads, tracking or profiling, and there is no backend or account of ours. With Google Maps chosen, Google's Navigation SDK receives it, also for Google's own analytics (see the privacy policy and App Privacy answers). It leaves the device only as the rendered map sent to the bike's dash over local Wi-Fi, and as the area and route requests the features need: map tiles (OpenStreetMap), routing and search (Apple MapKit, or Google Maps if chosen), place search in OpenStreetMap data (Photon by komoot), weather (Open-Meteo), speed cameras, road hazards and speed limits (OpenStreetMap Overpass), as listed in the privacy policy.
 Background modes: "location" (keeps the dash live with the screen off, while it is connected) and "audio" (spoken turn-by-turn guidance with AVSpeechSynthesizer).
 
 WI-FI (Hotspot Configuration and Wi-Fi Info entitlements)
-The app joins the bike's Wi-Fi with NEHotspotConfiguration (no trip to Settings with gloves on) and reads the current SSID to confirm it. Not needed in Demo mode. The bike's Wi-Fi has no internet, so the online services use cellular; both networks at once is by design.
+The app joins the bike's Wi-Fi with NEHotspotConfiguration and reads the current SSID to confirm it. Not needed in Demo mode. The bike's Wi-Fi has no internet, so the online services use cellular; both networks at once is by design.
 
 TESTFLIGHT / REVIEW BUILDS ONLY: Settings > Diagnostics > Export log
 Shares the app's own log through the share sheet, only when tapped. Hidden in App Store downloads.
@@ -46,6 +46,7 @@ Privacy policy: https://tripperdash.kolaczek.cz/privacy.html
 
 ## Internal checklist (do NOT paste — for us)
 
+- [ ] Both Pro products "Ready to Submit" and added to the 2.0.0 version (the first subscription must ship with a binary); Paid Apps agreement active; group localization and review screenshot (docs/app-store-listing.md → TripperDash++ Pro)
 - [ ] Confirm Settings actually has a visible "Demo mode" toggle with that exact label
 - [ ] Confirm the CTA reads "Connect (demo)" in demo mode (PR #105 — merged)
 - [ ] Screenshots taken in demo mode (no bike needed): home, map/search, active nav, settings

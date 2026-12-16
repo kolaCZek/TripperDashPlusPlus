@@ -31,6 +31,7 @@ Companion proof-of-concept (Python, dash-side protocol reverse engineering): **[
 
 ## Highlights
 
+- **Google Maps (optional, TripperDash++ Pro).** Google search, two-wheeler routes where Google has them and turn-by-turn, mirrored onto the same OSM dash map. Apple Maps stays the free default.
 - **Streams to the dash with the screen off.** A real turn-by-turn map keeps flowing to the TFT with the phone locked in a tank bag or jacket pocket — pre-rendered OSM tiles + CPU CGContext composition, kept awake by background CoreLocation updates (Always or While Using).
 - **4 fps / 526×300 H.264** at 2.5× the stock app's bitrate — the stock app's frame rate and keyframe cadence, which the dash decoder is tuned for, with enough bits per frame that road labels stay readable after encoding. Streamed as RTP over the bike's Wi-Fi; the bike never touches the internet.
 - **Native turn-by-turn**, validated on a Guerrilla 450: maneuver-TLV stream that picks the dash's own next-turn glyph from a [field-verified catalog of every dash glyph](docs/maneuver-glyphs/) (`0x00–0x59`), heading-up rider chevron, route polyline, and a turn arrow drawn on the route line at the upcoming maneuver.
@@ -51,9 +52,9 @@ Field-tested on a **Royal Enfield Guerrilla 450**. See [`docs/maneuver-glyphs/`]
 ## Tech stack
 
 - **Swift 6 toolchain** (Swift 5 language mode) **/ SwiftUI**, **iOS 18.6+**, **Xcode 26**
-- **OSM Carto raster basemap** for the map (keyless; no SDK, no API key), with a **Light / Dark / Auto** appearance setting — Light is the OSM raster with a contrast lift; Dark is the *same* tile recoloured at composite time (CPU invert + 180° hue-rotate, so water stays blue not orange); Auto follows sunrise/sunset from GPS — plus **Apple MapKit** for routing and place search (`MKDirections`, `MKLocalSearch`)
+- **OSM Carto raster basemap** for the map (keyless; no SDK, no API key), with a **Light / Dark / Auto** appearance setting — Light is the OSM raster with a contrast lift; Dark is the *same* tile recoloured at composite time (CPU invert + 180° hue-rotate, so water stays blue not orange); Auto follows sunrise/sunset from GPS — plus **Apple MapKit** for routing and place search (or, in the optional Google mode, Google Places / Routes and the Navigation SDK) (`MKDirections`, `MKLocalSearch`)
 - Apple frameworks: `Network`, `VideoToolbox`, `Security` (RSA handshake), `CoreLocation`, `MapKit`, `Accelerate`/vImage (dark-map recolour), `AVFoundation` (offline `AVSpeechSynthesizer` voice nav), `CallKit` (incoming-call mirror), `MediaPlayer` (dash-button track skip), `NetworkExtension` (Wi-Fi auto-join), `ActivityKit`/`WidgetKit` (Live Activity + Quick Ride widget), `AppIntents` (Shortcuts / Siri), `UIKit`
-- Place search: Apple Maps plus OpenStreetMap places via Photon (komoot), shown as their own section
+- Place search: Apple Maps plus OpenStreetMap places via Photon (komoot), shown as their own section; Google Places only in Google mode
 - Keyless ride-data: Open-Meteo (weather pill) + OpenStreetMap Overpass (speed cameras, average-speed sections, road hazards, posted speed limits) — no account, fetched over cellular
 - One SPM dependency: `googlemaps/ios-navigation-sdk` (Google mode only)
 - Python 3.11+ for the `fake_dash` test harness (CI and the Docker image use 3.12; decode RTP, simulate the dash on a laptop)

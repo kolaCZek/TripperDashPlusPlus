@@ -163,7 +163,7 @@ New in 2.0.0:
 • The dash map stays OpenStreetMap, with its offline tiles, speed limits, speed cameras and road hazards.
 • Long GPX tracks with Google Maps are navigated through up to 10 of their points; the saved track keeps every point, and Follow track rides all of them.
 ```
-[929]
+[958]
 
 Version 1.1.0:
 
@@ -198,14 +198,13 @@ List user-visible changes only; skip fixes nobody can see.
 - Subscription group **TripperDash++ Pro**, both products on the same level:
   - `eu.kolaczek.TripperDashPP.pro.monthly`: 1 month, $2.99.
   - `eu.kolaczek.TripperDashPP.pro.yearly`: 1 year, $29.99.
-  - No introductory offer / free trial (the paid allowance would be spent
-    for nothing).
+  - No introductory offer / free trial.
 - Family Sharing off (one subscription per rider).
 - Display name / description (en-US): "TripperDash++ Pro Monthly" / "Yearly",
   "Google Maps engine for TripperDash++, with a fair-use allowance."
 - Review screenshot: the paywall (Settings → Maps → Google without Pro).
 - `Pro.Plan.paidAllowance` in `App/Pro.swift` is one allowance for both
-  plans, sized from these prices: change them together.
+  plans; revisit it when the prices change.
 
 ## App Privacy (App Store Connect → App Privacy)
 
