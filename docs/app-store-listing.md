@@ -82,8 +82,8 @@ https://tripperdash.kolaczek.cz/privacy.html
 
 ## Description (4000 chars max)
 
-For 1.1.0 (the copy in App Store Connect is the source of truth;
-update this block when it changes).
+Checked against the app for 1.3.0 (the copy in App Store Connect is the source of
+truth; update this block when it changes).
 
 ```
 TripperDash++ streams a live turn-by-turn navigation map to your Royal Enfield Tripper TFT dash.
@@ -103,7 +103,7 @@ What you get on the dash:
 • Incoming-call card and phone battery, like the factory app
 • Sunset time on the map when you'll arrive after dark
 • Light / Dark / Auto map themes (Auto follows local sunrise & sunset)
-• Dash buttons zoom the map and skip music tracks
+• Dash buttons zoom the map and control music: track skip, play/pause, volume
 
 On your phone:
 • Search and route with Apple Maps directions, or share a place from Google Maps or Apple Maps, a route from Kurviger or Calimoto, or a GPX file from any app
@@ -112,7 +112,7 @@ On your phone:
 • Import GPX routes, and export your rides as GPX
 • Ride history: every ride of the last 30 days, with its map and stats
 • Optional auto-reroute when traffic makes a faster route worth it
-• Spoken turn-by-turn, speed-camera and optional speed-limit alerts in 10 languages, in kilometres or miles, offline, over the locked screen
+• Spoken turn-by-turn, speed-camera and optional speed-limit alerts in 12 languages, in kilometres or miles, offline, over the locked screen
 • Trip computer: distance, moving time, average and top speed, elevation gained
 • Next turn and ETA on your Lock Screen and in the Dynamic Island
 • Quick Ride home-screen widget: one tap to ride Home, to Work, a free ride, or to the nearest fuel station
