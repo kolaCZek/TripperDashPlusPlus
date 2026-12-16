@@ -525,28 +525,38 @@ struct MapPickerView: View {
         }
     }
 
-    /// The pre-plan map: live interactive map + search + quick access.
+    /// The live home map: Apple, or Google in Google mode (#316). A long
+    /// press (re)selects a raw pin there; the camera deliberately stays put
+    /// (no focusRequest) so the rider can nudge to a neighbouring point
+    /// while the card is up, and the "Pin x, y" name is upgraded to a real
+    /// address in the background.
     @ViewBuilder
-    private var browsingBody: some View {
-        ZStack(alignment: .top) {
+    private var homeMap: some View {
+        if MapProvider.current == .google {
+            GoogleInteractiveMapView(
+                userCoordinate: status.locationService.lastFix?.coordinate,
+                selectedPin: selectedDestination?.coordinate,
+                focusRequest: focusRequest,
+                onTap: { selectRawPin(at: $0) },
+                onRecenterVisibilityChange: { showRecenterButton = $0 }
+            )
+        } else {
             InteractiveMapView(
                 userCoordinate: status.locationService.lastFix?.coordinate,
                 selectedPin: selectedDestination?.coordinate,
                 focusRequest: focusRequest,
                 userHeading: puckHeading,
-                onTap: { coord in
-                    // Long-pressing the map (re)selects a raw pin at that
-                    // point. The camera deliberately stays put — no
-                    // focusRequest — so the rider can nudge to a
-                    // neighbouring point while the card is up. Reverse-
-                    // geocode in the background to upgrade the "Pin x, y"
-                    // name to a real address.
-                    selectRawPin(at: coord)
-                },
-                onRecenterVisibilityChange: { visible in
-                    showRecenterButton = visible
-                }
+                onTap: { selectRawPin(at: $0) },
+                onRecenterVisibilityChange: { showRecenterButton = $0 }
             )
+        }
+    }
+
+    /// The pre-plan map: live interactive map + search + quick access.
+    @ViewBuilder
+    private var browsingBody: some View {
+        ZStack(alignment: .top) {
+            homeMap
             .ignoresSafeArea(edges: .horizontal)
             .onAppear {
                 if locationToken == nil {

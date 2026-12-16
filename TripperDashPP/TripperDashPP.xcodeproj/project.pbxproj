@@ -38,6 +38,7 @@
 		5C17000000000000000000B1 /* ShortcutPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C17000000000000000000B0 /* ShortcutPolicyTests.swift */; };
 		A486F0482FE2034700AA36C3 /* TripperDashPPApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A486F0422FE2034700AA36C3 /* TripperDashPPApp.swift */; };
 		A486F0492FE2034700AA36C3 /* MapPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A486F0442FE2034700AA36C3 /* MapPickerView.swift */; };
+		6A0E0000000000000000A00C /* GoogleMapViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0E0000000000000000A00B /* GoogleMapViews.swift */; };
 		A486F04A2FE2034700AA36C3 /* AppStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A486F0412FE2034700AA36C3 /* AppStatus.swift */; };
 		A486F04B2FE2034700AA36C3 /* StreamingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A486F0462FE2034700AA36C3 /* StreamingView.swift */; };
 		A486F04C2FE2034700AA36C3 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A486F0452FE2034700AA36C3 /* RootView.swift */; };
@@ -225,6 +226,7 @@
 		A486F0412FE2034700AA36C3 /* AppStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStatus.swift; sourceTree = "<group>"; };
 		A486F0422FE2034700AA36C3 /* TripperDashPPApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripperDashPPApp.swift; sourceTree = "<group>"; };
 		A486F0442FE2034700AA36C3 /* MapPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapPickerView.swift; sourceTree = "<group>"; };
+		6A0E0000000000000000A00B /* GoogleMapViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleMapViews.swift; sourceTree = "<group>"; };
 		A486F0452FE2034700AA36C3 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		5A11F00000000000000000A3 /* Tips.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = Tips.storekit; sourceTree = "<group>"; };
 		A486F0462FE2034700AA36C3 /* StreamingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingView.swift; sourceTree = "<group>"; };
@@ -483,6 +485,7 @@
 			isa = PBXGroup;
 			children = (
 				A486F0442FE2034700AA36C3 /* MapPickerView.swift */,
+				6A0E0000000000000000A00B /* GoogleMapViews.swift */,
 				A4DE70000000000000E00001 /* DashPreviewPanel.swift */,
 				7BFF19EA4B0DFEC1244F8F68 /* InteractiveMapView.swift */,
 				A486F0452FE2034700AA36C3 /* RootView.swift */,
@@ -939,6 +942,7 @@
 				A4E71CA42FE3128D00CFD473 /* RtpPacketizer.swift in Sources */,
 				A4E71CA52FE3128D00CFD473 /* H264Encoder.swift in Sources */,
 				A486F0492FE2034700AA36C3 /* MapPickerView.swift in Sources */,
+				6A0E0000000000000000A00C /* GoogleMapViews.swift in Sources */,
 				6CEEF1E3E02E5B291694EB0C /* InteractiveMapView.swift in Sources */,
 				A486F04A2FE2034700AA36C3 /* AppStatus.swift in Sources */,
 				7E5700000000000000000A52 /* RideStats.swift in Sources */,
