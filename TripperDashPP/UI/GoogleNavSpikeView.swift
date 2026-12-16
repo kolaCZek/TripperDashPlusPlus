@@ -103,10 +103,11 @@ final class GoogleNavSpike: NSObject, GMSNavigatorListener {
             return
         }
         log.info("setDestinations mode=\(twoWheeler ? "twoWheeler" : "driving", privacy: .public) voice=\(voice, privacy: .public)")
+        // Called on the main queue (SDK docs), so no hop and no captured self in a Task.
         navigator.setDestinations([waypoint]) { [weak self] route, error in
             let routeStatus = route?.routeStatus ?? .internalError
             let message = error?.localizedDescription ?? ""
-            Task { @MainActor in self?.routeSet(routeStatus, message) }
+            MainActor.assumeIsolated { self?.routeSet(routeStatus, message) }
         }
     }
 
@@ -171,7 +172,7 @@ final class GoogleNavSpike: NSObject, GMSNavigatorListener {
 
     nonisolated func navigator(_ navigator: GMSNavigator, didUpdate navInfo: GMSNavigationNavInfo) {
         let state = navInfo.navState.rawValue
-        let maneuver = navInfo.currentStep?.maneuver.rawValue ?? -1
+        let maneuver = navInfo.currentStep.map { Int($0.maneuver.rawValue) } ?? -1
         let road = navInfo.currentStep?.simpleRoadName ?? ""
         let roundabout = navInfo.currentStep?.roundaboutTurnNumber ?? 0
         let meters = Int(navInfo.distanceToCurrentStepMeters)
