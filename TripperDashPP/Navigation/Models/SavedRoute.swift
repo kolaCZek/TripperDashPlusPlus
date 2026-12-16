@@ -233,9 +233,9 @@ extension RoutePoint {
     /// (`beginPlanningFromSavedRoute`; also a long shared Kurviger route),
     /// where Douglas–Peucker picks the 40 most significant points so
     /// MKDirections stays within Apple's rate limits while still hugging the
-    /// original line. Google mode: 10 (user decision, #316): Google bills
-    /// every leg (route + navigation request), so a track costs about as
-    /// many rides as it has legs.
+    /// original line. Google mode: 10 (user decision, #316): every leg is a
+    /// route request plus a navigation request, so a track uses as much of
+    /// the allowance as it has legs.
     @MainActor static var navigableCap: Int { MapProvider.current == .google ? 10 : 40 }
 
     /// Above this many points a route's point list is no longer offered

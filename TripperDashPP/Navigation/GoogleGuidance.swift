@@ -141,7 +141,9 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
     nonisolated func navigatorDidChangeRoute(_ navigator: GMSNavigator) {
         MainActor.assumeIsolated {
             guard let path = navigator.currentRouteLeg?.path else { return }   // cleared, not changed
-            let first = self.awaitingFirstRoute
+            // The route we asked for with a token is the one the plan already
+            // shows; without one (skipped stop, retry) it's new geometry.
+            let first = self.awaitingFirstRoute && self.pending?.token != nil
             self.awaitingFirstRoute = false
             let coords = (0..<path.count()).map { path.coordinate(at: $0) }
             Task { await self.navigator?.googleRouteChanged(coords, isReroute: !first) }

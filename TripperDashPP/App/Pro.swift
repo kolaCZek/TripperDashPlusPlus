@@ -3,11 +3,13 @@
 //  TripperDashPP
 //
 //  TripperDash++ Pro (#316): an auto-renewable subscription whose only
-//  perk is the Google Maps engine, plus the fair-use allowance that keeps
-//  one rider's Google bill below what their subscription brings in.
+//  perk is the Google Maps engine, plus a fair-use allowance per rider.
 //  The app counts the list price of every Google call it makes and falls
 //  back to Apple Maps when the period's allowance is spent. No server: the
-//  count lives in the Keychain, so a reinstall doesn't reset it.
+//  count lives in the Keychain, so a reinstall doesn't reset it. The
+//  monthly plan's period is the one Apple signed (it starts at the renewal
+//  date), so changing the phone's clock doesn't reset it; the yearly plan
+//  counts calendar months but is also capped for the whole signed year.
 //
 
 import Security
@@ -46,10 +48,17 @@ final class Pro {
         nonisolated var weekly: Bool { self == .beta }
     }
 
+    /// A yearly subscription gets this many monthly allowances in total.
+    nonisolated static let yearlyMonths = 12.0
+
     private(set) var plan: Plan?
     private(set) var expiration: Date?
+    /// Start of the current signed period (the transaction's purchase date).
+    private(set) var anchor: Date?
     /// USD of Google calls in the current period.
     private(set) var spent: Double = 0
+    private var yearSpent: Double = 0
+    private var yearPeriod = ""
     /// Set when a charge spends the allowance: the home screen tells the
     /// rider they're back on Apple Maps and when Google returns.
     var exhaustedNotice = false
@@ -61,29 +70,47 @@ final class Pro {
     // period starts; only the rider picking Apple changes it.
     /// A count of an earlier period no longer counts (the app can stay
     /// alive across the reset).
-    private var spentNow: Double {
-        period == Self.periodKey(.now, weekly: plan?.weekly ?? false) ? spent : 0
+    private var spentNow: Double { period == currentKey ? spent : 0 }
+    private var yearSpentNow: Double {
+        plan == .yearly && yearPeriod == Self.yearKey(anchor) ? yearSpent : 0
     }
-    var exhausted: Bool { spentNow >= (plan?.allowance ?? 0) }
+    private var allowance: Double { plan?.allowance ?? 0 }
+    private var yearSpentUp: Bool { plan == .yearly && yearSpentNow >= allowance * Self.yearlyMonths }
+    var exhausted: Bool { spentNow >= allowance || yearSpentUp }
     var googleAllowed: Bool { isActive && !exhausted }
-    var usedFraction: Double { min(1, spentNow / (plan?.allowance ?? 1)) }
-    var resetDate: Date { Self.periodStart(after: .now, weekly: plan?.weekly ?? false) }
+    var usedFraction: Double {
+        guard allowance > 0 else { return 1 }
+        return min(1, max(spentNow / allowance, yearSpentNow / (allowance * Self.yearlyMonths)))
+    }
+    /// The monthly plan renews (and resets) on its signed expiry; the yearly
+    /// one on the 1st, or on its expiry once the whole year is spent.
+    var resetDate: Date {
+        let calendarReset = Self.periodStart(after: .now, weekly: plan?.weekly ?? false)
+        switch plan {
+        case .monthly: return expiration ?? calendarReset
+        case .yearly where yearSpentUp: return expiration ?? calendarReset
+        default: return calendarReset
+        }
+    }
+
+    private var currentKey: String { Self.key(plan, anchor: anchor, now: .now) }
 
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "Pro")
 
     /// Reads the active subscription. At launch, after every transaction
     /// update and after a purchase.
     func refresh() async {
-        var found: (Plan, Date?)?
+        var found: (Plan, Date?, Date)?
         for await result in Transaction.currentEntitlements {
             guard case .verified(let t) = result, Self.productIDs.contains(t.productID),
                   t.revocationDate == nil else { continue }
             let plan: Plan = t.environment != .production ? .beta
                 : t.productID.hasSuffix(".yearly") ? .yearly : .monthly
-            found = (plan, t.expirationDate)
+            found = (plan, t.expirationDate, t.purchaseDate)
         }
         plan = found?.0
         expiration = found?.1
+        anchor = found?.2
         loadSpent()
         log.info("Pro plan=\(self.plan?.rawValue ?? "none", privacy: .public) spent=\(self.spent, privacy: .public)")
     }
@@ -94,7 +121,12 @@ final class Pro {
         loadSpent()
         let wasExhausted = exhausted
         spent += usd
-        Self.keychainWrite("\(period)|\(spent)")
+        Self.keychainWrite("\(period)|\(spent)", account: Self.monthAccount)
+        if plan == .yearly {
+            yearSpent = yearSpentNow + usd
+            yearPeriod = Self.yearKey(anchor)
+            Self.keychainWrite("\(yearPeriod)|\(yearSpent)", account: Self.yearAccount)
+        }
         if exhausted, !wasExhausted {
             exhaustedNotice = true
             log.notice("Google allowance spent for \(self.period, privacy: .public): back on Apple Maps")
@@ -103,15 +135,28 @@ final class Pro {
 
     /// The stored count, reset when a new period (or plan cadence) starts.
     private func loadSpent() {
-        let key = Self.periodKey(.now, weekly: plan?.weekly ?? false)
-        let stored = Self.keychainRead()?.split(separator: "|")
+        let key = currentKey
+        let stored = Self.keychainRead(account: Self.monthAccount)?.split(separator: "|")
         period = key
         spent = stored?.first.map(String.init) == key ? Double(stored?.last ?? "") ?? 0 : 0
+        let year = Self.keychainRead(account: Self.yearAccount)?.split(separator: "|")
+        yearPeriod = year?.first.map(String.init) ?? ""
+        yearSpent = Double(year?.last ?? "") ?? 0
     }
 
     // MARK: - Periods (pure, tested)
 
     private nonisolated static let calendar = Calendar(identifier: .iso8601)
+
+    /// The period a count belongs to. Monthly: Apple's signed period (its
+    /// start), so the phone's clock can't move it; yearly: the calendar
+    /// month; TestFlight: the ISO week.
+    nonisolated static func key(_ plan: Plan?, anchor: Date?, now: Date) -> String {
+        if plan == .monthly { return "S\(Int(anchor?.timeIntervalSince1970 ?? 0))" }
+        return periodKey(now, weekly: plan?.weekly ?? false)
+    }
+
+    nonisolated static func yearKey(_ anchor: Date?) -> String { "Y\(Int(anchor?.timeIntervalSince1970 ?? 0))" }
 
     nonisolated static func periodKey(_ date: Date, weekly: Bool) -> String {
         let c = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear, .year, .month], from: date)
@@ -126,22 +171,25 @@ final class Pro {
 
     // MARK: - Keychain (survives a reinstall)
 
-    private nonisolated static var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: "googleAllowance"]
+    private nonisolated static let monthAccount = "googleAllowance"
+    private nonisolated static let yearAccount = "googleAllowanceYear"
+
+    private nonisolated static func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account]
     }
 
-    private nonisolated static func keychainRead() -> String? {
-        var q = query
+    private nonisolated static func keychainRead(account: String) -> String? {
+        var q = query(account)
         q[kSecReturnData as String] = true
         var out: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
         return String(decoding: data, as: UTF8.self)
     }
 
-    private nonisolated static func keychainWrite(_ value: String) {
+    private nonisolated static func keychainWrite(_ value: String, account: String) {
         let data = Data(value.utf8)
-        if SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecItemNotFound {
-            var add = query
+        if SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecItemNotFound {
+            var add = query(account)
             add[kSecValueData as String] = data
             // Leg advances charge with the phone locked mid-ride.
             add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
@@ -177,7 +225,7 @@ private struct FairUseText: View {
             Text("Google charges me for every search, route and navigation. As a single developer of a free app I can't pay that from my own pocket, so each subscription includes a Google allowance:")
             Text("• About 19 rides a month to one destination, or about 8 with three stops. A GPX track counts like a ride with up to 10 stops.")
             if testFlight { Text("• TestFlight: about 5 rides a week.") }
-            Text("When it runs out, TripperDash++ tells you and uses Apple Maps until the allowance resets (on the 1st of each month), then switches back to Google by itself. A ride in progress always finishes on Google.")
+            Text("When it runs out, TripperDash++ tells you and uses Apple Maps until the allowance resets (the date is under the Maps switch in Settings), then switches back to Google by itself. A ride in progress always finishes on Google.")
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)

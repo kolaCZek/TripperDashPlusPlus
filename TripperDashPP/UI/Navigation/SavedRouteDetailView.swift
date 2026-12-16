@@ -343,7 +343,8 @@ struct SavedRouteDetailView: View {
                 let opts = try? await routing.calculateLeg(
                     from: Waypoint(name: from.name ?? "", coordinate: from.coordinate),
                     to: Waypoint(name: to.name ?? "", coordinate: to.coordinate),
-                    preferences: prefs, timeout: 15)  // alternates on: same leg as the planner under an avoid filter
+                    preferences: prefs, timeout: 15,   // alternates on: same leg as the planner under an avoid filter
+                    provider: .apple)                  // a phone-side figure: never spends Google calls
                 guard let leg = opts?.first else { return }
                 total += leg.distanceMeters
             }

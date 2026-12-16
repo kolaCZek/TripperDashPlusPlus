@@ -163,7 +163,15 @@ struct GoogleMapsTests {
         #expect(a.keepingNodes(number: 3, epoch: 3) == nil)
     }
 
-    @Test func allowanceOfAnEarlierPeriodDoesNotCount() {
-        #expect(Pro.periodKey(.now, weekly: false) != Pro.periodKey(.now.addingTimeInterval(40 * 86_400), weekly: false))
+    @Test func monthlyPeriodIsApplesSignedOneNotTheClock() {
+        let bought = Date(timeIntervalSince1970: 1_800_000_000)
+        let early = bought.addingTimeInterval(86_400), late = bought.addingTimeInterval(90 * 86_400)
+        // Whatever the phone's date says, the monthly plan counts under its signed purchase date.
+        #expect(Pro.key(.monthly, anchor: bought, now: early) == Pro.key(.monthly, anchor: bought, now: late))
+        #expect(Pro.key(.monthly, anchor: bought, now: early) != Pro.key(.monthly, anchor: bought.addingTimeInterval(30 * 86_400), now: early))
+        // The yearly plan counts calendar months, so its clock can move the month ...
+        #expect(Pro.key(.yearly, anchor: bought, now: early) != Pro.key(.yearly, anchor: bought, now: late))
+        // ... but the whole signed year has its own key and cap.
+        #expect(Pro.yearlyMonths * Pro.Plan.yearly.allowance > Pro.Plan.yearly.allowance)
     }
 }

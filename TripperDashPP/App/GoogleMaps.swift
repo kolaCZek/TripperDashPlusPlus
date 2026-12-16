@@ -41,8 +41,7 @@ enum GoogleMaps {
     /// StoreKit can't tell where a Release build came from.
     private(set) static var apiKey: String?
 
-    /// Once per launch. The TestFlight key (quota capped at the free tier)
-    /// for Debug, Xcode and TestFlight builds; the production key only for
+    /// Once per launch. The TestFlight key for Debug, Xcode and TestFlight builds; the production key only for
     /// App Store builds. Both come from the untracked Secrets.xcconfig via
     /// Google.xcconfig and Info.plist.
     static func resolveKey() async {
@@ -88,7 +87,7 @@ enum GoogleMaps {
         let (data, response) = try await URLSession.shared.data(for: req)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         // One line per billable call (path only, never the key): the
-        // exported log is how we count calls per ride for pricing.
+        // exported log is how we count the calls a ride makes.
         log.info("google \(url.host() ?? "", privacy: .public)\(url.path(), privacy: .public) → \(code, privacy: .public)")
         guard code == 200 else {   // Google bills successful calls only
             if code != 429 { log.error("google error: \(String(decoding: data.prefix(300), as: UTF8.self), privacy: .public)") }
@@ -114,12 +113,12 @@ enum GoogleMaps {
     /// One Navigation SDK destination (Navigation Request SKU).
     static let navigationDestinationPrice = 0.025
 
+    static var termsAccepted: Bool { GMSNavigationServices.areTermsAndConditionsAccepted() }
+
     /// Shows the Navigation SDK terms if not accepted yet. The SDK presents
     /// on the key window's root view controller; when that already presents
     /// a sheet (Settings) it logs "already presenting" and drops the
     /// callback, so the dialog gets a temporary window of its own.
-    static var termsAccepted: Bool { GMSNavigationServices.areTermsAndConditionsAccepted() }
-
     static func acceptTerms() async -> Bool {
         if GMSNavigationServices.areTermsAndConditionsAccepted() { return true }
         guard let scene = UIApplication.shared.connectedScenes

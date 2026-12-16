@@ -37,7 +37,7 @@ def test_a_plan_is_computed_on_one_engine_and_an_apple_leg_ends_the_sdk_session(
 
 def test_allowance_of_an_earlier_period_is_not_spent():
     pro = _src("App", "Pro.swift")
-    assert "period == Self.periodKey(.now, weekly: plan?.weekly ?? false) ? spent : 0" in pro
+    assert "private var spentNow: Double { period == currentKey ? spent : 0 }" in pro
     assert "var exhausted: Bool { spentNow >=" in pro
 
 
@@ -54,3 +54,27 @@ def test_maps_picker_shows_the_riders_choice_not_the_engine_in_use():
     s = _src("UI", "StreamingView.swift")
     assert "get: { shownMaps }" in s
     assert "Settings → Map." not in _src("App", "GoogleMaps.swift")
+
+
+def test_the_clock_cannot_reset_the_allowance():
+    pro = _src("App", "Pro.swift")
+    # Monthly: the period is Apple's signed purchase date, not the calendar.
+    key = decl_body(pro, "static func key(")
+    assert 'if plan == .monthly { return "S' in key and "anchor" in key
+    # Yearly: calendar months, plus one cap for the whole signed year.
+    assert "var yearSpentUp: Bool { plan == .yearly && yearSpentNow >= allowance * Self.yearlyMonths }" in pro
+    assert "var exhausted: Bool { spentNow >= allowance || yearSpentUp }" in pro
+    charge = decl_body(pro, "func charge(")
+    assert 'account: Self.yearAccount' in charge
+    assert "t.purchaseDate" in pro
+
+
+def test_a_token_less_first_route_is_a_route_change():
+    g = _src("Navigation", "GoogleGuidance.swift")
+    assert "let first = self.awaitingFirstRoute && self.pending?.token != nil" in g
+
+
+def test_editing_a_saved_route_never_spends_google_calls():
+    d = _src("UI", "Navigation", "SavedRouteDetailView.swift")
+    body = decl_body(d, "private func refreshRoadDistance(")
+    assert "provider: .apple" in body

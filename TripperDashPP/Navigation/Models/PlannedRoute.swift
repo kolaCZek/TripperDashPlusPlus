@@ -201,6 +201,9 @@ final class PlannedRoute {
     /// token belonged to the old one).
     func replaceLegRoute(legIndex: Int, coordinates: [CLLocationCoordinate2D]) {
         guard legs.indices.contains(legIndex), var google = legs[legIndex].selected?.google else { return }
+        let meters = GPXGeometry.pathLength(coordinates)
+        if google.distance > 0 { google.duration *= meters / google.distance }
+        google.distance = meters
         google.coordinates = coordinates
         google.routeToken = nil
         legs[legIndex].options = [RouteOption(index: 0, google: google)]
