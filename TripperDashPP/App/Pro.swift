@@ -31,15 +31,19 @@ final class Pro {
         /// allowance is the smallest.
         case beta
 
-        /// Allowance in USD of Google list prices per period: 90 % of what
-        /// the plan earns after Apple's 15 % and 21 % VAT (the worst
-        /// storefront we sell in). Monthly $2.50 → $1.76 net; yearly
-        /// $24.99 → $1.46 net a month. Trial: about 7 one-destination
-        /// rides (user decision). Change with the prices.
+        /// Allowance in USD of Google list prices per period. Net after
+        /// Apple's 15 % and 21 % VAT (the worst storefront we sell in):
+        /// monthly $2.99 → $2.10, yearly $29.99 → $1.76 a month. One shared
+        /// allowance for both plans (owner's decision: the yearly plan must
+        /// not get fewer rides), between the two 90 % caps ($1.89 / $1.58):
+        /// 81 % of the monthly net, 97 % of the yearly net, so a rider who
+        /// spends it all is never a loss. Trial: about 7 one-destination
+        /// rides. Change with the prices (GoogleMapsTests pins the margins).
+        nonisolated static let paidAllowance = 1.70
+
         nonisolated var allowance: Double {
             switch self {
-            case .monthly: 1.58
-            case .yearly: 1.32
+            case .monthly, .yearly: Self.paidAllowance
             case .trial: 0.65
             case .beta: 0.45
             }
@@ -158,8 +162,8 @@ private struct FairUseText: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Fair use").font(.headline)
             Text("Google charges me for every search, route and navigation. As a single developer of a free app I can't pay that from my own pocket, so each subscription includes a Google allowance:")
-            Text("• Monthly: about 18 rides a month to one destination, or about 7 with three stops.\n• Yearly: about 15 rides a month to one destination, or about 6 with three stops.\n• Free week: about 7 rides.")
-            Text("When it runs out, TripperDash++ tells you and uses Apple Maps until it renews, then switches back to Google by itself. A ride in progress always finishes on Google.")
+            Text("• Monthly or yearly: about 19 rides a month to one destination, or about 8 with three stops. A GPX track counts like a ride with up to 25 stops.\n• Free week: about 7 rides.\n• TestFlight: about 5 rides a week.")
+            Text("When it runs out, TripperDash++ tells you and uses Apple Maps until the allowance resets (on the 1st of each month; each Monday in the free week), then switches back to Google by itself. A ride in progress always finishes on Google.")
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)

@@ -194,16 +194,17 @@ List user-visible changes only; skip fixes nobody can see.
 ## TripperDash++ Pro (App Store Connect → Subscriptions)
 
 - Subscription group **TripperDash++ Pro**, both products on the same level:
-  - `eu.kolaczek.TripperDashPP.pro.monthly`: 1 month, $2.50, introductory
+  - `eu.kolaczek.TripperDashPP.pro.monthly`: 1 month, $2.99, introductory
     offer free for 1 week.
-  - `eu.kolaczek.TripperDashPP.pro.yearly`: 1 year, $24.99, introductory
+  - `eu.kolaczek.TripperDashPP.pro.yearly`: 1 year, $29.99, introductory
     offer free for 1 week.
 - Family Sharing off (one subscription per rider).
 - Display name / description (en-US): "TripperDash++ Pro Monthly" / "Yearly",
   "Google Maps engine for TripperDash++, with a fair-use allowance."
 - Review screenshot: the paywall (Settings → Maps → Google without Pro).
-- The allowances in `App/Pro.swift` (`Plan.allowance`) are 90 % of the net
-  of these prices: change them together.
+- `Pro.Plan.paidAllowance` in `App/Pro.swift` is one allowance for both plans,
+  sized from the net of these prices (≤ 90 % of the monthly net, below the
+  yearly net): change them together; `GoogleMapsTests` pins it.
 
 ## App Privacy (App Store Connect → App Privacy)
 

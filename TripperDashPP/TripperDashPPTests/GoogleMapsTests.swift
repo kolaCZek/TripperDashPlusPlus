@@ -140,10 +140,13 @@ struct GoogleMapsTests {
         #expect(nextMonth > d && Pro.periodKey(nextMonth.addingTimeInterval(-1), weekly: false) == "M2026-12")
     }
 
-    @Test func proAllowanceStaysUnder90PercentOfNet() {
-        // Net after Apple's 15 % and 21 % VAT; the allowance must stay at or under 90 % of it.
-        #expect(Pro.Plan.monthly.allowance <= 2.50 / 1.21 * 0.85 * 0.9)
-        #expect(Pro.Plan.yearly.allowance <= 24.99 / 1.21 * 0.85 * 0.9 / 12)
+    @Test func proAllowanceNeverCostsMoreThanThePlanNets() {
+        // Net a month after Apple's 15 % and 21 % VAT, at $2.99 / $29.99.
+        let monthlyNet = 2.99 / 1.21 * 0.85, yearlyNet = 29.99 / 1.21 * 0.85 / 12
+        // One allowance for both plans, so the yearly plan never shows fewer rides.
+        #expect(Pro.Plan.monthly.allowance == Pro.Plan.yearly.allowance)
+        #expect(Pro.Plan.monthly.allowance <= monthlyNet * 0.9)
+        #expect(Pro.Plan.yearly.allowance < yearlyNet)
         #expect(Pro.Plan.yearly.weekly == false && Pro.Plan.trial.weekly && Pro.Plan.beta.weekly)
     }
 
