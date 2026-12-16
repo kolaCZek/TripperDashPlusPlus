@@ -285,7 +285,7 @@ def test_section_panel_hides_on_every_route_recalculation():
     reroute = decl_body(nav, "private func requestReroute(")
     assert bump in reroute and reroute.index(bump) < reroute.index("await cb(")
     swap = decl_body(nav, "private func installSwappedRoute(")
-    assert bump in swap and swap.index(bump) < swap.index("await onActiveRouteChanged?(newRoute)")
+    assert bump in swap and swap.index(bump) < swap.index("await onActiveRouteChanged?(newRoute.polyline)")
     skip = decl_body(nav, "func skipCurrentLeg(")
     assert bump in skip and skip.index(bump) < skip.index("await advanceToNextLeg(")
     # A planned leg advance between stops is NOT a recalculation — and a
@@ -294,12 +294,16 @@ def test_section_panel_hides_on_every_route_recalculation():
     assert bump not in decl_body(nav, "private func seed(")
     # New route-swap path? Decide whether it bumps routeRecalculations,
     # then update this count.
-    assert nav.count("await onActiveRouteChanged?(") == 6
+    # Google (#316) adds 3: its leg advance (planned, no bump), its
+    # replacePlan branch (bumped above the branch) and its reroute (bumped
+    # in googleUpdate when the SDK starts rerouting).
+    assert nav.count("await onActiveRouteChanged?(") == 9
+    assert "if rerouting, !isRerouting { routeRecalculations += 1 }" in decl_body(nav, "func googleUpdate(")
     # Mid-ride route edit: a new road ahead, so it IS a recalculation.
     edit = decl_body(nav, "func replacePlan(")
-    assert bump in edit and edit.index(bump) < edit.index("await onActiveRouteChanged?(route)")
+    assert bump in edit and edit.index(bump) < edit.index("await onActiveRouteChanged?(route.polyline)")
     alt = decl_body(nav, "private func maybeSwitchToAlternative(")
-    assert bump in alt and alt.index(bump) < alt.index("await onActiveRouteChanged?(newRoute)")
+    assert bump in alt and alt.index(bump) < alt.index("await onActiveRouteChanged?(newRoute.polyline)")
     # Live-traffic swap goes through installSwappedRoute.
     assert "installSwappedRoute(" in decl_body(nav, "private func checkLiveTrafficReroute(")
     tick = decl_body(loop, "private func tick()")

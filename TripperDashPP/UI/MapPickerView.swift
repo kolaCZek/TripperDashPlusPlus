@@ -1467,12 +1467,8 @@ struct MapPickerView: View {
     private func installFullRouteContext(plan: PlannedRoute, fromLeg: Int) {
         var full: [CLLocationCoordinate2D] = []
         for leg in plan.legs.dropFirst(fromLeg) {
-            guard let route = leg.selected?.route else { continue }
-            let poly = route.polyline
-            let n = poly.pointCount
-            let pts = poly.points()
-            for i in 0..<n {
-                let c = pts[i].coordinate
+            guard let option = leg.selected else { continue }
+            for c in option.coordinates {
                 // Skip a duplicate join point between consecutive legs
                 // (leg i ends where leg i+1 begins).
                 if let last = full.last,
@@ -1504,9 +1500,6 @@ struct MapPickerView: View {
         }
         status.activeNavigator.onActiveRouteChanged = { [weak status] newRoute in
             guard let status else { return }
-            // One line object for everything below: the renderer keys its
-            // bakes on it (`isCurrentRoute`).
-            let newRoute = newRoute.polyline
             // (1) Polyline first — pure CPU CGContext path, BG/lock safe.
             status.mapViewSource.setRoutePolyline(newRoute)
             // (2) Tile re-bake — also BG/lock safe since the OSM migration
@@ -1666,7 +1659,11 @@ struct MapPickerView: View {
     /// Start navigation from a multi-stop plan. Bakes the first leg's
     /// selected option; subsequent legs re-bake via the changed hook.
     private func startNavigation(plan: PlannedRoute) {
-        guard plan.isComputed, let firstLeg = plan.legs.first?.selected?.route?.polyline else { return }
+        // Google legs (#316) have coordinates, not an MKRoute.
+        guard plan.isComputed, let first = plan.legs.first?.selected,
+              let firstLeg = first.route?.polyline
+                ?? (first.google != nil ? MKPolyline(coordinates: first.coordinates, count: first.coordinates.count) : nil)
+        else { return }
         // Connect-first invariant: navigation is projection onto the dash,
         // so starting it with no link is meaningless. The UI only shows
         // "Start navigation" while `.connected`, but guard here too in case

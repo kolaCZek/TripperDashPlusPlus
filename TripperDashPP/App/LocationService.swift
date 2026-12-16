@@ -142,6 +142,18 @@ final class LocationService: NSObject {
     // MARK: - Public observable state
 
     private(set) var lastFix: Fix?
+
+    #if DEBUG
+    /// Google simulated drive (Debug builds): real fixes are dropped and
+    /// `injectSimulated` feeds the SDK's positions instead.
+    var simulating = false
+
+    func injectSimulated(_ location: CLLocation) {
+        let fix = Fix(location)
+        lastFix = fix
+        for handler in fixSubscribers.values { handler(fix) }
+    }
+    #endif
     private(set) var lastHeading: Heading?
     private(set) var authorizationStatus: CLAuthorizationStatus = .notDetermined
     private(set) var isRunning = false
@@ -430,6 +442,9 @@ extension LocationService: CLLocationManagerDelegate {
         guard let latest = locations.last else { return }
         let fix = Fix(latest)
         Task { @MainActor in
+            #if DEBUG
+            if self.simulating { return }
+            #endif
             // Field evidence for the GPS-dropout experiment (see applyMode).
             if let prev = self.lastFix {
                 let gap = fix.timestamp.timeIntervalSince(prev.timestamp)

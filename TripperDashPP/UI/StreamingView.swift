@@ -195,6 +195,9 @@ struct StreamingView: View {
 /// Settings → Map.
 private struct MapSettings: View {
     @Environment(AppStatus.self) private var status
+    #if DEBUG
+    @AppStorage("googleSimulateDrive") private var googleSimulate = false
+    #endif
 
     var body: some View {
         Form {
@@ -208,6 +211,9 @@ private struct MapSettings: View {
                     }
                     .pickerStyle(.segmented)
                     .disabled(status.activeNavigator.isNavigating)
+                    #if DEBUG
+                    Toggle("Simulate the drive (Debug)", isOn: $googleSimulate)
+                    #endif
                 } header: {
                     Text("Maps")
                 } footer: {

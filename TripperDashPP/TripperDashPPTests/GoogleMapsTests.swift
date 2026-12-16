@@ -101,4 +101,30 @@ struct GoogleMapsTests {
         #expect(option.route == nil && option.distanceMeters == 48210 && option.summary == "via D7")
         #expect(option.coordinates.count == 3)
     }
+
+    @Test func mapsGoogleManeuvers() {
+        #expect(GoogleManeuver.kind(6, roundaboutExit: -1) == .left)
+        #expect(GoogleManeuver.kind(13, roundaboutExit: -1) == .sharpRight)
+        #expect(GoogleManeuver.kind(15, roundaboutExit: -1) == .uTurnLeft)
+        #expect(GoogleManeuver.kind(24, roundaboutExit: -1) == .exitLeft)   // on-ramp keep left
+        #expect(GoogleManeuver.kind(27, roundaboutExit: -1) == .exitRight)  // on-ramp slight right
+        // Right-hand traffic roundabouts turn counter-clockwise (even raw values).
+        #expect(GoogleManeuver.kind(48, roundaboutExit: 3) == .roundabout(exit: 3, clockwise: false))
+        #expect(GoogleManeuver.kind(61, roundaboutExit: -1) == .roundabout(exit: 0, clockwise: true))
+        #expect(GoogleManeuver.kind(2, roundaboutExit: -1) == .arrive)
+        #expect(GoogleManeuver.kind(1, roundaboutExit: -1) == .straight)    // depart
+        #expect(GoogleManeuver.kind(63, roundaboutExit: -1) == .ferry)
+    }
+
+    @Test func findsThePointAlongAPath() throws {
+        let path = [CLLocationCoordinate2D(latitude: 50, longitude: 14),
+                    CLLocationCoordinate2D(latitude: 50.01, longitude: 14),   // ~1112 m north
+                    CLLocationCoordinate2D(latitude: 50.01, longitude: 14.01)]
+        let half = try #require(ActiveNavigator.point(along: path, meters: 556))
+        #expect(abs(half.latitude - 50.005) < 0.0001 && half.longitude == 14)
+        let corner = try #require(ActiveNavigator.point(along: path, meters: 1112))
+        #expect(abs(corner.latitude - 50.01) < 0.0001)
+        #expect(ActiveNavigator.point(along: path, meters: 99_000) == nil)
+        #expect(ActiveNavigator.point(along: path, meters: 0)?.latitude == 50)
+    }
 }

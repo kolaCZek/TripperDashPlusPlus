@@ -20,8 +20,10 @@ struct GoogleRoute {
     var description: String
     var warnings: [String]
     var hasTolls: Bool
-    /// For `GMSNavigator.setDestinations(_:routeToken:callback:)`.
+    /// For `GMSNavigator.setDestinations(withToken:completionHandler:)`.
     var routeToken: String?
+    /// Asked as TWO_WHEELER (the guidance session must use the same mode).
+    var twoWheeler = false
 }
 
 enum GoogleRoutes {
@@ -60,7 +62,7 @@ enum GoogleRoutes {
             URL(string: "https://routes.googleapis.com/directions/v2:computeRoutes")!, json: body,
             fieldMask: "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.description,"
                 + "routes.warnings,routes.travelAdvisory.tollInfo,routes.routeToken")
-        return try routes(data)
+        return try routes(data).map { var r = $0; r.twoWheeler = mode == "TWO_WHEELER"; return r }
     }
 
     // MARK: - Parsers (pure)

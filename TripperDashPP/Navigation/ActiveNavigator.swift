@@ -37,7 +37,21 @@ final class ActiveNavigator {
 
     /// The line of the route being followed, for the consumers that only
     /// need its geometry (speed cameras, limits, the dash renderer).
-    var activeRoutePolyline: MKPolyline? { activeRoute?.polyline }
+    var activeRoutePolyline: MKPolyline? { activeRoute?.polyline ?? googleRouteLine }
+
+    // MARK: - Google guidance (#316)
+
+    /// Google mode: the Navigation SDK session guiding this ride; nil for
+    /// Apple. The SDK owns routing, off-route, reroutes, traffic and
+    /// arrival; this class only mirrors its feed (`googleUpdate`,
+    /// `googleRouteChanged`, `googleArrived`) into the properties the dash,
+    /// HUD and voice already read. `activeRoute` and the MKRoute steps stay
+    /// nil meanwhile.
+    @ObservationIgnored private var googleGuidance: GoogleGuidance?
+    /// The SDK's upcoming maneuvers, in place of the MKRoute steps.
+    private(set) var googleStep: GoogleStepState?
+    /// The current Google leg's line.
+    private var googleRouteLine: MKPolyline?
 
     /// The destination we set out for.
     private(set) var destination: Destination?
@@ -222,6 +236,7 @@ final class ActiveNavigator {
     /// `isWrongWay`. `nil` only in the pre-first-fix transient when no
     /// arriving step is known yet.
     var upcomingManeuver: ManeuverKind? {
+        if let googleStep { return googleStep.maneuver }
         guard let arriving = stepBeforeNext else { return nil }
         if isWrongWay, let here = currentCoordinate {
             return DrivingSide.at(here) == .left ? .uTurnRight : .uTurnLeft
@@ -257,13 +272,48 @@ final class ActiveNavigator {
     /// The localized instruction text for the UPCOMING maneuver — the
     /// arriving step's `.instructions` (the turn at the end of the leg the
     /// rider is on), NOT `nextStep`'s (which is one maneuver further on).
-    var upcomingInstructions: String? { isWrongWay ? "Make a U-turn" : stepBeforeNext?.instructions }
+    var upcomingInstructions: String? {
+        if let googleStep { return googleStep.instructions }
+        return isWrongWay ? "Make a U-turn" : stepBeforeNext?.instructions
+    }
+
+    /// The upcoming maneuver's node: where the arriving step ends (Apple),
+    /// or the point `distanceToNextStep` ahead on the route (Google). Keys
+    /// the voice tiers and places the turn arrow on the dash.
+    var upcomingNode: CLLocationCoordinate2D? {
+        if let googleStep { return googleStep.node }
+        return Self.endNode(of: stepBeforeNext)
+    }
+
+    /// False on a zero-length arriving step: just after a route start or
+    /// swap its node is the rider, so no arrow is drawn there.
+    var upcomingStepHasLength: Bool {
+        googleStep != nil ? distanceToNextStep > 0 : (stepBeforeNext?.distance ?? 0) > 0
+    }
+
+    /// The look-ahead maneuver's node and its distance past the upcoming
+    /// one, for chaining the spoken prompt ("turn right, then left").
+    var lookaheadNode: CLLocationCoordinate2D? {
+        if let googleStep { return googleStep.lookaheadNode }
+        return Self.endNode(of: nextStep)
+    }
+    var lookaheadGap: CLLocationDistance {
+        googleStep != nil ? distanceToSecondNextStep - distanceToNextStep : (nextStep?.distance ?? 0)
+    }
+
+    private static func endNode(of step: MKRoute.Step?) -> CLLocationCoordinate2D? {
+        guard let pl = step?.polyline, pl.pointCount > 0 else { return nil }
+        var last = CLLocationCoordinate2D()
+        pl.getCoordinates(&last, range: NSRange(location: pl.pointCount - 1, length: 1))
+        return last
+    }
 
     /// The fully classified LOOK-AHEAD (secondary) maneuver — the one
     /// after `upcomingManeuver`. Its arriving step is `nextStep` (whose
     /// polyline ends at the secondary node) and its departing step is
     /// `secondNextStep`. `nil` when there's no step after next (last leg).
     var lookaheadManeuver: ManeuverKind? {
+        if let googleStep { return googleStep.lookahead }
         guard let arriving = nextStep, let departing = secondNextStep else { return nil }
         return ManeuverKind.classify(arrivingStep: arriving,
                                      departingStep: departing,
@@ -625,7 +675,7 @@ final class ActiveNavigator {
     /// this, a reroute updates the navigator's internal state but
     /// the rider keeps seeing the old blue line until they restart
     /// navigation from scratch.
-    var onActiveRouteChanged: (@MainActor (MKRoute) async -> Void)?
+    var onActiveRouteChanged: (@MainActor (MKPolyline) async -> Void)?
 
     /// Fired once when the rider reaches the FINAL destination (single
     /// route, or the last leg of a plan). AppStatus wires this to speak
@@ -657,7 +707,7 @@ final class ActiveNavigator {
         seed(route: route, destination: destination)
         self.isNavigating = true
         log.info("Navigation started to \(destination.name, privacy: .public) — \(Int(route.distance)) m / \(Int(route.expectedTravelTime)) s")
-        await onActiveRouteChanged?(route)
+        await onActiveRouteChanged?(route.polyline)
     }
 
     /// Multi-stop entry point (feat/route-waypoints). Drives the legs of
@@ -682,6 +732,17 @@ final class ActiveNavigator {
         self.traveledCoordinates = []   // fresh ride → empty breadcrumb
 
         let leg = plan.legs[self.currentLegIndex]
+        if let google = leg.selected?.google, let destWp = plan.waypoint(id: leg.toWaypointId) {
+            seedGoogle(google, destination: destWp.asDestination)
+            self.isNavigating = true
+            setProgressBaseline(plan: plan, fromLegIndex: self.currentLegIndex, alreadyCovered: 0)
+            self.editedDestinationName = nil
+            log.info("Google navigation started — leg \(self.currentLegIndex + 1)/\(plan.legs.count) to \(destWp.name, privacy: .public)")
+            // No `onActiveRouteChanged`: the caller (startNavigation) just
+            // installed this leg's line itself, and a second line object
+            // would restart the tile bake it started.
+            return
+        }
         guard let route = leg.selected?.route,
               let destWp = plan.waypoint(id: leg.toWaypointId) else {
             log.error("start(plan:) — current leg has no selected route — ignoring")
@@ -692,7 +753,7 @@ final class ActiveNavigator {
         setProgressBaseline(plan: plan, fromLegIndex: self.currentLegIndex, alreadyCovered: 0)
         self.editedDestinationName = nil
         log.info("Multi-stop navigation started — leg \(self.currentLegIndex + 1)/\(plan.legs.count) to \(destWp.name, privacy: .public)")
-        await onActiveRouteChanged?(route)
+        await onActiveRouteChanged?(route.polyline)
     }
 
     /// Progress gauge baseline: sum EVERY leg's selected distance (from
@@ -787,6 +848,32 @@ final class ActiveNavigator {
         refreshAlternatives()
     }
 
+    /// Google counterpart of `seed`: hand the leg to the Navigation SDK and
+    /// seed the display from the planned route until its first update.
+    /// The Apple step model, reroute timers and ETA pump stay off.
+    private func seedGoogle(_ route: GoogleRoute, destination: Destination, useToken: Bool = true) {
+        self.activeRoute = nil
+        self.destination = destination
+        self.googleRouteLine = MKPolyline(coordinates: route.coordinates, count: route.coordinates.count)
+        self.lastSegmentIndex = 0
+        self.isOffRoute = false
+        self.isRerouting = false
+        self.googleStep = nil
+        self.stepBeforeNext = nil
+        self.nextStep = nil
+        self.precedingStep = nil
+        self.secondNextStep = nil
+        self.nextLegFirstStep = nil
+        self.distanceToNextStep = 0
+        self.distanceToSecondNextStep = 0
+        self.remainingDistance = route.distance
+        self.legArrivalDate = Date(timeIntervalSinceNow: route.duration)
+        refreshOverviewCaches()
+        if googleGuidance == nil { googleGuidance = GoogleGuidance(navigator: self) }
+        googleGuidance?.route(to: destination, routeToken: useToken ? route.routeToken : nil,
+                              twoWheeler: route.twoWheeler)
+    }
+
     /// Recompute the cached overview geometry — the current route's
     /// coordinates and the concatenated coordinates of all plan legs
     /// after the current one. Called on every active-route swap
@@ -794,7 +881,7 @@ final class ActiveNavigator {
     /// untouched here: a reroute/leg-advance replaces the route ahead,
     /// not the travelled past.
     private func refreshOverviewCaches() {
-        activeRouteCoordsCache = activeRoute?.polyline.coordinateList() ?? []
+        activeRouteCoordsCache = activeRoutePolyline?.coordinateList() ?? []
         guard let plan, currentLegIndex < plan.legs.count - 1 else {
             subsequentLegsCoordsCache = []
             return
@@ -802,8 +889,8 @@ final class ActiveNavigator {
         var tail: [CLLocationCoordinate2D] = []
         for legIdx in (currentLegIndex + 1)..<plan.legs.count {
             guard plan.legs.indices.contains(legIdx),
-                  let route = plan.legs[legIdx].selected?.route else { continue }
-            tail.append(contentsOf: route.polyline.coordinateList())
+                  let option = plan.legs[legIdx].selected else { continue }
+            tail.append(contentsOf: option.coordinates)
         }
         subsequentLegsCoordsCache = tail
     }
@@ -925,7 +1012,7 @@ final class ActiveNavigator {
         guard let dest else { return false }
         routeRecalculations += 1
         seed(route: newRoute, destination: dest)
-        await onActiveRouteChanged?(newRoute)
+        await onActiveRouteChanged?(newRoute.polyline)
         return true
     }
 
@@ -945,6 +1032,11 @@ final class ActiveNavigator {
     func stop() {
         log.info("Navigation stopped")
         self.isNavigating = false
+        googleGuidance?.stop()
+        googleGuidance = nil
+        googleStep = nil
+        googleRouteLine = nil
+        self.isRerouting = false
         self.activeRoute = nil
         self.destination = nil
         self.remainingDistance = 0
@@ -1014,6 +1106,18 @@ final class ActiveNavigator {
     /// observer wherever the app already digests fixes (today:
     /// `AppStatus.navigatorIngest(_:)`).
     func ingest(fix: Fix) async {
+        if googleGuidance != nil {
+            // Google guides: only the rider's place on the line (route
+            // ahead, maneuver node) and the breadcrumb are ours.
+            guard isNavigating, let line = googleRouteLine else { return }
+            currentCoordinate = fix.coordinate
+            if let course = fix.usableCourse { travelCourse = (course, .now) }
+            appendBreadcrumb(fix.coordinate)
+            let (_, segIdx) = PolylineMath.nearestSegment(on: line, from: lastSegmentIndex, to: fix.coordinate,
+                                                          preferContinuity: true, course: freshCourse)
+            lastSegmentIndex = segIdx
+            return
+        }
         guard isNavigating, let route = activeRoute else { return }
         let coord = fix.coordinate
         let previousCoordinate = self.currentCoordinate
@@ -1386,7 +1490,7 @@ final class ActiveNavigator {
         // re-derive it rather than letting a step from the abandoned route
         // classify the next boundary.
         refreshNextLegFirstStep()
-        await onActiveRouteChanged?(newRoute)
+        await onActiveRouteChanged?(newRoute.polyline)
     }
 
     // MARK: - Leg advance (multi-stop)
@@ -1403,6 +1507,18 @@ final class ActiveNavigator {
         let next = currentLegIndex + 1
         guard plan.legs.indices.contains(next) else { return }
         let leg = plan.legs[next]
+        if let google = leg.selected?.google, let destWp = plan.waypoint(id: leg.toWaypointId) {
+            log.info("Google leg advance \(self.currentLegIndex + 1)→\(next + 1) of \(plan.legs.count) — now to \(destWp.name, privacy: .public)")
+            currentLegIndex = next
+            remainingWaypoints = plan.legs.count - next
+            // A skipped stop: route from here, not from the removed stop.
+            seedGoogle(google, destination: destWp.asDestination, useToken: rebaseCovered == nil)
+            if let rebaseCovered {
+                setProgressBaseline(plan: plan, fromLegIndex: next, alreadyCovered: rebaseCovered)
+            }
+            if let line = googleRouteLine { await onActiveRouteChanged?(line) }
+            return
+        }
         guard let route = leg.selected?.route,
               let destWp = plan.waypoint(id: leg.toWaypointId) else {
             log.error("Leg advance \(self.currentLegIndex)→\(next): next leg has no selected route — staying put")
@@ -1420,7 +1536,7 @@ final class ActiveNavigator {
         if let rebaseCovered {
             setProgressBaseline(plan: plan, fromLegIndex: next, alreadyCovered: rebaseCovered)
         }
-        await onActiveRouteChanged?(route)
+        await onActiveRouteChanged?(route.polyline)
     }
 
     // MARK: - Manual leg skip (dash "remove waypoint" button)
@@ -1460,7 +1576,7 @@ final class ActiveNavigator {
         // The next leg starts AT the removed stop, so its line and turns
         // still lead there. Route from where the rider is now instead of
         // waiting for the off-route reroute (~7 s, field log 2026-10-19).
-        if let here = currentCoordinate, !isRerouting {
+        if googleGuidance == nil, let here = currentCoordinate, !isRerouting {
             await requestReroute(from: here)
         }
         // Rebase again on the rerouted leg (rider → next stop) so the bar
@@ -1493,7 +1609,8 @@ final class ActiveNavigator {
         guard isNavigating, plan != nil, !hasArrived, !isRerouting,
               newPlan.isComputed,
               let leg = newPlan.legs.first,
-              let route = leg.selected?.route,
+              let option = leg.selected,
+              option.route != nil || option.google != nil,
               let destWp = newPlan.waypoint(id: leg.toWaypointId) else {
             log.info("replacePlan: not applicable — ignored")
             return false
@@ -1518,8 +1635,13 @@ final class ActiveNavigator {
         // Ends an average-speed section like any other recalculation.
         routeRecalculations += 1
         setProgressBaseline(plan: newPlan, fromLegIndex: 0, alreadyCovered: covered)
-        seed(route: route, destination: destWp.asDestination)
-        await onActiveRouteChanged?(route)
+        if let route = option.route {
+            seed(route: route, destination: destWp.asDestination)
+            await onActiveRouteChanged?(route.polyline)
+        } else if let google = option.google {
+            seedGoogle(google, destination: destWp.asDestination)
+            if let line = googleRouteLine { await onActiveRouteChanged?(line) }
+        }
         return true
     }
 
@@ -1810,5 +1932,90 @@ final class ActiveNavigator {
             return "\(Int(meters.rounded())) m"
         }
         return String(format: "%.1f km", meters / 1000)
+    }
+}
+
+// MARK: - Google guidance feed (#316)
+
+/// What the Navigation SDK says about the upcoming maneuvers, standing in
+/// for the MKRoute steps while Google guides.
+struct GoogleStepState: Equatable {
+    var maneuver: ManeuverKind
+    var instructions: String
+    var node: CLLocationCoordinate2D?
+    var lookahead: ManeuverKind?
+    var lookaheadNode: CLLocationCoordinate2D?
+}
+
+extension ActiveNavigator {
+    /// A turn-by-turn update from the SDK. While it reroutes, the last
+    /// maneuver stays and `isRerouting` puts the dash on its
+    /// "recalculating" glyph, as for Apple.
+    func googleUpdate(maneuver: ManeuverKind?, instructions: String, distanceToStep: CLLocationDistance,
+                      lookahead: ManeuverKind?, lookaheadGap: CLLocationDistance?,
+                      distanceToDestination: CLLocationDistance, timeToDestination: TimeInterval,
+                      rerouting: Bool) {
+        guard googleGuidance != nil, isNavigating, !hasArrived else { return }
+        if rerouting, !isRerouting { routeRecalculations += 1 }   // ends an average-speed section too
+        isRerouting = rerouting
+        guard !rerouting, let maneuver else { return }
+        distanceToNextStep = distanceToStep
+        distanceToSecondNextStep = distanceToStep + (lookaheadGap ?? 0)
+        remainingDistance = distanceToDestination
+        legArrivalDate = Date(timeIntervalSinceNow: timeToDestination)
+        // The route ahead from the rider: their position, then the line
+        // past the segment they are on.
+        var ahead = currentCoordinate.map { [$0] } ?? []
+        if lastSegmentIndex + 1 < activeRouteCoordsCache.count {
+            ahead += activeRouteCoordsCache[(lastSegmentIndex + 1)...]
+        }
+        googleStep = GoogleStepState(
+            maneuver: maneuver,
+            instructions: instructions,
+            node: Self.point(along: ahead, meters: distanceToStep),
+            lookahead: lookahead,
+            lookaheadNode: lookaheadGap.flatMap { Self.point(along: ahead, meters: distanceToStep + $0) })
+    }
+
+    /// The SDK switched route: a reroute (or traffic) installs the new line
+    /// like an Apple reroute; the route we asked for only refreshes the
+    /// line (the SDK's is denser than the planned one).
+    func googleRouteChanged(_ coords: [CLLocationCoordinate2D], isReroute: Bool) async {
+        guard googleGuidance != nil, isNavigating, !hasArrived, coords.count > 1 else { return }
+        let line = MKPolyline(coordinates: coords, count: coords.count)
+        googleRouteLine = line
+        lastSegmentIndex = 0
+        refreshOverviewCaches()
+        guard isReroute else { return }
+        log.info("Google reroute — \(coords.count) points")
+        await onActiveRouteChanged?(line)
+    }
+
+    /// Arrived at the current leg's end: next leg, or the destination.
+    func googleArrived() async {
+        guard googleGuidance != nil, isNavigating, !hasArrived else { return }
+        if let plan, currentLegIndex + 1 < plan.legs.count {
+            await advanceToNextLeg(in: plan)
+        } else {
+            handleArrival()
+        }
+    }
+
+    /// The point `meters` along `path` (nil past its end).
+    nonisolated static func point(along path: [CLLocationCoordinate2D],
+                                  meters: CLLocationDistance) -> CLLocationCoordinate2D? {
+        guard var a = path.first, meters >= 0 else { return nil }
+        var left = meters
+        for b in path.dropFirst() {
+            let seg = PolylineMath.haversine(a, b)
+            if seg >= left, seg > 0 {
+                let t = left / seg
+                return CLLocationCoordinate2D(latitude: a.latitude + t * (b.latitude - a.latitude),
+                                              longitude: a.longitude + t * (b.longitude - a.longitude))
+            }
+            left -= seg
+            a = b
+        }
+        return left < 1 ? a : nil
     }
 }

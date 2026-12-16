@@ -115,7 +115,7 @@ def test_replace_plan_reseeds_fires_hook_and_keeps_the_ride():
     assert covered in body
     assert body.index(covered) < body.index("self.plan = newPlan")
     assert "routeRecalculations += 1" in body
-    assert body.index("seed(route:") < body.index("await onActiveRouteChanged?(route)")
+    assert body.index("seed(route:") < body.index("await onActiveRouteChanged?(route.polyline)")
     # Ride-level state a mid-ride swap must keep.
     for kept in ("isNavigating =", "hasBeenUnderway", "traveledCoordinates",
                  "rideStartCoordinate", "hasArrived =", "stop()"):

@@ -23,11 +23,15 @@ def _src(rel: str) -> str:
 def test_chained_prompt_wiring():
     loop = _src("Navigation/ActiveNavLoop.swift")
     emit = strip_comments(decl_body(loop, "private func emitVoice("))
-    for needle in ("navigator?.lookaheadManeuver", "navigator?.nextStep",
+    for needle in ("navigator?.lookaheadManeuver", "navigator?.lookaheadNode", "navigator?.lookaheadGap",
                    "VoicePhrase.chainable(kind)", "VoicePhrase.chainable(next)",
-                   "promptScheduler.chains(tier, nextToken: Self.maneuverToken(step), gap: step.distance)",
+                   "promptScheduler.chains(tier, nextToken: Self.maneuverToken(node), gap: gap)",
                    "then: chained"):
         assert needle in emit, needle
+    # Apple: the look-ahead node/gap are `nextStep`'s end and length, as before #316.
+    nav = strip_comments(_src("Navigation/ActiveNavigator.swift"))
+    assert "return Self.endNode(of: nextStep)" in nav
+    assert "(nextStep?.distance ?? 0)" in nav
     # The chain is decided only after the scheduler picked a tier.
     assert emit.index("promptScheduler.onTick(") < emit.index("promptScheduler.chains(")
 
