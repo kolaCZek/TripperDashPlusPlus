@@ -345,7 +345,7 @@ struct SavedRouteDetailView: View {
                     to: Waypoint(name: to.name ?? "", coordinate: to.coordinate),
                     preferences: prefs, timeout: 15)  // alternates on: same leg as the planner under an avoid filter
                 guard let leg = opts?.first else { return }
-                total += leg.route.distance
+                total += leg.distanceMeters
             }
             store.setRoadDistance(id: id, meters: total, forPoints: points)
         }

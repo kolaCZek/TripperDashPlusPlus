@@ -843,7 +843,7 @@ final class ActiveNavigator {
             let leg = plan.legs[currentLegIndex]
             let selIdx = leg.selectedOptionIndex
             for (i, opt) in leg.options.enumerated() where i != selIdx {
-                alts.append(opt.route)
+                if let route = opt.route { alts.append(route) }
             }
         }
         currentAlternatives = alts
@@ -906,7 +906,7 @@ final class ActiveNavigator {
         guard nonSelected.indices.contains(chosen) else { return false }
         let newOptionIndex = nonSelected[chosen]
         guard leg.options.indices.contains(newOptionIndex) else { return false }
-        let newRoute = leg.options[newOptionIndex].route
+        guard let newRoute = leg.options[newOptionIndex].route else { return false }
         // Keep the leg's end waypoint as the destination — an alternative
         // is just a different road to the SAME leg endpoint.
         let dest = plan.waypoint(id: leg.toWaypointId)?.asDestination

@@ -742,6 +742,19 @@ struct MapPickerView: View {
     /// The multi-stop planning UI: PlanningMapView (top) + waypoint list
     /// (bottom). Lives in .picking with the stream off.
     ///
+    /// The planning map: Apple, or Google in Google mode (#316). A tap on
+    /// an alternative selects it; a long press offers to add a stop there.
+    @ViewBuilder
+    private func planningMap(_ plan: PlannedRoute) -> some View {
+        let pick: (Int, Int) -> Void = { plan.setSelectedOption(legIndex: $0, optionIndex: $1) }
+        let add: (CLLocationCoordinate2D) -> Void = { longPressCoord = $0; showLongPressDialog = true }
+        if MapProvider.current == .google {
+            GooglePlanningMapView(plan: plan, onPickAlternative: pick, onAddWaypoint: add)
+        } else {
+            PlanningMapView(plan: plan, onPickAlternative: pick, onAddWaypoint: add)
+        }
+    }
+
     /// The waypoint list is hidden for a large plan (a track staged for
     /// navigation carries up to `navigableCap` via-points, plus manual
     /// plans could in theory grow past the threshold): the map already
@@ -752,16 +765,7 @@ struct MapPickerView: View {
     private func planningBody(plan: PlannedRoute) -> some View {
         let showStops = plan.waypoints.count <= RoutePoint.editableListThreshold && !plan.isTrack
         VStack(spacing: 0) {
-            PlanningMapView(
-                plan: plan,
-                onPickAlternative: { legIndex, optionIndex in
-                    plan.setSelectedOption(legIndex: legIndex, optionIndex: optionIndex)
-                },
-                onAddWaypoint: { coord in
-                    longPressCoord = coord
-                    showLongPressDialog = true
-                }
-            )
+            planningMap(plan)
             .frame(maxHeight: .infinity)
             .overlay(alignment: .top) { planningBanner }
 

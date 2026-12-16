@@ -86,7 +86,7 @@ enum GooglePlaces {
         let data = try await GoogleMaps.request(URL(string: places + endpoint)!, json: body,
                                                 fieldMask: placeFields.split(separator: ",").map { "places.\($0)" }.joined(separator: ","))
         let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        return (root?["places"] as? [[String: Any]] ?? []).compactMap(destination(from:))
+        return (root?["places"] as? [[String: Any]] ?? []).compactMap { destination(from: $0) }
     }
 
     private static func circle(_ c: CLLocationCoordinate2D, radius: Double) -> [String: Any] {
@@ -110,7 +110,7 @@ enum GooglePlaces {
     }
 
     static func destination(_ data: Data) -> Destination? {
-        (try? JSONSerialization.jsonObject(with: data) as? [String: Any]).flatMap(destination(from:))
+        (try? JSONSerialization.jsonObject(with: data) as? [String: Any]).flatMap { destination(from: $0) }
     }
 
     private static func destination(from p: [String: Any]) -> Destination? {

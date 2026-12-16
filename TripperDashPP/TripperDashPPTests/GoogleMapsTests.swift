@@ -75,4 +75,30 @@ struct GoogleMapsTests {
         #expect(poi.address == "Karlštejn")
         #expect(GooglePlaces.placeName(Data(#"{"status": "ZERO_RESULTS", "results": []}"#.utf8)) == nil)
     }
+
+    @Test func decodesGooglesSamplePolyline() {
+        let c = GoogleRoutes.decodePolyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@")
+        #expect(c.map(\.latitude) == [38.5, 40.7, 43.252])
+        #expect(c.map(\.longitude) == [-120.2, -120.95, -126.453])
+    }
+
+    @Test func parsesRoutes() throws {
+        let json = #"""
+        {"routes": [
+          {"distanceMeters": 48210, "duration": "2934s", "description": "D7",
+           "polyline": {"encodedPolyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@"},
+           "warnings": ["This route has tolls."], "travelAdvisory": {"tollInfo": {}}, "routeToken": "tok"},
+          {"distanceMeters": 51000, "duration": "3100s", "polyline": {"encodedPolyline": "_p~iF~ps|U"}},
+          {"distanceMeters": 50000, "duration": "3000s", "polyline": {"encodedPolyline": "_p~iF~ps|U_ulLnnqC"}}
+        ]}
+        """#
+        let r = try GoogleRoutes.routes(Data(json.utf8))
+        #expect(r.count == 2)   // the one-point polyline is dropped
+        #expect(r[0].distance == 48210 && r[0].duration == 2934)
+        #expect(r[0].description == "D7" && r[0].hasTolls && r[0].routeToken == "tok")
+        #expect(!r[1].hasTolls && r[1].routeToken == nil && r[1].coordinates.count == 2)
+        let option = RouteOption(index: 0, google: r[0])
+        #expect(option.route == nil && option.distanceMeters == 48210 && option.summary == "via D7")
+        #expect(option.coordinates.count == 3)
+    }
 }

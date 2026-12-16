@@ -67,6 +67,10 @@ final class RoutingService {
         // From the rider's position they may already be ON a closed road:
         // that road doesn't count (MotorcycleBans.bannedRun ignoringLeadingRun).
         let fromRider = fromRider || (from?.isCurrentLocation ?? true)
+        if MapProvider.current == .google {
+            return try await googleLeg(from: from, to: to, preferences: preferences,
+                                       alternates: alternates, fromRider: fromRider)
+        }
         var fetched = try await directionsRoutes(from: from, to: to, preferences: preferences,
                                                  avoidHighways: preferences.avoidHighways, timeout: timeout)
         var legal = await routesOpenToMotorcycles(fetched, to: to, fromRider: fromRider)
@@ -120,6 +124,29 @@ final class RoutingService {
         }
     }
 
+    /// Google mode: one Routes API call for the leg, with the same hard
+    /// rules as Apple's path — never a road closed to motorcycles, and
+    /// "avoid tolls" drops toll routes unless that leaves none. Google
+    /// can't flag highways, so "avoid highways" is only Google's preference.
+    /// The live fix is the origin for a current-location start, else the
+    /// waypoint (its coordinate is the fix at planning time).
+    private func googleLeg(from: Waypoint?, to: Waypoint, preferences: RoutePreferences,
+                           alternates: Bool, fromRider: Bool) async throws -> [RouteOption] {
+        let fix = (from?.isCurrentLocation ?? true) ? AppStatus.shared.locationService.lastFix?.coordinate : nil
+        guard let origin = fix ?? from?.coordinate else { throw RoutingError.legComputationFailed(legIndices: [0]) }
+        log.info("Google leg to \(to.name, privacy: .public) (avoid highways=\(preferences.avoidHighways), tolls=\(preferences.avoidTolls))")
+        let fetched = try await GoogleRoutes.compute(from: origin, to: to.coordinate, preferences: preferences)
+        let legal = await openToMotorcycles(fetched, coordinates: \.coordinates, to: to, fromRider: fromRider)
+        if legal.routes.isEmpty, let road = legal.closedRoad {
+            throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: road)
+        }
+        let noTolls = legal.routes.filter { !(preferences.avoidTolls && $0.hasTolls) }
+        let chosen = noTolls.isEmpty ? Array(legal.routes.prefix(1)) : noTolls
+        return chosen.prefix(alternates ? 3 : 1).enumerated().map { idx, r in
+            RouteOption(index: idx, google: r, violatesTollFilter: preferences.avoidTolls && r.hasTolls)
+        }
+    }
+
     /// One MKDirections request for the leg, alternates included (≤3 routes).
     private func directionsRoutes(from: Waypoint?,
                                   to: Waypoint,
@@ -149,10 +176,16 @@ final class RoutingService {
     /// road for the error.
     private func routesOpenToMotorcycles(_ routes: [MKRoute], to: Waypoint,
                                          fromRider: Bool) async -> (routes: [MKRoute], closedRoad: String?) {
+        await openToMotorcycles(routes, coordinates: { $0.polyline.coordinateList() }, to: to, fromRider: fromRider)
+    }
+
+    /// Same for any route type (Apple's or Google's).
+    private func openToMotorcycles<R>(_ routes: [R], coordinates: (R) -> [CLLocationCoordinate2D], to: Waypoint,
+                                      fromRider: Bool) async -> (routes: [R], closedRoad: String?) {
         guard !routes.isEmpty, let bans = await MotorcycleBans.current() else { return (routes, nil) }
-        let hits = await bans.bannedRuns(on: routes.map { $0.polyline.coordinateList() },
+        let hits = await bans.bannedRuns(on: routes.map(coordinates),
                                          ignoringLeadingRun: fromRider)
-        var kept: [MKRoute] = []
+        var kept: [R] = []
         var closedRoad: String?
         for (i, (route, road)) in zip(routes, hits).enumerated() {
             if let road {
@@ -333,13 +366,16 @@ enum RoutingError: LocalizedError {
     }
 }
 
-/// UI-facing wrapper around `MKRoute`. Adds a stable index for the
-/// "Route 1/2/3" labelling and exposes display strings so the UI
-/// layer doesn't have to redo NumberFormatter ceremony per render.
+/// UI-facing wrapper around an `MKRoute`, or a Google route in Google
+/// mode (#316): exactly one of `route` / `google` is set. Adds a stable
+/// index for the "Route 1/2/3" labelling and exposes display strings so
+/// the UI layer doesn't have to redo NumberFormatter ceremony per render.
 struct RouteOption: Identifiable, Equatable {
     let id: UUID = UUID()
     let index: Int
-    let route: MKRoute
+    /// Apple's route; nil for a Google one (Apple navigation needs it).
+    let route: MKRoute?
+    let google: GoogleRoute?
 
     /// True when this route still uses a highway despite an active
     /// "avoid highways" filter — only ever true on the fallback route
@@ -352,11 +388,27 @@ struct RouteOption: Identifiable, Equatable {
     /// True if this option breaks any active filter (fallback route).
     var violatesFilter: Bool { violatesHighwayFilter || violatesTollFilter }
 
+    init(index: Int, route: MKRoute, violatesHighwayFilter: Bool = false, violatesTollFilter: Bool = false) {
+        self.index = index
+        self.route = route
+        self.google = nil
+        self.violatesHighwayFilter = violatesHighwayFilter
+        self.violatesTollFilter = violatesTollFilter
+    }
+
+    init(index: Int, google: GoogleRoute, violatesTollFilter: Bool = false) {
+        self.index = index
+        self.route = nil
+        self.google = google
+        self.violatesTollFilter = violatesTollFilter
+    }
+
     var label: String { "Route \(index + 1)" }
 
-    var distanceMeters: CLLocationDistance { route.distance }
-    var travelTime: TimeInterval { route.expectedTravelTime }
-    var advisoryNotices: [String] { route.advisoryNotices }
+    var distanceMeters: CLLocationDistance { route?.distance ?? google?.distance ?? 0 }
+    var travelTime: TimeInterval { route?.expectedTravelTime ?? google?.duration ?? 0 }
+    var advisoryNotices: [String] { route?.advisoryNotices ?? google?.warnings ?? [] }
+    var coordinates: [CLLocationCoordinate2D] { route?.polyline.coordinateList() ?? google?.coordinates ?? [] }
 
     /// "62 km" / "850 m"
     var distanceDisplay: String {
@@ -387,6 +439,8 @@ struct RouteOption: Identifiable, Equatable {
     /// "via D7" — best-effort summary built from the longest step's
     /// instructions. MKRoute doesn't have a real `summary` property.
     var summary: String {
+        if let google { return google.description.isEmpty ? "" : "via \(google.description)" }
+        guard let route else { return "" }
         // First step often says "Proceed to <road>" or "Take <road>" —
         // not always parseable. As a heuristic, look at the longest
         // step's instructions and pull out the first capitalised

@@ -232,9 +232,13 @@ def test_calculate_leg_filters_banned_routes_without_fallback():
 
 
 def test_ban_filter_drops_every_hit_and_runs_off_main():
-    body = decl_body(_routing(), "private func routesOpenToMotorcycles(")
+    apple = decl_body(_routing(), "private func routesOpenToMotorcycles(")
+    assert "openToMotorcycles(routes, coordinates: { $0.polyline.coordinateList() }," in apple
+    # Google routes (#316) go through the same filter.
+    assert "openToMotorcycles(fetched, coordinates: \\.coordinates," in decl_body(_routing(), "private func googleLeg(")
+    body = decl_body(_routing(), "private func openToMotorcycles<R>(")
     assert "await MotorcycleBans.current()" in body
-    assert "await bans.bannedRuns(on: routes.map { $0.polyline.coordinateList() }," in body
+    assert "await bans.bannedRuns(on: routes.map(coordinates)," in body
     assert "ignoringLeadingRun: fromRider)" in body
     assert "kept.append(route)" in body
     src = strip_comments((REPO / "TripperDashPP" / "Navigation" / "MotorcycleBans.swift").read_text(encoding="utf-8"))

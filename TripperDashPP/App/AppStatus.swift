@@ -2326,7 +2326,7 @@ final class AppStatus {
                     preferences: self.navigationStore.routePreferences,
                     timeout: ActiveNavigator.routeRequestTimeout
                 )
-                return opts.map(\.route)
+                return opts.compactMap(\.route)
             } catch {
                 return []
             }

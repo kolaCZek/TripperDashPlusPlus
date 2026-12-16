@@ -76,6 +76,7 @@
 		A4F000000000000000000001 /* NavigationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000000 /* NavigationStore.swift */; };
 		A4F000000000000000000011 /* LocalSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000010 /* LocalSearchService.swift */; };
 		6A0E0000000000000000A00A /* GooglePlaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0E0000000000000000A009 /* GooglePlaces.swift */; };
+		6A0E0000000000000000A00E /* GoogleRoutes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0E0000000000000000A00D /* GoogleRoutes.swift */; };
 		A4F000000000000000000021 /* RoutingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000020 /* RoutingService.swift */; };
 		B4E5000000000000000239A1 /* MotorcycleBans.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4E5000000000000000239A0 /* MotorcycleBans.swift */; };
 		B4E5000000000000000239A3 /* motorcycle-bans-in.json in Resources */ = {isa = PBXBuildFile; fileRef = B4E5000000000000000239A2 /* motorcycle-bans-in.json */; };
@@ -266,6 +267,7 @@
 		A4F000000000000000000000 /* NavigationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationStore.swift; sourceTree = "<group>"; };
 		A4F000000000000000000010 /* LocalSearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalSearchService.swift; sourceTree = "<group>"; };
 		6A0E0000000000000000A009 /* GooglePlaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GooglePlaces.swift; sourceTree = "<group>"; };
+		6A0E0000000000000000A00D /* GoogleRoutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleRoutes.swift; sourceTree = "<group>"; };
 		A4F000000000000000000020 /* RoutingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutingService.swift; sourceTree = "<group>"; };
 		B4E5000000000000000239A0 /* MotorcycleBans.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotorcycleBans.swift; sourceTree = "<group>"; };
 		B4E5000000000000000239A2 /* motorcycle-bans-in.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "motorcycle-bans-in.json"; sourceTree = "<group>"; };
@@ -576,6 +578,7 @@
 				A4F000000000000000000000 /* NavigationStore.swift */,
 				A4F000000000000000000010 /* LocalSearchService.swift */,
 				6A0E0000000000000000A009 /* GooglePlaces.swift */,
+				6A0E0000000000000000A00D /* GoogleRoutes.swift */,
 				A4F000000000000000000020 /* RoutingService.swift */,
 				B4E5000000000000000239A0 /* MotorcycleBans.swift */,
 				B4E5000000000000000239A2 /* motorcycle-bans-in.json */,
@@ -891,6 +894,7 @@
 				A4F000000000000000000001 /* NavigationStore.swift in Sources */,
 				A4F000000000000000000011 /* LocalSearchService.swift in Sources */,
 				6A0E0000000000000000A00A /* GooglePlaces.swift in Sources */,
+				6A0E0000000000000000A00E /* GoogleRoutes.swift in Sources */,
 				A4F000000000000000000021 /* RoutingService.swift in Sources */,
 				B4E5000000000000000239A1 /* MotorcycleBans.swift in Sources */,
 				A4F000000000000000000031 /* PolylineMath.swift in Sources */,
