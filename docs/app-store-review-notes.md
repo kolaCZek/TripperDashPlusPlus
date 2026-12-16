@@ -14,7 +14,7 @@ TripperDash++ streams a live turn-by-turn navigation map to the round TFT dash (
 Video of the app connecting to the bike: https://youtu.be/wqzyT9107rk
 
 NEW IN 2.0.0 (what to look at)
-- TripperDash++ Pro, an auto-renewable subscription (monthly or yearly, free first week). Its only perk is Google Maps for search, routing, turn-by-turn and the maps in the app; Apple Maps and everything else stay free. The dash map stays OpenStreetMap.
+- TripperDash++ Pro, an auto-renewable subscription (monthly or yearly). Its only perk is Google Maps for search, routing, turn-by-turn and the maps in the app; Apple Maps and everything else stay free. The dash map stays OpenStreetMap.
 - Google bills per use, so Pro has a fair-use allowance, shown on the paywall before purchase; when used up, the app says so and uses Apple Maps until it resets.
 - To test: Settings > Maps > Google opens the paywall (Restore, terms and privacy links on it). Subscribe with a sandbox account, accept Google's Navigation SDK terms, search a destination and start navigation (also works in Demo mode). Settings shows the allowance bar and "TripperDash++ Pro".
 - Optional tips (Settings > Support TripperDash++, 4 consumables) unlock nothing.

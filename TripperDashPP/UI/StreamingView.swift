@@ -823,7 +823,7 @@ struct WhatsNewView: View {
 
     private let items: [(icon: String, title: String, text: String)] = [
         ("map", "Google Maps",
-         "With TripperDash++ Pro (free first week), pick Google under Maps in Settings: search, routes, turn-by-turn and the maps in the app come from Google Maps. The dash map stays OpenStreetMap."),
+         "With TripperDash++ Pro, pick Google under Maps in Settings: search, routes, turn-by-turn and the maps in the app come from Google Maps. The dash map stays OpenStreetMap."),
         ("motorcycle", "Motorcycle routes",
          "Where Google Maps offers two-wheeler routes, for example in India, routes are planned for a motorcycle. Up to three alternatives, with traffic."),
         ("arrow.triangle.turn.up.right.diamond", "Turn-by-turn from Google",

@@ -157,7 +157,7 @@ Version 2.0.0 (draft):
 ```
 New in 2.0.0:
 
-• TripperDash++ Pro - a new subscription (free first week) whose only perk is the Google Maps engine: pick Google under Maps in Settings and search, routes, turn-by-turn and every map in the app come from Google Maps. Google charges per use, so Pro has a fair-use allowance; when it runs out, the app uses Apple Maps until the allowance resets. Apple Maps and everything else stay free.
+• TripperDash++ Pro - a new subscription whose only perk is the Google Maps engine: pick Google under Maps in Settings and search, routes, turn-by-turn and every map in the app come from Google Maps. Google charges per use, so Pro has a fair-use allowance; when it runs out, the app uses Apple Maps until the allowance resets. Apple Maps and everything else stay free.
 • Motorcycle routes - where Google Maps offers two-wheeler routes, for example in India, routes are planned for a motorcycle. Up to three alternatives, with traffic.
 • Turn-by-turn from Google - Google reroutes you when you leave the route; the dash, the Lock Screen and the voice work as before, in your language.
 • The dash map stays OpenStreetMap, with its offline tiles, speed limits, speed cameras and road hazards.
@@ -196,10 +196,10 @@ List user-visible changes only; skip fixes nobody can see.
 ## TripperDash++ Pro (App Store Connect → Subscriptions)
 
 - Subscription group **TripperDash++ Pro**, both products on the same level:
-  - `eu.kolaczek.TripperDashPP.pro.monthly`: 1 month, $2.99, introductory
-    offer free for 1 week.
-  - `eu.kolaczek.TripperDashPP.pro.yearly`: 1 year, $29.99, introductory
-    offer free for 1 week.
+  - `eu.kolaczek.TripperDashPP.pro.monthly`: 1 month, $2.99.
+  - `eu.kolaczek.TripperDashPP.pro.yearly`: 1 year, $29.99.
+  - No introductory offer / free trial (the paid allowance would be spent
+    for nothing).
 - Family Sharing off (one subscription per rider).
 - Display name / description (en-US): "TripperDash++ Pro Monthly" / "Yearly",
   "Google Maps engine for TripperDash++, with a fair-use allowance."

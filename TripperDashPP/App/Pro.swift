@@ -25,28 +25,25 @@ final class Pro {
 
     enum Plan: String {
         case monthly, yearly
-        /// The free week (introductory offer).
-        case trial
         /// TestFlight / Xcode: the subscription is free there, so the
         /// allowance is the smallest.
         case beta
 
         /// Allowance in USD of Google list prices per period, one for both
-        /// plans (the yearly plan must not get fewer rides). Trial: about
-        /// 7 one-destination rides. Change with the prices.
+        /// plans (the yearly plan must not get fewer rides). Change with
+        /// the prices.
         nonisolated static let paidAllowance = 1.70
 
         nonisolated var allowance: Double {
             switch self {
             case .monthly, .yearly: Self.paidAllowance
-            case .trial: 0.65
             case .beta: 0.45
             }
         }
 
-        /// Weekly for the trial and beta, else monthly (also for the
-        /// yearly plan, so a year's allowance can't go in its first month).
-        nonisolated var weekly: Bool { self == .trial || self == .beta }
+        /// Weekly for TestFlight, else monthly (also for the yearly plan,
+        /// so a year's allowance can't go in its first month).
+        nonisolated var weekly: Bool { self == .beta }
     }
 
     private(set) var plan: Plan?
@@ -82,7 +79,6 @@ final class Pro {
             guard case .verified(let t) = result, Self.productIDs.contains(t.productID),
                   t.revocationDate == nil else { continue }
             let plan: Plan = t.environment != .production ? .beta
-                : t.offer?.type == .introductory ? .trial
                 : t.productID.hasSuffix(".yearly") ? .yearly : .monthly
             found = (plan, t.expirationDate)
         }
@@ -179,9 +175,9 @@ private struct FairUseText: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Fair use").font(.headline)
             Text("Google charges me for every search, route and navigation. As a single developer of a free app I can't pay that from my own pocket, so each subscription includes a Google allowance:")
-            Text("• About 19 rides a month to one destination, or about 8 with three stops. A GPX track counts like a ride with up to 10 stops.\n• Free week: about 7 rides.")
+            Text("• About 19 rides a month to one destination, or about 8 with three stops. A GPX track counts like a ride with up to 10 stops.")
             if testFlight { Text("• TestFlight: about 5 rides a week.") }
-            Text("When it runs out, TripperDash++ tells you and uses Apple Maps until the allowance resets (on the 1st of each month; each Monday in the free week), then switches back to Google by itself. A ride in progress always finishes on Google.")
+            Text("When it runs out, TripperDash++ tells you and uses Apple Maps until the allowance resets (on the 1st of each month), then switches back to Google by itself. A ride in progress always finishes on Google.")
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)
@@ -212,7 +208,7 @@ struct AllowanceBar: View {
 }
 
 /// The paywall: what Pro is, the fair-use limit, then Apple's subscription
-/// store (prices, free week, restore, terms). A purchase switches to Google.
+/// store (prices, restore, terms). A purchase switches to Google.
 struct ProPaywall: View {
     @Environment(AppStatus.self) private var status
     @Environment(\.dismiss) private var dismiss
@@ -276,7 +272,6 @@ struct ProSettings: View {
         switch plan {
         case .monthly: "Monthly"
         case .yearly: "Yearly"
-        case .trial: "Free week"
         case .beta: "TestFlight"
         }
     }

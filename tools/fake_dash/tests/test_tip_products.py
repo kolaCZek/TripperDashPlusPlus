@@ -30,14 +30,14 @@ def test_ids_match_storekit_config():
 def test_tips_are_consumable_and_pro_is_the_only_subscription():
     assert {p["type"] for p in STOREKIT["products"]} == {"Consumable"}
     assert STOREKIT["nonRenewingSubscriptions"] == []
-    # TripperDash++ Pro (#316): one group, the IDs Pro.swift sells, a free week each.
+    # TripperDash++ Pro (#316): one group, the IDs Pro.swift sells, no free trial
+    # (a free week would let one rider spend the Google allowance for nothing).
     pro = (ROOT / "App/Pro.swift").read_text()
     ids = re.findall(r'"([^"]+)"', re.search(r"static let productIDs = \[(.*?)\]", pro, re.S).group(1))
     (group,) = STOREKIT["subscriptionGroups"]
     assert group["name"] == "TripperDash++ Pro"
     assert [s["productID"] for s in group["subscriptions"]] == ids
-    assert all(s["introductoryOffer"]["paymentMode"] == "free"
-               and s["introductoryOffer"]["subscriptionPeriod"] == "P1W" for s in group["subscriptions"])
+    assert all("introductoryOffer" not in s for s in group["subscriptions"])
 
 
 def test_finished_on_purchase_and_on_updates():

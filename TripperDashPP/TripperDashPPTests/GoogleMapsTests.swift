@@ -130,7 +130,7 @@ struct GoogleMapsTests {
 
     @Test func proPeriodsResetMonthlyOrWeekly() {
         let iso = ISO8601DateFormatter()
-        let d = iso.date(from: "2026-12-16T12:00:00Z")!
+        let d = iso.date(from: "2026-12-16T12:00:00Z")!   // weekly: TestFlight only
         #expect(Pro.periodKey(d, weekly: false) == "M2026-12")
         #expect(Pro.periodKey(d, weekly: true) == "W2026-51")
         // ISO weeks: 1 Jan 2027 (a Friday) still belongs to 2026's week 53.
@@ -143,9 +143,8 @@ struct GoogleMapsTests {
     @Test func proAllowances() {
         // One allowance for both plans, so the yearly plan never shows fewer rides.
         #expect(Pro.Plan.monthly.allowance == Pro.Plan.yearly.allowance)
-        #expect(Pro.Plan.trial.allowance < Pro.Plan.monthly.allowance)
-        #expect(Pro.Plan.beta.allowance < Pro.Plan.trial.allowance)
-        #expect(Pro.Plan.yearly.weekly == false && Pro.Plan.trial.weekly && Pro.Plan.beta.weekly)
+        #expect(Pro.Plan.beta.allowance < Pro.Plan.monthly.allowance)
+        #expect(Pro.Plan.yearly.weekly == false && Pro.Plan.beta.weekly)
     }
 
     @Test func pricesGoogleCalls() {

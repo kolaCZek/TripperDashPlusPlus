@@ -82,12 +82,6 @@
           "familyShareable": false,
           "groupNumber": 1,
           "internalID": "7C1A9E6001",
-          "introductoryOffer": {
-            "internalID": "7C1A9E60011",
-            "paymentMode": "free",
-            "subscriptionPeriod": "P1W",
-            "numberOfPeriods": 1
-          },
           "localizations": [
             {
               "description": "Google Maps engine for TripperDash++.",
@@ -109,12 +103,6 @@
           "familyShareable": false,
           "groupNumber": 1,
           "internalID": "7C1A9E6002",
-          "introductoryOffer": {
-            "internalID": "7C1A9E60021",
-            "paymentMode": "free",
-            "subscriptionPeriod": "P1W",
-            "numberOfPeriods": 1
-          },
           "localizations": [
             {
               "description": "Google Maps engine for TripperDash++.",
