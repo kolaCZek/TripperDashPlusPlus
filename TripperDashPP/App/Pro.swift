@@ -224,7 +224,7 @@ struct ProSettings: View {
         }
     }
 
-    static func label(_ plan: Pro.Plan) -> String {
+    nonisolated static func label(_ plan: Pro.Plan) -> String {
         switch plan {
         case .monthly: "Monthly"
         case .yearly: "Yearly"
