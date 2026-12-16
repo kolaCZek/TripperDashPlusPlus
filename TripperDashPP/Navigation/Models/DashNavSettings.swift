@@ -354,6 +354,13 @@ final class DashNavSettings {
         didSet { persist() }
     }
 
+    /// Apple or Google for search, routing, guidance and the in-app maps
+    /// (2.0.0, #316). Only read through `MapProvider.current`, which keeps
+    /// Apple in builds without a Google key.
+    var mapProvider: MapProvider = .apple {
+        didSet { persist() }
+    }
+
     /// `nonisolated`: the dash frame renders off the main actor (`MapFrame`).
     nonisolated enum BottomRow: String, Codable, CaseIterable, Identifiable {
         case progress
@@ -585,6 +592,7 @@ final class DashNavSettings {
         var trafficRerouteSavingSeconds: TimeInterval?
         var progressBarEnabled: Bool?
         var bottomRow: BottomRow?
+        var mapProvider: MapProvider?
     }
 
     /// Store the settings live in; tests pass their own suite.
@@ -624,6 +632,7 @@ final class DashNavSettings {
         self.trafficRerouteEnabled = p.trafficRerouteEnabled ?? false
         self.trafficRerouteSavingSeconds = p.trafficRerouteSavingSeconds ?? 300
         self.bottomRow = BottomRow.resolve(p.bottomRow, legacyProgressBar: p.progressBarEnabled)
+        self.mapProvider = p.mapProvider ?? .apple
     }
 
     private func persist() {
@@ -654,7 +663,8 @@ final class DashNavSettings {
             trafficRerouteSavingSeconds: trafficRerouteSavingSeconds,
             // Still written so a downgrade to 1.0.5 keeps the bar choice.
             progressBarEnabled: bottomRow == .progress,
-            bottomRow: bottomRow
+            bottomRow: bottomRow,
+            mapProvider: mapProvider
         )
         if let raw = try? JSONEncoder().encode(p) {
             defaults.set(raw, forKey: Self.storeKey)

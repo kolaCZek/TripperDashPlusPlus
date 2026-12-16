@@ -1,0 +1,7 @@
+// Google Maps Platform API keys for the Google Maps provider (#316).
+// The real keys live in the untracked Secrets.xcconfig next to this file
+// (copy Secrets.xcconfig.example). Without it both keys are empty and the
+// Google option stays hidden; CI always builds that way.
+GMS_API_KEY_TESTFLIGHT =
+GMS_API_KEY_PROD =
+#include? "Secrets.xcconfig"

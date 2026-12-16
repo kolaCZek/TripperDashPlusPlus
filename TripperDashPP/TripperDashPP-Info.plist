@@ -17,6 +17,10 @@
 	<!-- Background execution (Phase 6 will use these for real)        -->
 	<!-- ───────────────────────────────────────────────────────────── -->
 
+	<key>GMSApiKeyTestFlight</key>
+	<string>$(GMS_API_KEY_TESTFLIGHT)</string>
+	<key>GMSApiKeyProd</key>
+	<string>$(GMS_API_KEY_PROD)</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

@@ -107,6 +107,7 @@
 		A4F0FFFF000000000000E102 /* VoicePhrase.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F0FFFF000000000000E002 /* VoicePhrase.swift */; };
 		A4F0FFFF000000000000E103 /* VoicePromptScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F0FFFF000000000000E003 /* VoicePromptScheduler.swift */; };
 		A4F0FFFF000000000000E211 /* SpeedCameraAnnouncerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F0FFFF000000000000E210 /* SpeedCameraAnnouncerTests.swift */; };
+		6A0E0000000000000000A008 /* GoogleMapsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0E0000000000000000A007 /* GoogleMapsTests.swift */; };
 		A4F0FFFF000000000000E213 /* RouteProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F0FFFF000000000000E212 /* RouteProjectionTests.swift */; };
 		A4F0FFFF000000000000E301 /* VoicePhraseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F0FFFF000000000000E201 /* VoicePhraseTests.swift */; };
 		A4F0FFFF000000000000E302 /* VoicePromptSchedulerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F0FFFF000000000000E202 /* VoicePromptSchedulerTests.swift */; };
@@ -146,6 +147,8 @@
 		D3D300000000000000000002 /* DashPerspective.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3D300000000000000000001 /* DashPerspective.swift */; };
 		D3D300000000000000000004 /* DashPerspectiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3D300000000000000000003 /* DashPerspectiveTests.swift */; };
 		5A11F00000000000000000A2 /* SupportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11F00000000000000000A1 /* SupportView.swift */; };
+		6A0E0000000000000000A002 /* GoogleMaps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0E0000000000000000A001 /* GoogleMaps.swift */; };
+		6A0E0000000000000000A006 /* GoogleNavigation in Frameworks */ = {isa = PBXBuildFile; productRef = 6A0E0000000000000000A005 /* GoogleNavigation */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -294,6 +297,7 @@
 		A4F0FFFF000000000000E201 /* VoicePhraseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePhraseTests.swift; sourceTree = "<group>"; };
 		A4F0FFFF000000000000E202 /* VoicePromptSchedulerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePromptSchedulerTests.swift; sourceTree = "<group>"; };
 		A4F0FFFF000000000000E210 /* SpeedCameraAnnouncerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedCameraAnnouncerTests.swift; sourceTree = "<group>"; };
+		6A0E0000000000000000A007 /* GoogleMapsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleMapsTests.swift; sourceTree = "<group>"; };
 		A4F0FFFF000000000000E212 /* RouteProjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteProjectionTests.swift; sourceTree = "<group>"; };
 		A4F0FFFF000000000000E401 /* RecentDestinationsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentDestinationsStore.swift; sourceTree = "<group>"; };
 		A4F0FFFF000000000000E402 /* RecentDestinationsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentDestinationsStoreTests.swift; sourceTree = "<group>"; };
@@ -331,6 +335,8 @@
 		D3D300000000000000000001 /* DashPerspective.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashPerspective.swift; sourceTree = "<group>"; };
 		D3D300000000000000000003 /* DashPerspectiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashPerspectiveTests.swift; sourceTree = "<group>"; };
 		5A11F00000000000000000A1 /* SupportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportView.swift; sourceTree = "<group>"; };
+		6A0E0000000000000000A001 /* GoogleMaps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleMaps.swift; sourceTree = "<group>"; };
+		6A0E0000000000000000A003 /* Google.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Google.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -352,6 +358,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6A0E0000000000000000A006 /* GoogleNavigation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -397,6 +404,7 @@
 				A4F0FFFF000000000000E201 /* VoicePhraseTests.swift */,
 				A4F0FFFF000000000000E202 /* VoicePromptSchedulerTests.swift */,
 				A4F0FFFF000000000000E210 /* SpeedCameraAnnouncerTests.swift */,
+				6A0E0000000000000000A007 /* GoogleMapsTests.swift */,
 				A4F0FFFF000000000000E212 /* RouteProjectionTests.swift */,
 				A4F0FFFF000000000000E402 /* RecentDestinationsStoreTests.swift */,
 				A4F0FFFF000000000000E400 /* OSMPlaceSearchTests.swift */,
@@ -430,6 +438,7 @@
 				B1DEA1E700000000000000C0 /* RideAlerts */,
 				7E5700000000000000000A50 /* RideStats */,
 				A486F0512FE2069B00AA36C3 /* TripperDashPP-Info.plist */,
+				6A0E0000000000000000A003 /* Google.xcconfig */,
 				A55E7000000000000A55E701 /* Assets.xcassets */,
 				A55E7000000000000A55E703 /* PrivacyInfo.xcprivacy */,
 				A4DE70000000000000C20001 /* TripperDashPP.entitlements */,
@@ -463,6 +472,7 @@
 				5C17000000000000000000A0 /* RideIntents.swift */,
 				A4F0FFFF000000000000E001 /* VoiceNavigator.swift */,
 				A4DE70000000000000D00001 /* DemoDashModel.swift */,
+				6A0E0000000000000000A001 /* GoogleMaps.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -694,6 +704,7 @@
 			);
 			name = TripperDashPP;
 			packageProductDependencies = (
+				6A0E0000000000000000A005 /* GoogleNavigation */,
 			);
 			productName = TripperDashPP;
 			productReference = A41A9C4D2FE20258009BF005 /* TripperDashPP.app */;
@@ -753,6 +764,7 @@
 			mainGroup = A41A9C442FE20258009BF005;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				6A0E0000000000000000A004 /* XCRemoteSwiftPackageReference "ios-navigation-sdk" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A41A9C4E2FE20258009BF005 /* Products */;
@@ -855,6 +867,7 @@
 				A4F0FFFF000000000000E301 /* VoicePhraseTests.swift in Sources */,
 				A4F0FFFF000000000000E302 /* VoicePromptSchedulerTests.swift in Sources */,
 				A4F0FFFF000000000000E211 /* SpeedCameraAnnouncerTests.swift in Sources */,
+				6A0E0000000000000000A008 /* GoogleMapsTests.swift in Sources */,
 				A4F0FFFF000000000000E213 /* RouteProjectionTests.swift in Sources */,
 				A4F0FFFF000000000000E502 /* RecentDestinationsStoreTests.swift in Sources */,
 				A4F0FFFF000000000000E500 /* OSMPlaceSearchTests.swift in Sources */,
@@ -970,6 +983,7 @@
 				A4F0FFFF000000000000E501 /* RecentDestinationsStore.swift in Sources */,
 				D3D300000000000000000002 /* DashPerspective.swift in Sources */,
 				5A11F00000000000000000A2 /* SupportView.swift in Sources */,
+				6A0E0000000000000000A002 /* GoogleMaps.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1020,7 +1034,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.4.0;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPP.TripperDashShare;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1051,7 +1065,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.4.0;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPP.TripperDashShare;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1074,7 +1088,7 @@
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
-				MARKETING_VERSION = 1.4.0;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPPTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -1095,7 +1109,7 @@
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
-				MARKETING_VERSION = 1.4.0;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPPTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -1234,6 +1248,7 @@
 		};
 		A41A9C592FE2025A009BF005 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 6A0E0000000000000000A003 /* Google.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -1255,7 +1270,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.4.0;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPP;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -1274,6 +1289,7 @@
 		};
 		A41A9C5A2FE2025A009BF005 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 6A0E0000000000000000A003 /* Google.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -1295,7 +1311,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.4.0;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPP;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -1328,7 +1344,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.4.0;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPP.TripperDashWidgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1359,7 +1375,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.4.0;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPP.TripperDashWidgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1422,6 +1438,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		6A0E0000000000000000A004 /* XCRemoteSwiftPackageReference "ios-navigation-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googlemaps/ios-navigation-sdk";
+			requirement = {
+				kind = exactVersion;
+				version = 11.4.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		6A0E0000000000000000A005 /* GoogleNavigation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6A0E0000000000000000A004 /* XCRemoteSwiftPackageReference "ios-navigation-sdk" */;
+			productName = GoogleNavigation;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A41A9C452FE20258009BF005 /* Project object */;
 }
