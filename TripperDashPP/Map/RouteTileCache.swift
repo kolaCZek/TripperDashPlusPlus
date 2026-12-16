@@ -915,6 +915,24 @@ final class RouteTileCache {
         allAnchors = computeAllAnchors(for: MKPolyline(coordinates: coords, count: coords.count))
     }
 
+    /// The rider's offset along the route or track, snapped to the closest
+    /// **main** anchor (wings would give a misleading offset for someone
+    /// briefly drifting); nil = bake nothing.
+    private func riderOffset(near coord: CLLocationCoordinate2D) -> CLLocationDistance? {
+        // Navigation: the continuity gate, so the map never teleports to a
+        // far-away part of a self-intersecting route; a miss holds the last
+        // offset (the map holds still), a real excursion is the reroute's
+        // job (it re-bakes with `allowJump: true`).
+        guard followsTrack else { return snapToMainAnchor(coord: coord) ?? lastRiderRouteOffset }
+        // A followed track, joined anywhere: gated first (an out-and-back or
+        // a loop shares its road with itself, and the ungated nearest anchor
+        // would flip between the passes, re-baking each), tight (a fresh
+        // cache starts at offset 0: a 3 km gate held a loop's start while
+        // the rider rode its end), then a jump. More than 3 km off: nothing.
+        return snapToMainAnchor(coord: coord, maxDistance: 1_000)
+            ?? snapToMainAnchor(coord: coord, allowJump: true)
+    }
+
     /// Top up the cache to cover `near` + `lookaheadMeters` along the
     /// route. Idempotent — anchors already baked or in flight are
     /// skipped. Safe to call from every GPS fix (`MapViewSource` throttles
@@ -928,31 +946,8 @@ final class RouteTileCache {
     ) async {
         guard !allAnchors.isEmpty else { return }
 
-        // Snap the rider position to the closest **main** anchor and
-        // use its routeOffset as the window's center-back edge. Main
-        // anchors are the ones on the actual polyline; wings would
-        // give a misleading offset for someone briefly drifting.
-        // `allowJump: false` (the default) — mid-ride, so the continuity
-        // gate applies: the map must not teleport to a far-away part of a
-        // self-intersecting route. On no match we keep the previous offset,
-        // which is the correct conservative behaviour (the map holds still
-        // rather than jumping somewhere wrong), and a genuine off-route
-        // excursion is picked up by the reroute path, which re-bakes with
-        // `allowJump: true`.
-        // A followed track is joined anywhere, not ridden from its start:
-        // the gated snap first (an out-and-back or a loop shares its road
-        // with itself, and an ungated nearest anchor would flip the window
-        // between the two passes, re-baking each), a jump when that misses.
-        // The gate is tight (1 km): a fresh cache (reconnect, palette
-        // switch) starts at offset 0, and the 3 km one held the window on a
-        // loop's start while the rider rode its end. More than 3 km from the
-        // track (the way there) nothing is baked.
-        let snapResult = followsTrack
-            ? (snapToMainAnchor(coord: coord, maxDistance: 1_000)
-                ?? snapToMainAnchor(coord: coord, allowJump: true))
-            : snapToMainAnchor(coord: coord)
-        if followsTrack && snapResult == nil { return }
-        let snappedOffset = snapResult ?? lastRiderRouteOffset
+        // The window's back edge: the rider's offset along the route.
+        guard let snappedOffset = riderOffset(near: coord) else { return }
         lastRiderRouteOffset = snappedOffset
 
         let frontEdge = snappedOffset + lookaheadMeters

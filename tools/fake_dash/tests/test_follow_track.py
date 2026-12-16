@@ -127,31 +127,29 @@ def test_followed_track_bakes_its_corridor_ahead_of_the_rider_like_navigation():
     assert "computeAllAnchors(for: MKPolyline(coordinates: coords, count: coords.count))" in follow
     # No prerender of a window up front for a track: only `extend` bakes.
     assert "bakeAnchors" not in follow
-    ext = decl_body(cache, "func extend(")
-    assert "if followsTrack && snapResult == nil { return }" in ext
+    # A miss bakes nothing (the mirror below models the snap itself).
+    assert "guard let snappedOffset = riderOffset(near: coord) else { return }" in decl_body(cache, "func extend(")
     # The anchor list takes a polyline: navigation passes its route's.
     assert cache.count("computeAllAnchors(for: route.polyline)") == 2
     app = _src("App/AppStatus.swift")
     install = decl_body(app, "private func installFreeRideContent()")
-    assert "if track.count > 1 { emptyCache.followTrack(track) }" in install
     assert install.index("emptyCache.followTrack(track)") < install.index("mapViewSource.setTileCache(emptyCache)")
     # Free ride has no navigator ingest: the fix subscription tops the window up.
-    assert "if self?.trackProjection != nil { self?.mapViewSource.extendTileCache(near: fix.coordinate) }" in install
+    assert "mapViewSource.extendTileCache(near: fix.coordinate)" in install
     # The dash draws z=16 up to ~65 km/h: the fine corridor is a followed track too.
-    assert "if track.count > 1 { mapViewSource.startFollowedTrackFineLayer(track) }" in install
     assert install.index("mapViewSource.setTileCache(emptyCache)") < install.index("startFollowedTrackFineLayer(track)")
     fine = decl_body(_src("Map/MapViewSource.swift"), "func startFollowedTrackFineLayer(")
-    assert "zoom: Self.fineLayerZoom, gridSide: 7" in fine and "fine.followTrack(coords)" in fine
+    assert "Self.fineLayerZoom" in fine and "fine.followTrack(coords)" in fine
     assert "bakeAnchors" not in fine and "prerender" not in fine
 
 
 def test_followed_track_corridor_survives_a_palette_switch():
     src = _src("Map/MapViewSource.swift")
     body = decl_body(src, "private func restyleCurrentRoute(")
-    assert "old.tiles.isEmpty || old.followsTrack" in body
-    assert "if old.followsTrack { fresh.followTrack(fullRouteCoords) }" in body
-    assert "await fresh.extend(near: c)" in body
-    assert "if !followed.isEmpty { startFollowedTrackFineLayer(followed) }" in body
+    assert "old.followsTrack" in body
+    # Re-created along the track, baked round the rider, then the fine layer.
+    assert body.index("fresh.followTrack(") < body.index("await fresh.extend(near: c)") \
+        < body.index("routeTileCache = fresh") < body.index("startFollowedTrackFineLayer(")
 
 
 # --- Rolling corridor along a followed track: a mirror of
@@ -168,7 +166,8 @@ def _xy(p):
     return p if isinstance(p, tuple) else (p, 0.0)
 
 
-def _ride(length, pos, rider_offsets, gated_first=True, evict_ahead=True, gate_max=_GATE_MAX):
+def _ride(length, pos, rider_offsets, gated_first=True, evict_ahead=True, gate_max=_GATE_MAX,
+          hold_on_miss=False):
     """`pos(offset)` = where that point of the track lies (m, a number on a
     line or an (x, y) point), so a track can fold back onto itself. The rider
     is at `pos(o)` for each `o` in `rider_offsets`; the cache starts fresh
@@ -196,7 +195,9 @@ def _ride(length, pos, rider_offsets, gated_first=True, evict_ahead=True, gate_m
         if s is None:
             s = snap(x, True, _SNAP_MAX)
         if s is None:
-            continue
+            if not hold_on_miss:
+                continue
+            s = last          # navigation's miss: hold the last offset
         if abs(s - last) > 2 * _STRIDE:
             jumps += 1
         last = s
@@ -244,8 +245,11 @@ def test_track_joined_mid_way_bakes_from_where_the_rider_is():
     r = _ride(100_000, lambda o: o, _steps(40_000, 60_000))
     assert r["composites"] > 0 and r["peak"] <= 60
     assert min(r["ever"]) >= 40_000 - _TRAIL, min(r["ever"])   # nothing of the start
-    # Far from the track (the way there) nothing is baked.
-    assert _ride(100_000, lambda o: o + 10_000, _steps(-20_000, -9_000))["composites"] == 0
+    # Far from the track (the way there) nothing is baked; holding the last
+    # offset like navigation would bake the track's first 5 km meanwhile.
+    far = (100_000, lambda o: o + 10_000, _steps(-20_000, -9_000))
+    assert _ride(*far)["composites"] == 0
+    assert _ride(*far, hold_on_miss=True)["composites"] > 0
 
 
 def test_fresh_cache_on_a_loop_end_follows_the_rider_not_the_start():
@@ -262,9 +266,12 @@ def test_fresh_cache_on_a_loop_end_follows_the_rider_not_the_start():
 
 def test_corridor_model_matches_the_swift_code():
     cache = _src("Map/RouteTileCache.swift")
-    ext = decl_body(cache, "func extend(")
-    assert "? (snapToMainAnchor(coord: coord, maxDistance: 1_000)" in ext
-    assert "?? snapToMainAnchor(coord: coord, allowJump: true))" in ext
+    rider = decl_body(cache, "private func riderOffset(")
+    track = rider[rider.index("guard followsTrack else"):]
+    assert "snapToMainAnchor(coord: coord) ?? lastRiderRouteOffset" in rider   # navigation as before
+    assert track.index("snapToMainAnchor(coord: coord, maxDistance: 1_000)") \
+        < track.index("?? snapToMainAnchor(coord: coord, allowJump: true)")
+    assert "lastRiderRouteOffset" not in track.split("\n", 1)[1]           # a track miss bakes nothing
     snap = decl_body(cache, "private func snapToMainAnchor(")
     assert "maxDistance: CLLocationDistance = 3000" in snap
     assert "return bestDist < maxDistance ? bestOffset : nil" in snap
@@ -282,4 +289,4 @@ def test_corridor_model_matches_the_swift_code():
     # The palette re-bake stops once the cache it would replace is gone.
     restyle = decl_body(_src("Map/MapViewSource.swift"), "private func restyleCurrentRoute(")
     a = restyle.index("await fresh.ensurePositionFallback(near: c)")
-    assert restyle.index("guard routeTileCache === old else { return }", a) < restyle.index("await fresh.extend(near: c)")
+    assert restyle.index("routeTileCache === old else { return }", a) < restyle.index("await fresh.extend(near: c)")

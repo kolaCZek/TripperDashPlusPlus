@@ -783,13 +783,14 @@ final class MapViewSource: NSObject, FrameSource {
         // (its first stretch ahead of the rider; `extendTileCache` tops up).
         if currentRoute == nil, let old = routeTileCache, old.tiles.isEmpty || old.followsTrack, old.style != style {
             let fresh = RouteTileCache(style: style)
-            if old.followsTrack { fresh.followTrack(fullRouteCoords) }
-            let followed = old.followsTrack ? fullRouteCoords : []
+            let track = old.followsTrack ? fullRouteCoords : []
+            if !track.isEmpty { fresh.followTrack(track) }
             Task { @MainActor in
                 if let c = lastFix?.coordinate {
                     await fresh.ensurePositionFallback(near: c)
-                    // A new ride or a reconnect may have replaced it meanwhile.
-                    guard routeTileCache === old else { return }
+                    // A new ride, a reconnect or another switch may have
+                    // made it moot meanwhile.
+                    guard currentStyle == style, routeTileCache === old else { return }
                     await fresh.extend(near: c)
                 }
                 guard currentStyle == style, currentRoute == nil, routeTileCache === old,
@@ -797,7 +798,7 @@ final class MapViewSource: NSObject, FrameSource {
                 routeTileCache = fresh
                 lastPositionFallbackAt = nil
                 // The z=16 corridor is in the old palette too.
-                if !followed.isEmpty { startFollowedTrackFineLayer(followed) }
+                if !track.isEmpty { startFollowedTrackFineLayer(track) }
             }
         }
         // Not navigating yet: nothing to re-bake. The next prerender (when
