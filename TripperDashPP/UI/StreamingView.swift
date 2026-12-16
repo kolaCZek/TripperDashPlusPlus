@@ -174,6 +174,7 @@ struct StreamingView: View {
                     }
                     .pickerStyle(.segmented)
                     .disabled(status.activeNavigator.isNavigating)
+                    if Pro.shared.isActive { AllowanceBar() }
                 } header: {
                     Text("Maps")
                 } footer: {

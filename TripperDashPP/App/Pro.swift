@@ -159,6 +159,21 @@ private struct FairUseText: View {
     }
 }
 
+/// How much of this period's Google allowance is used and when it renews:
+/// under the Maps switch on the Settings root and on the Pro page.
+struct AllowanceBar: View {
+    private var pro: Pro { .shared }
+
+    var body: some View {
+        ProgressView(value: pro.usedFraction) {
+            Text("Google allowance: \(Int((pro.usedFraction * 100).rounded())) % used")
+        } currentValueLabel: {
+            Text("Renews \(pro.resetDate.formatted(date: .abbreviated, time: .omitted))")
+        }
+        .tint(pro.usedFraction >= 0.8 ? .orange : .accentColor)
+    }
+}
+
 /// The paywall: what Pro is, the fair-use limit, then Apple's subscription
 /// store (prices, free week, restore, terms). A purchase switches to Google.
 struct ProPaywall: View {
@@ -209,11 +224,7 @@ struct ProSettings: View {
                     Button("Manage subscription") { manage = true }
                 }
                 Section {
-                    ProgressView(value: pro.usedFraction) {
-                        Text("Google allowance: \(Int((pro.usedFraction * 100).rounded())) % used")
-                    } currentValueLabel: {
-                        Text("Renews \(pro.resetDate.formatted(date: .abbreviated, time: .omitted))")
-                    }
+                    AllowanceBar()
                     FairUseText()
                 }
             }

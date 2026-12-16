@@ -36,6 +36,8 @@ def test_root_has_bikes_categories_and_support_only():
     choose = decl_body(SRC, "private func chooseMaps(")
     assert "guard Pro.shared.isActive else { showPaywall = true; return }" in choose
     assert SRC.count('Picker("Maps"') == 1, "the switch lives on the root page only"
+    # The allowance and its renewal date at first glance, under the switch.
+    assert root.index('Picker("Maps"') < root.index("if Pro.shared.isActive { AllowanceBar() }") < root.index("LogExportSection()")
 
 
 def test_each_setting_on_its_page():
