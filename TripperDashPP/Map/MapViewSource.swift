@@ -134,10 +134,14 @@ final class MapViewSource: NSObject, FrameSource {
     private var fullRouteCoords: [CLLocationCoordinate2D] = []
 
     /// Intermediate waypoint coordinates (via-stops between origin and
-    /// final destination) rendered as upright blue pins on the route line.
+    /// final destination) rendered as upright red numbered pins on the route line.
     /// Origin and final destination are intentionally excluded — the puck
-    /// marks the origin and the destination reads from the line's end.
+    /// marks the origin and the destination gets the chequered flag
+    /// (`drawTrackMarks`).
     private var waypointDots: [CLLocationCoordinate2D] = []
+    /// The plan's stop number of `waypointDots[0]` (stops already passed
+    /// are dropped from the dots, the numbers stay the plan's).
+    private var waypointFirstNumber = 1
 
     /// Follow track: the route line is a saved track drawn as-is (track
     /// colour, flag at its end), and while the rider is off it a dashed line
@@ -1446,6 +1450,7 @@ extension MapViewSource {
         f.routePolylineCoords = routePolylineCoords
         f.fullRouteCoords = fullRouteCoords
         f.waypointDots = waypointDots
+        f.waypointFirstNumber = waypointFirstNumber
         f.followingTrack = followingTrack
         f.trackBackLine = trackBackLine
         f.traveledCoords = traveledCoords
@@ -1563,6 +1568,7 @@ nonisolated final class MapFrame: @unchecked Sendable {
     var routePolylineCoords: [CLLocationCoordinate2D] = []
     var fullRouteCoords: [CLLocationCoordinate2D] = []
     var waypointDots: [CLLocationCoordinate2D] = []
+    var waypointFirstNumber = 1
     var followingTrack = false
     var trackBackLine: (target: CLLocationCoordinate2D, label: String)?
     var traveledCoords: [CLLocationCoordinate2D] = []
@@ -2483,7 +2489,7 @@ nonisolated extension MapFrame {
         let cosT = cos(theta), sinT = sin(theta)
         let z = Double(zoom)
         let w = Double(frameSize.width), h = Double(frameSize.height)
-        for wp in waypointDots {
+        for (i, wp) in waypointDots.enumerated() {
             let dx = (wp.longitude - centerLon) * pxPerDegLon
             let dy = -(wp.latitude - centerLat) * pxPerDegLat  // Y-DOWN
             let zx = dx * z, zy = dy * z
@@ -2493,18 +2499,18 @@ nonisolated extension MapFrame {
             let px = Double(p.x), py = Double(p.y)
             // Cull off-frame pins (margin clears the pin body + tip).
             guard px > -28, px < w + 28, py > -48, py < h + 16 else { continue }
-            drawWaypointPin(into: ctx, at: CGPoint(x: px, y: py))
+            drawWaypointPin(into: ctx, at: CGPoint(x: px, y: py), number: waypointFirstNumber + i)
         }
     }
 
-    /// Follow track marks, upright in the outer ctx like the pins: the flag
-    /// at the track's end, and while the rider is off the track a dashed
-    /// line from the puck to its nearest point with the distance pill.
+    /// Route marks, upright in the outer ctx like the pins: the flag at the
+    /// end of any route on the dash (navigation or a followed track), and,
+    /// following a track, while the rider is off it a dashed line from the
+    /// puck to its nearest point with the distance pill.
     private func drawTrackMarks(into ctx: CGContext,
                                 centerLat: Double, centerLon: Double,
                                 pxPerDegLon: Double, pxPerDegLat: Double,
                                 zoom: CGFloat) {
-        guard followingTrack else { return }
         let theta = -lastHeading * .pi / 180.0
         let cosT = cos(theta), sinT = sin(theta)
         let z = Double(zoom)
@@ -2521,7 +2527,7 @@ nonisolated extension MapFrame {
                 drawFinishFlag(into: ctx, at: p)
             }
         }
-        if let back = trackBackLine, let rider = screenPoint(flatX: 0, flatY: 0) {
+        if followingTrack, let back = trackBackLine, let rider = screenPoint(flatX: 0, flatY: 0) {
             // The farthest point of the way to the target that still lands
             // on the screen (off the glass is fine, past the 3D horizon is
             // not): bisect the flat vector, so the line's length follows the
@@ -2636,63 +2642,41 @@ nonisolated extension MapFrame {
         ctx.restoreGState()
     }
 
-    /// One upright map-pin marker whose TIP sits at `p` (Y-DOWN outer ctx):
-    /// a round head above the anchor with a spike down to the tip whose
-    /// sides are TANGENT to the head, so it reads as a clean teardrop
-    /// (rider reference 2026-08). Route-blue with a white outline and a
-    /// white centre hole. Constant on-screen size. Built from a filled
-    /// circle + a filled tangent triangle (both always closed/filled) —
-    /// the earlier hand-rolled arc path rendered as a broken "V".
-    private func drawWaypointPin(into ctx: CGContext, at p: CGPoint) {
-        let fill = currentStyle.waypointDotColor
-        let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
-
-        // Geometry (Y-DOWN: tip at p, head bulges UP = smaller y).
-        let headR: CGFloat = 10      // head radius (enlarged per feedback)
-        let tipDrop: CGFloat = 27    // tip is this far below the head centre
-        let cx = p.x
-        let cy = p.y - tipDrop       // head centre, above the tip
-
-        // Build the pin shape for a given head radius `r` (the tip stays at
-        // `p`). The spike is the triangle from the tip to the two points
-        // where lines from the tip are TANGENT to the head circle — this is
-        // what makes the spike flow smoothly into the head instead of
-        // cutting a flat chord. Tangent contact angle from the tip→centre
-        // (straight-up) direction is acos(r/d).
-        func pinPath(_ r: CGFloat) -> CGPath {
-            let d = tipDrop                         // tip→centre distance
-            let path = CGMutablePath()
-            // Head circle.
-            path.addEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
-            // Tangent spike (skip if geometry degenerates, r >= d).
-            if d > r {
-                let a = acos(r / d)                 // angle at centre to each contact pt
-                let sinA = sin(a), cosA = cos(a)
-                // Contact points on the LOWER arc (cos positive = below centre).
-                let lx = cx - r * sinA, rx = cx + r * sinA
-                let cyC = cy + r * cosA
-                path.move(to: CGPoint(x: p.x, y: p.y))   // tip
-                path.addLine(to: CGPoint(x: lx, y: cyC)) // left tangent contact
-                path.addLine(to: CGPoint(x: rx, y: cyC)) // right tangent contact
-                path.closeSubpath()
-            }
-            return path
-        }
+    /// One upright map pin whose TIP sits at `p` (Y-DOWN outer ctx): a
+    /// round head with a spike tangent to it, in the stop colour (red, never
+    /// the route blue it stands on), an even ring all round, and the stop's
+    /// number in the head. Constant on-screen size.
+    private func drawWaypointPin(into ctx: CGContext, at p: CGPoint, number: Int) {
+        let r: CGFloat = 11, tipDrop: CGFloat = 29   // head radius; tip below the head centre
+        let c = CGPoint(x: p.x, y: p.y - tipDrop)
+        let a = acos(r / tipDrop)                    // tangent contacts, from straight down
+        let pin = CGMutablePath()
+        pin.move(to: p)
+        // Y-DOWN: increasing angle runs from the left contact over the top.
+        pin.addArc(center: c, radius: r, startAngle: .pi / 2 + a, endAngle: .pi * 5 / 2 - a, clockwise: false)
+        pin.closeSubpath()
 
         ctx.saveGState()
-        // 1. White outline: the same shape, 2 px larger head, drawn behind.
-        ctx.setFillColor(white)
-        ctx.addPath(pinPath(headR + 2))
+        ctx.setLineJoin(.round)
+        ctx.addPath(pin)
+        ctx.setStrokeColor(currentStyle.waypointRingColor)
+        ctx.setLineWidth(5)                          // 2.5 px ring outside the fill
+        ctx.strokePath()
+        ctx.addPath(pin)
+        ctx.setFillColor(currentStyle.waypointDotColor)
         ctx.fillPath()
-        // 2. Blue fill.
-        ctx.setFillColor(fill)
-        ctx.addPath(pinPath(headR))
-        ctx.fillPath()
-        // 3. White centre hole in the head.
-        ctx.setFillColor(white)
-        let holeR: CGFloat = 4.0
-        ctx.fillEllipse(in: CGRect(x: cx - holeR, y: cy - holeR,
-                                   width: holeR * 2, height: holeR * 2))
+
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 13, weight: .bold),
+            .foregroundColor: UIColor.white,
+        ]
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: "\(number)", attributes: attrs))
+        let ink = CTLineGetImageBounds(line, nil)    // nil: see drawEtaBubble
+        ctx.textMatrix = .identity
+        ctx.translateBy(x: c.x - ink.midX, y: c.y + ink.midY)
+        ctx.scaleBy(x: 1, y: -1)                     // CoreText draws upright
+        ctx.textPosition = .zero
+        CTLineDraw(line, ctx)
         ctx.restoreGState()
     }
 }
@@ -3039,7 +3023,7 @@ nonisolated extension MapFrame {
             let theta = -Double(lastHeading) * .pi / 180.0
             let cosT = cos(theta), sinT = sin(theta)
             let z = Double(currentZoom)
-            for wp in waypointDots {
+            for (i, wp) in waypointDots.enumerated() {
                 let dxM =  (wp.longitude - centerLon) * mPerDegLon
                 let dyM = -(wp.latitude  - centerLat) * mPerDegLat  // Y-DOWN
                 let px = dxM / metersPerPx, py = dyM / metersPerPx
@@ -3047,7 +3031,7 @@ nonisolated extension MapFrame {
                 let rx = zx * cosT - zy * sinT
                 let ry = zx * sinT + zy * cosT
                 guard let p = screenPoint(flatX: rx, flatY: ry) else { continue }
-                drawWaypointPin(into: ctx, at: p)
+                drawWaypointPin(into: ctx, at: p, number: waypointFirstNumber + i)
             }
         }
         drawTrackMarks(into: ctx,
@@ -3122,16 +3106,17 @@ extension MapViewSource {
 
     /// Push the ENTIRE trip geometry + the intermediate via-stops so the
     /// dash shows the whole planned route (not just the leg up to the next
-    /// waypoint) with a blue pin at each via-stop. Pass `full` = the
+    /// waypoint) with a numbered red pin at each via-stop. Pass `full` = the
     /// concatenated coordinates of every leg's selected option, and
     /// `waypoints` = the intermediate stops only (exclude origin + final
     /// destination). Pass empty arrays to clear (single-destination /
     /// legacy paths fall back to `routePolylineCoords`).
     func setFullRoute(coords full: [CLLocationCoordinate2D],
-                      waypoints: [CLLocationCoordinate2D]) {
+                      waypoints: [CLLocationCoordinate2D], firstNumber: Int = 1) {
         frameDirty = true
         fullRouteCoords = full
         waypointDots = waypoints
+        waypointFirstNumber = firstNumber
         followingTrack = false
         trackBackLine = nil
     }
