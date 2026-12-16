@@ -82,8 +82,8 @@ https://tripperdash.kolaczek.cz/privacy.html
 
 ## Description (4000 chars max)
 
-Checked against the app for 1.3.0 (the copy in App Store Connect is the source of
-truth; update this block when it changes).
+Updated for 2.0.0 (Google Maps). The copy in App Store Connect is the source of
+truth; paste this block at the 2.0.0 release, not before.
 
 ```
 TripperDash++ streams a live turn-by-turn navigation map to your Royal Enfield Tripper TFT dash.
@@ -106,12 +106,12 @@ What you get on the dash:
 • Dash buttons zoom the map and control music: track skip, play/pause, volume
 
 On your phone:
-• Search and route with Apple Maps directions, or share a place from Google Maps or Apple Maps, a route from Kurviger or Calimoto, or a GPX file from any app
+• Search and route with Apple Maps, or Google Maps with motorcycle routes (subscription); share a place from Google or Apple Maps, a route from Kurviger or Calimoto, or a GPX file
 • Multi-stop route planning, saved routes, and favorites - add, remove or reorder stops mid-ride without stopping
-• Off the route, rerouting picks a road that carries on in your direction of travel
+• Off the route, rerouting keeps your direction of travel
 • Import GPX routes, and export your rides as GPX
 • Ride history: every ride of the last 30 days, with its map and stats
-• Optional auto-reroute when traffic makes a faster route worth it
+• Auto-reroute when traffic makes a faster route worth it
 • Spoken turn-by-turn, speed-camera and optional speed-limit alerts in 12 languages, in kilometres or miles, offline, over the locked screen
 • Trip computer: distance, moving time, average and top speed, elevation gained
 • Next turn and ETA on your Lock Screen and in the Dynamic Island
@@ -120,11 +120,11 @@ On your phone:
 
 Built to respect you and your bike:
 • No account, no sign-up, no tracking, no ads
-• Every feature is free. If you like it, optional one-off tips in Settings → Support help keep it going
-• Nothing about your rides is uploaded to us - routing is Apple Maps, maps are OpenStreetMap, and everything stays on your device
+• Free with Apple Maps; Google Maps is an optional subscription. One-off tips in Settings → Support help keep it going
+• Nothing about your rides is uploaded to us - routing is Apple or Google Maps, the dash map is OpenStreetMap, the rest stays on your device
 • Runs with the screen locked and the phone in your pocket, on "Always" or "While Using" location
 
-TripperDash++ connects to your bike's Wi-Fi automatically, rides out short Wi-Fi blips, reconnects on its own after a call or a fuel stop, and gets you moving in seconds. Set up a Shortcuts automation and the free ride starts the moment your phone joins the bike. Want to try it first? Demo Mode in Settings runs the whole app without the bike.
+TripperDash++ connects to your bike's Wi-Fi automatically, rides out short Wi-Fi blips and reconnects on its own after a call or a fuel stop. Set up a Shortcuts automation and the free ride starts the moment your phone joins the bike. Want to try it first? Demo Mode in Settings runs the whole app without the bike.
 
 Map tiles, routing and weather use your cellular data; the bike's Wi-Fi carries only the video. Streaming a live map uses noticeable battery on a long ride - keep the phone charging if you can.
 
@@ -132,7 +132,7 @@ Requires a Royal Enfield motorcycle with the round, map-capable Tripper Dash (Be
 
 TripperDash++ is an independent app, not affiliated with or endorsed by Royal Enfield. "Royal Enfield" and "Tripper" are trademarks of their respective owners.
 ```
-[3952]
+[3968]
 
 Why it is shaped this way:
 - The first two lines are what shows before "more" — they carry the whole
@@ -149,6 +149,19 @@ Why it is shaped this way:
 ---
 
 ## What's New (release notes, 4000 chars)
+
+Version 2.0.0 (draft, pending the subscription):
+
+```
+New in 2.0.0:
+
+• Google Maps - pick Google in Settings → Map → Maps (subscription) and search, routes, turn-by-turn and every map in the app come from Google Maps. Apple Maps stays free.
+• Motorcycle routes - where Google Maps offers two-wheeler routes, for example in India, routes are planned for a motorcycle. Up to three alternatives, with traffic.
+• Turn-by-turn from Google - Google reroutes you when you leave the route; the dash, the Lock Screen and the voice work as before, in your language.
+• The dash map stays OpenStreetMap, with its offline tiles, speed limits, speed cameras and road hazards.
+• Long GPX tracks with Google Maps are navigated through up to 25 of their points; the saved track keeps every point.
+```
+[725]
 
 Version 1.1.0:
 
@@ -175,6 +188,33 @@ Fixes:
 
 First public release (1.0.4) used a short "First public release" note.
 List user-visible changes only; skip fixes nobody can see.
+
+---
+
+## App Privacy (App Store Connect → App Privacy)
+
+Needed from 2.0.0: Google's Navigation SDK is in every build (also when the
+rider keeps Apple Maps), so its data counts as collected by the app. Source:
+the SDK's own privacy manifest, `GoogleNavigation.bundle/PrivacyInfo.xcprivacy`
+in googlemaps/ios-navigation-sdk 11.4.0 (the version the project pins).
+`NSPrivacyTracking` is false and no tracking domains are listed, so
+"Used for tracking" is **No** for every type.
+
+| Data type (ASC name) | Linked to the user | Purposes |
+|-|-|-|
+| Location → Precise Location | Yes | App Functionality, Analytics |
+| Identifiers → Device ID | Yes | App Functionality, Analytics |
+| Usage Data → Product Interaction | No | Analytics |
+| Diagnostics → Crash Data | No | App Functionality, Analytics |
+| Diagnostics → Performance Data | No | Analytics |
+| Other Data → Other Data Types | Yes | Analytics |
+
+Everything else stays "not collected" (the app itself sends nothing to us;
+Apple, OpenStreetMap, Photon, Open-Meteo and Overpass requests are not
+collection by us, as before). Place search and route requests to Google
+(Places / Routes API) carry the search text, the position and the stops:
+covered by Precise Location / App Functionality above. Re-check the manifest
+when the SDK version changes.
 
 ---
 

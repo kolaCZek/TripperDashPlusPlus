@@ -772,10 +772,15 @@ enum WhatsNew {
 struct WhatsNewView: View {
     @Environment(\.dismiss) private var dismiss
 
-    // 2.0.0 is still in development (#316): finish this list before release.
     private let items: [(icon: String, title: String, text: String)] = [
         ("map", "Google Maps",
-         "Pick Google in Settings → Map for place search, routes and turn-by-turn from Google Maps. The dash map stays OpenStreetMap."),
+         "Pick Google in Settings → Map → Maps: search, routes, turn-by-turn and the maps in the app come from Google Maps. The dash map stays OpenStreetMap."),
+        ("motorcycle", "Motorcycle routes",
+         "Where Google Maps offers two-wheeler routes, for example in India, routes are planned for a motorcycle. Up to three alternatives, with traffic."),
+        ("arrow.triangle.turn.up.right.diamond", "Turn-by-turn from Google",
+         "Google reroutes you when you leave the route. The dash and the voice work as before, in your language."),
+        ("point.topleft.down.to.point.bottomright.curvepath", "Long GPX tracks",
+         "With Google Maps, a track is navigated through up to 25 of its points. The saved track keeps every point."),
     ]
 
     var body: some View {
