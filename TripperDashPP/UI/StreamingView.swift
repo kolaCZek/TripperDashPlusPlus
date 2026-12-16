@@ -829,7 +829,7 @@ struct WhatsNewView: View {
         ("arrow.triangle.turn.up.right.diamond", "Turn-by-turn from Google",
          "Google reroutes you when you leave the route. The dash and the voice work as before, in your language."),
         ("point.topleft.down.to.point.bottomright.curvepath", "Long GPX tracks",
-         "With Google Maps, a track is navigated through up to 25 of its points. The saved track keeps every point."),
+         "With Google Maps, a track is navigated through up to 10 of its points; Follow track rides all of them. The saved track keeps every point."),
     ]
 
     var body: some View {

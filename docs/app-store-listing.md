@@ -161,7 +161,7 @@ New in 2.0.0:
 • Motorcycle routes - where Google Maps offers two-wheeler routes, for example in India, routes are planned for a motorcycle. Up to three alternatives, with traffic.
 • Turn-by-turn from Google - Google reroutes you when you leave the route; the dash, the Lock Screen and the voice work as before, in your language.
 • The dash map stays OpenStreetMap, with its offline tiles, speed limits, speed cameras and road hazards.
-• Long GPX tracks with Google Maps are navigated through up to 25 of their points; the saved track keeps every point.
+• Long GPX tracks with Google Maps are navigated through up to 10 of their points; the saved track keeps every point, and Follow track rides all of them.
 ```
 [929]
 
