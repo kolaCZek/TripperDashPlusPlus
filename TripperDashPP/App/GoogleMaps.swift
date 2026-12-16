@@ -63,6 +63,35 @@ enum GoogleMaps {
         #endif
     }
 
+    /// One call to a Google Maps Platform REST API (Places, Routes,
+    /// Geocoding) with this build's key. POST when `json` is given; a GET
+    /// also carries the key as `key=` (Geocoding wants it there). The iOS
+    /// bundle header is what the key's app restriction checks.
+    static func request(_ url: URL, json: [String: Any]? = nil, fieldMask: String? = nil) async throws -> Data {
+        guard let key = apiKey else { throw GoogleAPIError.noKey }
+        var url = url
+        if json == nil { url.append(queryItems: [URLQueryItem(name: "key", value: key)]) }
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.setValue(key, forHTTPHeaderField: "X-Goog-Api-Key")
+        req.setValue(Bundle.main.bundleIdentifier, forHTTPHeaderField: "X-Ios-Bundle-Identifier")
+        if let fieldMask { req.setValue(fieldMask, forHTTPHeaderField: "X-Goog-FieldMask") }
+        if let json {
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: json)
+        }
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        // One line per billable call (path only, never the key): the
+        // exported log is how we count calls per ride for pricing.
+        log.info("google \(url.host() ?? "", privacy: .public)\(url.path(), privacy: .public) → \(code, privacy: .public)")
+        guard code == 200 else {
+            if code != 429 { log.error("google error: \(String(decoding: data.prefix(300), as: UTF8.self), privacy: .public)") }
+            throw code == 429 ? GoogleAPIError.quotaExceeded : GoogleAPIError.http(code)
+        }
+        return data
+    }
+
     /// Shows the Navigation SDK terms if not accepted yet. The SDK presents
     /// on the key window's root view controller; when that already presents
     /// a sheet (Settings) it logs "already presenting" and drops the
@@ -85,5 +114,19 @@ enum GoogleMaps {
         previousKey?.makeKey()
         log.info("Google terms accepted=\(accepted, privacy: .public)")
         return accepted
+    }
+}
+
+enum GoogleAPIError: LocalizedError {
+    case noKey
+    case quotaExceeded
+    case http(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .noKey: "Google Maps isn't available in this build."
+        case .quotaExceeded: "Google Maps is unavailable for today. Switch to Apple in Settings → Map."
+        case .http(let code): "Google Maps request failed (\(code))."
+        }
     }
 }

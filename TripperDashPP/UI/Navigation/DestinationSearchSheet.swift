@@ -86,7 +86,7 @@ struct DestinationSearchSheet: View {
                             }
                         }
                     }
-                } else if search.completions.isEmpty && search.osmOnly.isEmpty && !resolving {
+                } else if search.completions.isEmpty && search.osmOnly.isEmpty && search.googleSuggestions.isEmpty && !resolving {
                     Section {
                         Text("No results yet…")
                             .font(.footnote)
@@ -136,6 +136,7 @@ struct DestinationSearchSheet: View {
                     .disabled(resolving)
                 }
                 osmSection
+                googleSection
             }
             .searchable(text: $search.query, prompt: "Where to?")
             .navigationTitle("Search")
@@ -208,12 +209,42 @@ struct DestinationSearchSheet: View {
         }
     }
 
+    @ViewBuilder private var googleSection: some View {
+        // Google mode (#316): the only rows. Place ids are unique within
+        // a snapshot (the parser drops repeats) and stable across them.
+        if !search.query.isEmpty && !search.googleSuggestions.isEmpty {
+            Section {
+                ForEach(search.googleSuggestions) { s in
+                    Button {
+                        Task { await finishPick { try await search.resolve(s) } }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(s.title).foregroundStyle(.primary)
+                            if !s.subtitle.isEmpty {
+                                Text(s.subtitle).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .contentShape(Rectangle())
+                    .disabled(resolving)
+                }
+            } footer: {
+                Text("Google Maps")   // Places attribution when results aren't on a Google map
+            }
+        }
+    }
+
     private func pick(_ completion: MKLocalSearchCompletion) async {
+        await finishPick { try await search.resolve(completion) }
+    }
+
+    private func finishPick(_ resolve: () async throws -> Destination) async {
         resolving = true
         resolveError = nil
         defer { resolving = false }
         do {
-            let dest = try await search.resolve(completion)
+            let dest = try await resolve()
             status.recentDestinationsStore.record(dest)
             onPick(dest)
             dismiss()

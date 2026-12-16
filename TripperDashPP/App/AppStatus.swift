@@ -1443,9 +1443,13 @@ final class AppStatus {
         if let origin = plan.waypoints.first(where: \.isCurrentLocation) {
             let coord = locationService.lastFix?.coordinate ?? origin.coordinate
             here = coord
-            let placemark = try? await CLGeocoder().reverseGeocodeLocation(
-                CLLocation(latitude: coord.latitude, longitude: coord.longitude)).first
-            hereName = placemark?.name ?? placemark?.locality
+            if MapProvider.current == .google {
+                hereName = await GooglePlaces.placeName(coord)?.name
+            } else {
+                let placemark = try? await CLGeocoder().reverseGeocodeLocation(
+                    CLLocation(latitude: coord.latitude, longitude: coord.longitude)).first
+                hereName = placemark?.name ?? placemark?.locality
+            }
         }
         guard let route = SavedRoute.fromPlan(
                   plan.waypoints,

@@ -717,11 +717,9 @@ struct MapPickerView: View {
     /// thread while the network round-trip is in flight.
     @MainActor
     private func upgradeTapName(_ id: UUID, _ coord: CLLocationCoordinate2D) async {
-        let geocoder = CLGeocoder()
-        let loc = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
-        guard let placemark = try? await geocoder.reverseGeocodeLocation(loc).first else { return }
-        let name = placemark.name ?? placemark.thoroughfare ?? "Dropped pin"
-        let addr = [placemark.thoroughfare, placemark.locality].compactMap { $0 }.joined(separator: ", ")
+        guard let place = await Self.placeName(coord) else { return }
+        let name = place.name ?? "Dropped pin"
+        let addr = place.address
         // Only apply if the selection is still this exact pin (the rider
         // may have tapped elsewhere or cleared the card meanwhile).
         guard selectedDestination?.id == id else { return }
@@ -1343,13 +1341,22 @@ struct MapPickerView: View {
     /// Best-effort reverse geocode to give a long-pressed pin a real
     /// name. Failure is silent — the "Pin lat, lon" fallback stays.
     private func reverseGeocodeAndName(_ id: UUID, _ coord: CLLocationCoordinate2D, in plan: PlannedRoute) async {
-        let geocoder = CLGeocoder()
-        let loc = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
-        if let placemark = try? await geocoder.reverseGeocodeLocation(loc).first {
-            let name = placemark.name ?? placemark.thoroughfare ?? "Stop"
-            let addr = [placemark.thoroughfare, placemark.locality].compactMap { $0 }.joined(separator: ", ")
-            plan.renameWaypoint(id: id, name: name, addressLine: addr.isEmpty ? nil : addr)
+        if let place = await Self.placeName(coord) {
+            let addr = place.address
+            plan.renameWaypoint(id: id, name: place.name ?? "Stop", addressLine: addr.isEmpty ? nil : addr)
         }
+    }
+
+    /// Pin name (POI or building, else street) + "street, city": Apple's
+    /// geocoder, Google's in Google mode (#316). nil on failure.
+    private static func placeName(_ coord: CLLocationCoordinate2D) async -> (name: String?, address: String)? {
+        if MapProvider.current == .google {
+            return await GooglePlaces.placeName(coord).map { ($0.name, $0.address ?? "") }
+        }
+        let loc = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
+        guard let placemark = try? await CLGeocoder().reverseGeocodeLocation(loc).first else { return nil }
+        return (placemark.name ?? placemark.thoroughfare,
+                [placemark.thoroughfare, placemark.locality].compactMap { $0 }.joined(separator: ", "))
     }
 
     // MARK: - Navigation transitions
