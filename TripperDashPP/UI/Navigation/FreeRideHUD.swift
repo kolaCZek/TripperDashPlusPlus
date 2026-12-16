@@ -13,6 +13,8 @@
 //       destination) and shows only Duration + Distance ridden.
 //    3. The bottom map frames just the rider's current position (a clean
 //       basemap + position puck) — no route line, because there is none.
+//       Follow track: the card shows the route's name and the map the
+//       route in purple (the dash's track colour) plus the rider.
 //
 //  Like NavigationHUD this replaces the live MKMapView while streaming
 //  (the picker's live map is unmounted), so the map here is the
@@ -39,6 +41,10 @@ struct FreeRideHUD: View {
     var useCommaDecimal: Bool = false
     /// Current GPS fix for the position-only map puck.
     let position: CLLocationCoordinate2D?
+    /// Follow track: the saved route's name and points (drawn purple, the
+    /// dash's track colour). nil / empty = a plain free ride.
+    var trackName: String? = nil
+    var track: [CLLocationCoordinate2D] = []
 
     var body: some View {
         VStack(spacing: 16) {
@@ -66,10 +72,11 @@ struct FreeRideHUD: View {
                     .foregroundStyle(.blue)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Free ride")
+                Text(trackName ?? "Free ride")
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(.primary)
-                Text("Map projecting to your dash — no route")
+                    .lineLimit(2)
+                Text(trackName == nil ? "Map projecting to your dash — no route" : "Track on your dash as it is — no turns")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -114,7 +121,9 @@ struct FreeRideHUD: View {
     @ViewBuilder
     private var positionMap: some View {
         if position != nil {
-            RouteProgressMap(traveled: [], ahead: [], position: position)
+            RouteProgressMap(traveled: [], ahead: track, position: position,
+                             aheadColor: UIColor(cgColor: MapStyle.light.trackLineColor),
+                             framesPosition: true)
                 .frame(height: 150)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(

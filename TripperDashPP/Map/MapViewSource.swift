@@ -139,6 +139,12 @@ final class MapViewSource: NSObject, FrameSource {
     /// marks the origin and the destination reads from the line's end.
     private var waypointDots: [CLLocationCoordinate2D] = []
 
+    /// Follow track: the route line is a saved track drawn as-is (track
+    /// colour, flag at its end), and while the rider is off it a dashed line
+    /// runs to its nearest point with the distance (`label`) on it.
+    private var followingTrack = false
+    private var trackBackLine: (target: CLLocationCoordinate2D, label: String)?
+
     /// Thinned GPS breadcrumb of where the rider has ACTUALLY ridden, pushed
     /// in by the nav pump from `ActiveNavigator.traveledCoordinates`. Drawn
     /// as a grey line over the full blue route (under `routeAheadCoords`) so the covered stretch reads as
@@ -1440,6 +1446,8 @@ extension MapViewSource {
         f.routePolylineCoords = routePolylineCoords
         f.fullRouteCoords = fullRouteCoords
         f.waypointDots = waypointDots
+        f.followingTrack = followingTrack
+        f.trackBackLine = trackBackLine
         f.traveledCoords = traveledCoords
         if let shown = shownFix?.coordinate {
             f.traveledCoords = RiderGlide.breadcrumb(traveledCoords, endingAt: shown,
@@ -1555,6 +1563,8 @@ nonisolated final class MapFrame: @unchecked Sendable {
     var routePolylineCoords: [CLLocationCoordinate2D] = []
     var fullRouteCoords: [CLLocationCoordinate2D] = []
     var waypointDots: [CLLocationCoordinate2D] = []
+    var followingTrack = false
+    var trackBackLine: (target: CLLocationCoordinate2D, label: String)?
     var traveledCoords: [CLLocationCoordinate2D] = []
     var routeAheadCoords: [CLLocationCoordinate2D] = []
     var alternativeRoutes: [AlternativeRouteRender] = []
@@ -1753,6 +1763,12 @@ nonisolated final class MapFrame: @unchecked Sendable {
     /// available, else the active-leg polyline (legacy / single-dest).
     fileprivate var routeDrawCoords: [CLLocationCoordinate2D] {
         fullRouteCoords.isEmpty ? routePolylineCoords : fullRouteCoords
+    }
+
+    /// Fill of the route line: blue, or the track colour for a followed
+    /// track, so a track never reads as road navigation.
+    fileprivate var routeFillColor: CGColor {
+        followingTrack ? currentStyle.trackLineColor : currentStyle.routeLineColor
     }
 
     /// Runs on `MapViewSource.queue`.
@@ -2229,9 +2245,9 @@ nonisolated extension MapFrame {
                 ctx.setStrokeColor(currentStyle.routeCasingColor)
                 ctx.setLineWidth(lineW + routeCasingScreenPx / drawZoom)
                 ctx.strokePath()
-                // 2. Blue route fill on top.
+                // 2. Blue route fill on top (a followed track: track colour).
                 ctx.addPath(path)
-                ctx.setStrokeColor(currentStyle.routeLineColor)
+                ctx.setStrokeColor(routeFillColor)
                 ctx.setLineWidth(lineW)
                 ctx.strokePath()
 
@@ -2304,6 +2320,10 @@ nonisolated extension MapFrame {
                          centerLat: centerLat, centerLon: centerLon,
                          pxPerDegLon: pxPerDegLon, pxPerDegLat: pxPerDegLat,
                          zoom: drawZoom)
+        drawTrackMarks(into: ctx,
+                       centerLat: centerLat, centerLon: centerLon,
+                       pxPerDegLon: pxPerDegLon, pxPerDegLat: pxPerDegLat,
+                       zoom: drawZoom)
 
         // ETA-delta bubbles for the alternative routes — on each alt's line
         // just past its fork, drawn upright + constant size in
@@ -2475,6 +2495,145 @@ nonisolated extension MapFrame {
             guard px > -28, px < w + 28, py > -48, py < h + 16 else { continue }
             drawWaypointPin(into: ctx, at: CGPoint(x: px, y: py))
         }
+    }
+
+    /// Follow track marks, upright in the outer ctx like the pins: the flag
+    /// at the track's end, and while the rider is off the track a dashed
+    /// line from the puck to its nearest point with the distance pill.
+    private func drawTrackMarks(into ctx: CGContext,
+                                centerLat: Double, centerLon: Double,
+                                pxPerDegLon: Double, pxPerDegLat: Double,
+                                zoom: CGFloat) {
+        guard followingTrack else { return }
+        let theta = -lastHeading * .pi / 180.0
+        let cosT = cos(theta), sinT = sin(theta)
+        let z = Double(zoom)
+        func flat(_ c: CLLocationCoordinate2D) -> (x: Double, y: Double) {
+            let zx = (c.longitude - centerLon) * pxPerDegLon * z
+            let zy = -(c.latitude - centerLat) * pxPerDegLat * z   // Y-DOWN
+            return (zx * cosT - zy * sinT, zx * sinT + zy * cosT)
+        }
+        // The flag first: the pill stays readable over it.
+        if let last = routeDrawCoords.last {
+            let (fx, fy) = flat(last)
+            if let p = screenPoint(flatX: fx, flatY: fy),
+               p.x > -30, p.x < frameSize.width + 30, p.y > -40, p.y < frameSize.height + 10 {
+                drawFinishFlag(into: ctx, at: p)
+            }
+        }
+        if let back = trackBackLine, let rider = screenPoint(flatX: 0, flatY: 0) {
+            // The farthest point of the way to the target that still lands
+            // on the screen (off the glass is fine, past the 3D horizon is
+            // not): bisect the flat vector, so the line's length follows the
+            // geometry smoothly instead of jumping with each halving.
+            let (fx, fy) = flat(back.target)
+            var end = screenPoint(flatX: fx, flatY: fy)
+            if end == nil {
+                var lo = 0.0, hi = 1.0
+                for _ in 0..<12 {
+                    let m = (lo + hi) / 2
+                    if screenPoint(flatX: fx * m, flatY: fy * m) == nil { hi = m } else { lo = m }
+                }
+                end = screenPoint(flatX: fx * lo, flatY: fy * lo)
+            }
+            if let end { drawTrackBackLine(into: ctx, from: rider, to: end, label: back.label) }
+        }
+    }
+
+    /// Dashed track-coloured line (dark casing) from the puck to `end`, and
+    /// the distance pill on it (the alternative-route pill), placed by
+    /// `trackBackPillCenter`.
+    private func drawTrackBackLine(into ctx: CGContext, from a: CGPoint, to far: CGPoint, label: String) {
+        let flen = hypot(far.x - a.x, far.y - a.y)
+        guard flen > 1 else { return }
+        let size = etaBubbleSize(label)
+        // Line length: `trackBackLineMaxPx` plus what the pill covers beyond
+        // its height, so the same bit of line shows in every direction (a
+        // wide pill hid most of a sideways one). The line points the way,
+        // the pill says how far. Straight ahead it is 165 px, below the sky
+        // row at full tilt (~174 px from the puck); a wide pill slightly
+        // off ahead can end on the sky row (the bisection stops it there).
+        let ext = (abs(far.x - a.x) * size.width + abs(far.y - a.y) * size.height) / (2 * flen)
+        let f = min(1, (Self.trackBackLineMaxPx + 2 * ext - size.height) / flen)
+        let b = CGPoint(x: a.x + (far.x - a.x) * f, y: a.y + (far.y - a.y) * f)
+        let len = flen * f
+        let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
+        // Clear of the puck ring (in 3D the puck is drawn before this).
+        let r = 14 * puckScale + 2
+        if len > r {
+            let a0 = CGPoint(x: a.x + ux * r, y: a.y + uy * r)
+            ctx.saveGState()
+            ctx.setLineCap(.butt)
+            ctx.setLineDash(phase: 0, lengths: [12, 9])
+            ctx.move(to: a0); ctx.addLine(to: b)
+            ctx.setStrokeColor(currentStyle.routeCasingColor)
+            ctx.setLineWidth(8)
+            ctx.strokePath()
+            ctx.move(to: a0); ctx.addLine(to: b)
+            ctx.setStrokeColor(currentStyle.trackLineColor)
+            ctx.setLineWidth(5)
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+        let c = Self.trackBackPillCenter(from: a, to: b, size: size, ring: r, frame: frameSize,
+                                         bottomZone: Self.progressBarZoneHeight)
+        drawEtaBubble(into: ctx, at: c, label: label, size: size)
+    }
+
+    nonisolated fileprivate static let trackBackLineMaxPx: CGFloat = 165
+
+    /// Where the back-line pill goes: along the line at least a gap clear
+    /// of the puck ring (its distance from the puck follows its own extent
+    /// along the line, so turning the line moves it smoothly), halfway when
+    /// the line is longer, in the frame above the bottom row. Where that
+    /// still touches the puck ring (a track behind the rider, clamped up off
+    /// the bottom row) it slides sideways, only as far as the ring needs,
+    /// to the side the line leans to: no jump while the line turns. Straight
+    /// behind it flips sides (it can't pass under the puck). On a line
+    /// shorter than the pill it can cover the line's end: the pill says how
+    /// far, the line only points.
+    nonisolated static func trackBackPillCenter(from a: CGPoint, to b: CGPoint, size: CGSize, ring r: CGFloat,
+                                    frame: CGSize, bottomZone: CGFloat) -> CGPoint {
+        let len = max(hypot(b.x - a.x, b.y - a.y), 1)
+        let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
+        let ext = (abs(ux) * size.width + abs(uy) * size.height) / 2   // half the pill along the line
+        let d = max(len / 2, r + 10 + ext)
+        func clamped(_ p: CGPoint) -> CGPoint {
+            CGPoint(x: min(max(p.x, size.width / 2 + 4), frame.width - size.width / 2 - 4),
+                    y: min(max(p.y, size.height / 2 + 4), frame.height - bottomZone - size.height / 2))
+        }
+        let c = clamped(CGPoint(x: a.x + ux * d, y: a.y + uy * d))
+        let oy = max(abs(c.y - a.y) - size.height / 2, 0)
+        guard hypot(max(abs(c.x - a.x) - size.width / 2, 0), oy) < r else { return c }
+        let need = size.width / 2 + (r * r - oy * oy).squareRoot()
+        let s: CGFloat = ux >= 0 ? 1 : -1
+        return clamped(CGPoint(x: a.x + s * max(s * (c.x - a.x), need), y: c.y))
+    }
+
+    /// A chequered flag on a pole whose foot sits at `p` (the end of the
+    /// line), upright and constant-size in the outer Y-DOWN ctx.
+    private func drawFinishFlag(into ctx: CGContext, at p: CGPoint) {
+        let pole: CGFloat = 32, cell: CGFloat = 6
+        let black = CGColor(red: 0, green: 0, blue: 0, alpha: 1)
+        let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.move(to: p); ctx.addLine(to: CGPoint(x: p.x, y: p.y - pole))
+        ctx.setStrokeColor(black); ctx.setLineWidth(5); ctx.strokePath()
+        ctx.move(to: p); ctx.addLine(to: CGPoint(x: p.x, y: p.y - pole))
+        ctx.setStrokeColor(white); ctx.setLineWidth(3); ctx.strokePath()
+        let flag = CGRect(x: p.x + 1, y: p.y - pole, width: cell * 4, height: cell * 3)
+        ctx.setFillColor(black)
+        ctx.fill(flag.insetBy(dx: -1, dy: -1))
+        for i in 0..<4 { for j in 0..<3 where (i + j) % 2 == 0 {
+            ctx.setFillColor(white)
+            ctx.fill(CGRect(x: flag.minX + CGFloat(i) * cell, y: flag.minY + CGFloat(j) * cell, width: cell, height: cell))
+        } }
+        ctx.setFillColor(white)
+        ctx.fillEllipse(in: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8))
+        ctx.setStrokeColor(black); ctx.setLineWidth(1)
+        ctx.strokeEllipse(in: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8))
+        ctx.restoreGState()
     }
 
     /// One upright map-pin marker whose TIP sits at `p` (Y-DOWN outer ctx):
@@ -2864,7 +3023,7 @@ nonisolated extension MapFrame {
             ctx.setLineWidth(lineW + routeCasingScreenPx / currentZoom)
             ctx.strokePath()
             ctx.addPath(path)
-            ctx.setStrokeColor(currentStyle.routeLineColor)
+            ctx.setStrokeColor(routeFillColor)
             ctx.setLineWidth(lineW)
             ctx.strokePath()
             drawRouteArrow(into: ctx, zoom: currentZoom, project: project)
@@ -2891,6 +3050,10 @@ nonisolated extension MapFrame {
                 drawWaypointPin(into: ctx, at: p)
             }
         }
+        drawTrackMarks(into: ctx,
+                       centerLat: centerLat, centerLon: centerLon,
+                       pxPerDegLon: mPerDegLon / metersPerPx, pxPerDegLat: mPerDegLat / metersPerPx,
+                       zoom: currentZoom)
 
         // User direction arrow in the centre (same chevron as the
         // tile-cache path; map is heading-up so arrow always points up).
@@ -2969,6 +3132,27 @@ extension MapViewSource {
         frameDirty = true
         fullRouteCoords = full
         waypointDots = waypoints
+        followingTrack = false
+        trackBackLine = nil
+    }
+
+    /// Follow track: draw `coords` (every point of the saved route) as the
+    /// route line in the track colour, with a flag at its end. Empty clears.
+    func setFollowedTrack(_ coords: [CLLocationCoordinate2D]) {
+        setFullRoute(coords: coords, waypoints: [])
+        followingTrack = !coords.isEmpty
+        frameDirty = true
+    }
+
+    /// The dashed line from the rider to `target` on the followed track,
+    /// `label` (the distance) on it. nil hides it. Pushed every fix: only a
+    /// change dirties the frame, so a rider at rest still reuses frames.
+    func setTrackBackLine(_ line: (target: CLLocationCoordinate2D, label: String)?) {
+        guard line?.target.latitude != trackBackLine?.target.latitude
+                || line?.target.longitude != trackBackLine?.target.longitude
+                || line?.label != trackBackLine?.label else { return }
+        frameDirty = true
+        trackBackLine = line
     }
 
     /// Push the rider's travelled breadcrumb (grey "already ridden" line).

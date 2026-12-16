@@ -48,6 +48,12 @@ struct RouteProgressMap: View {
     let ahead: [CLLocationCoordinate2D]
     /// Current rider position — the "you are here" puck.
     let position: CLLocationCoordinate2D?
+    /// Colour of the line ahead: the navigation blue, or the track purple
+    /// for a followed track (Follow track), matching the dash.
+    var aheadColor: UIColor = .systemBlue
+    /// Keep the rider in the frame too (Follow track: they may start far
+    /// from the track; navigation's route starts at the rider anyway).
+    var framesPosition = false
 
     /// Cached basemap snapshot. Holding the `Snapshot` (not just its
     /// UIImage) lets every recomposite re-project coordinates with
@@ -123,7 +129,7 @@ struct RouteProgressMap: View {
         // so centre a fixed ~1.2 km span on the rider's position instead.
         // This is what powers the free-ride HUD's "just where I am now"
         // map — a clean basemap + position puck, no route line.
-        let framing = traveled + ahead
+        let framing = traveled + ahead + (framesPosition ? position.map { [$0] } ?? [] : [])
         let span: (center: CLLocationCoordinate2D, latDelta: Double, lonDelta: Double)
         if let s = GPXGeometry.boundingSpan(framing) {
             span = s
@@ -218,7 +224,7 @@ struct RouteProgressMap: View {
             // Route ahead — the same blue the editor preview + dash use.
             strokeLine(cg, points: aheadPts,
                        casing: isDark ? .black : .white,
-                       color: .systemBlue,
+                       color: aheadColor,
                        width: 4)
 
             // Whole-route start (green) + end (red): start is the first

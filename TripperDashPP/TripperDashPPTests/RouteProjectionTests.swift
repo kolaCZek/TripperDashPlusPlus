@@ -25,6 +25,78 @@ struct RouteProjectionTests {
     private typealias Point = RouteProjection.Point
     private typealias Target = RouteProjection.Target
 
+    // MARK: - Follow track: nearest point and the line back
+
+    /// The nearest point is the one a circle growing round the rider first
+    /// touches: mid-segment on a sparse line (the foot of the
+    /// perpendicular), not the nearest vertex, and a vertex past a segment end.
+    @Test func nearestPointIsOnTheLineNotTheNearestVertex() {
+        // Two points 2 km apart due north; the rider 150 m east of the middle.
+        let proj = RouteProjection(coords: [Point(latitude: 50.000, longitude: 14.0),
+                                            Point(latitude: 50.018, longitude: 14.0)])
+        let p = proj.project(Point(latitude: 50.009, longitude: 14.0021))!
+        #expect(abs(p.nearest.latitude - 50.009) < 0.00002)
+        #expect(abs(p.nearest.longitude - 14.0) < 0.00002)
+        #expect(abs(p.lateralMeters - 150) < 3)
+        // Beyond the end: the end vertex.
+        let q = proj.project(Point(latitude: 50.020, longitude: 14.001))!
+        #expect(abs(q.nearest.latitude - 50.018) < 1e-9 && abs(q.nearest.longitude - 14.0) < 1e-9)
+    }
+
+    /// The back-line pill never sits on the puck ring, nor on the point a long
+    /// line shows, and stays in the frame above the bottom row: every direction,
+    /// short and long lines, a track straight behind the rider included.
+    @Test func backLinePillClearsThePuckAndTheTarget() {
+        let frame = CGSize(width: 526, height: 300), bottom: CGFloat = 25, ring: CGFloat = 25.8
+        let a = CGPoint(x: 263, y: 234)
+        for w: CGFloat in [56, 80] {
+            let size = CGSize(width: w, height: 28)
+            for len: CGFloat in [27, 40, 65, 110, 165, 216] {
+                for deg in stride(from: CGFloat(0), to: 360, by: 5) {
+                    let b = CGPoint(x: a.x + len * cos(deg * .pi / 180), y: a.y + len * sin(deg * .pi / 180))
+                    let c = MapFrame.trackBackPillCenter(from: a, to: b, size: size, ring: ring,
+                                                         frame: frame, bottomZone: bottom)
+                    let pill = CGRect(x: c.x - w / 2, y: c.y - 14, width: w, height: 28)
+                    let gap = hypot(max(abs(c.x - a.x) - w / 2, 0), max(abs(c.y - a.y) - 14, 0))
+                    #expect(gap >= ring - 0.01, "on the puck: len \(len) at \(deg)°")
+                    // A line shorter than the pill may end under it: it only points.
+                    if len >= 165 { #expect(!pill.contains(b), "on the target: len \(len) at \(deg)°") }
+                    #expect(pill.minX >= 0 && pill.maxX <= frame.width && pill.minY >= 0
+                            && pill.maxY <= frame.height - bottom + 0.01, "off the frame: len \(len) at \(deg)°")
+                }
+            }
+        }
+    }
+
+    /// Turning the line all the way round moves the pill smoothly: no jump
+    /// between neighbouring angles, for a short, a mid and the longest line.
+    /// (Straight behind the rider the pill can't pass under the puck and
+    /// flips sides: ±1° round it are skipped.)
+    @Test func backLinePillMovesSmoothlyWithTheAngle() {
+        let frame = CGSize(width: 526, height: 300), bottom: CGFloat = 25, ring: CGFloat = 25.8
+        let a = CGPoint(x: 263, y: 234), size = CGSize(width: 74, height: 28)
+        for len: CGFloat in [60, 90, 165] {
+            var prev: CGPoint?
+            for deg in stride(from: CGFloat(0), to: 360, by: 0.5) {
+                if abs(deg - 90) <= 1 { prev = nil; continue }   // the flip straight behind
+                let b = CGPoint(x: a.x + len * cos(deg * .pi / 180), y: a.y + len * sin(deg * .pi / 180))
+                let c = MapFrame.trackBackPillCenter(from: a, to: b, size: size, ring: ring,
+                                                     frame: frame, bottomZone: bottom)
+                if let p = prev { #expect(hypot(c.x - p.x, c.y - p.y) < 6, "jump at \(deg)° (len \(len))") }
+                prev = c
+            }
+        }
+    }
+
+    @Test func backLineShowsPast100mAndHidesUnder50m() {
+        var shown = false
+        for (m, want) in [(40.0, false), (99.0, false), (101.0, true), (80.0, true),
+                          (50.0, true), (49.0, false), (90.0, false), (150.0, true)] {
+            shown = RouteProjection.backLineVisible(lateralMeters: m, wasVisible: shown)
+            #expect(shown == want, "at \(m) m")
+        }
+    }
+
     // MARK: - Projection basics
 
     @Test func projectsOntoStraightLine() {

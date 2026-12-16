@@ -450,6 +450,7 @@ final class AppStatus {
                     // automation later ("A planned route is…").
                     if case .error = state, self.shortcutConnect, self.ownPlanStaged { self.cancelPlanning() }
                     self.pendingRideRequest = nil
+                    self.pendingFollowTrack = nil
                     self.shortcutConnect = false
                     self.handConnect = false
                     self.handSession = false
@@ -461,6 +462,10 @@ final class AppStatus {
                     if self.pendingRideRequest == .freeRide {
                         self.pendingRideRequest = nil
                         if !self.rideActive && self.plannedRoute == nil { await self.startFreeRide() }
+                    }
+                    if let track = self.pendingFollowTrack {
+                        self.pendingFollowTrack = nil
+                        if !self.rideActive && self.plannedRoute == nil { await self.startFreeRide(following: track) }
                     }
                 default:
                     break
@@ -767,6 +772,20 @@ final class AppStatus {
     /// button's "Stop free ride" state.
     private(set) var isFreeRiding: Bool = false
 
+    /// The saved route a free ride follows ("Follow track"), drawn on the
+    /// dash as-is, every point, no routing: its name and its points as
+    /// coordinates, converted once at the start (the phone HUD is
+    /// re-evaluated every stats tick). nil / empty = a plain free ride.
+    private(set) var followedTrackName: String?
+    private(set) var followedTrackCoords: [CLLocationCoordinate2D] = []
+    /// A Follow track tapped while the dash wasn't connected; started by
+    /// `observeBikeLink` once the link is up, dropped if the connect fails.
+    @ObservationIgnored private var pendingFollowTrack: SavedRoute?
+    /// The followed track's projector (built once per ride, the track is
+    /// long) and whether the dashed line back to it shows (hysteresis).
+    @ObservationIgnored private var trackProjection: RouteProjection?
+    @ObservationIgnored private var trackBackLineShown = false
+
     /// Start projecting the map to the dash WITHOUT a route. Mirrors the
     /// route-start path (`startStreaming` + the nav-mode kick + the 1 Hz
     /// ActiveNavLoop), but installs an EMPTY `RouteTileCache`
@@ -789,7 +808,7 @@ final class AppStatus {
     /// through the RTP streamer's per-frame `PROJ_FRAME`.
     ///
     /// No-op if not connected, already streaming, or already free-riding.
-    func startFreeRide() async {
+    func startFreeRide(following track: SavedRoute? = nil) async {
         // Same "dead streamer isn't a live stream" reasoning as
         // `resumeFreeRideAfterReconnect` — a corpse left in .idle/.failed
         // must not block the rider's manual "Start free ride" tap either.
@@ -797,8 +816,47 @@ final class AppStatus {
         let alive = streamer.map { $0.state == .running || $0.state == .starting } ?? false
         guard bikeLink.state == .connected, !alive, !isFreeRiding else { return }
         isFreeRiding = true
+        followedTrackName = track?.name
+        followedTrackCoords = track?.points.map(\.coordinate) ?? []
         installFreeRideContent()
         await startStreaming()
+        if track != nil {
+            mapViewSource.showNotice(DashNotice(text: "Track only - no turns", level: .info, duration: 5))
+        }
+    }
+
+    /// Follow track is offered with a dash to show it on and no ride
+    /// running: connected, the demo link, or exactly one saved bike to
+    /// connect to (with several, the rider connects first, picking the bike
+    /// like Connect does, instead of the tap silently choosing one).
+    func canFollowTrack(_ route: SavedRoute) -> Bool {
+        !rideActive && route.points.count > 1
+            && (bikeLink.state == .connected || bikeLink.demoMode || savedBikes.bikes.count == 1)
+    }
+
+    /// "Follow track" from a saved route: a free ride with the route drawn
+    /// on the dash as it is. Connects first when the dash isn't up (the
+    /// selected bike, or the demo link), then `observeBikeLink` starts it.
+    /// A staged plan gives way: the rider picked the track instead.
+    func followTrack(_ route: SavedRoute) async {
+        guard canFollowTrack(route) else { return }
+        if plannedRoute != nil { cancelPlanning() }
+        if bikeLink.state == .connected {
+            await startFreeRide(following: route)
+            return
+        }
+        // The latest tap wins over a shortcut's free ride still waiting.
+        if pendingRideRequest == .freeRide { pendingRideRequest = nil }
+        pendingFollowTrack = route
+        switch bikeLink.state {
+        case .idle, .error:
+            if bikeLink.demoMode { bikeLink.connect() } else if let bike = savedBikes.bikes.first { connect(to: bike) }
+        case .reconnecting:
+            await wakeSleepingReconnect()   // now, not whenever the loop retries
+        default:
+            break   // already connecting: started on .connected
+        }
+        applyKeepAwake()
     }
 
     /// Resume a free-ride projection after the link drops and reconnects.
@@ -866,7 +924,14 @@ final class AppStatus {
         // The route's hazards (bumps included) go; the free-ride fetch draws
         // the crossings, fords, toll booths and borders around the rider.
         mapViewSource.setRoadHazards([])
-        mapViewSource.setFullRoute(coords: [], waypoints: [])
+        // Follow track: the saved route, every point (no simplification),
+        // in the track colour; a plain free ride clears the route line.
+        let track = followedTrackCoords
+        mapViewSource.setFollowedTrack(track)
+        trackProjection = track.count > 1
+            ? RouteProjection(coords: track.map { RouteProjection.Point(latitude: $0.latitude, longitude: $0.longitude) })
+            : nil
+        trackBackLineShown = false
         mapViewSource.setAlternativeRoutes([])
         mapViewSource.setTraveled([])
         mapViewSource.setRouteAhead([])
@@ -890,8 +955,32 @@ final class AppStatus {
         freeRideLimitsFailed = false
         freeRideLimitRetryDelay = Self.freeRideAlertRetrySeconds
         freeRideFixSubscription = locationService.subscribeFixes { [weak self] fix in
-            Task { @MainActor in self?.refreshFreeRideAlerts(near: fix.coordinate) }
+            Task { @MainActor in
+                self?.refreshFreeRideAlerts(near: fix.coordinate)
+                self?.updateTrackBackLine(near: fix.coordinate)
+            }
         }
+    }
+
+    /// The dashed line from the rider to the nearest point of the followed
+    /// track (the first point a circle growing round the rider touches),
+    /// with the distance on it: shown past 100 m, gone under 50 m.
+    // ponytail: one O(points) projection per fix on the main actor; window
+    // it around the last match if a very long track ever shows in `main max`.
+    private func updateTrackBackLine(near coord: CLLocationCoordinate2D) {
+        guard isFreeRiding, let projection = trackProjection,
+              let p = projection.project(RouteProjection.Point(latitude: coord.latitude, longitude: coord.longitude))
+        else { return }
+        trackBackLineShown = RouteProjection.backLineVisible(lateralMeters: p.lateralMeters, wasVisible: trackBackLineShown)
+        guard trackBackLineShown else {
+            mapViewSource.setTrackBackLine(nil)
+            return
+        }
+        let label = DashNavSettings.maneuverDistanceText(meters: p.lateralMeters,
+                                                         imperial: dashNavSettings.units == .imperial,
+                                                         useCommaDecimal: dashNavSettings.decimalSeparator == .comma)
+        mapViewSource.setTrackBackLine((CLLocationCoordinate2D(latitude: p.nearest.latitude, longitude: p.nearest.longitude),
+                                        label))
     }
 
     /// Half-side (m) of the square fetched around the rider in free-ride.
@@ -1025,7 +1114,11 @@ final class AppStatus {
     func stopFreeRide() {
         guard isFreeRiding else { return }
         isFreeRiding = false
+        followedTrackName = nil
+        followedTrackCoords = []
+        trackProjection = nil
         freeRideFixSubscription = nil
+        mapViewSource.setFollowedTrack([])
         // Free-ride markers must not linger onto a later nav map (a nav
         // start whose camera fetch fails never replaces them).
         mapViewSource.setSpeedCameras([])
@@ -1083,7 +1176,7 @@ final class AppStatus {
         // mid-handshake and the ride never started. A pending request holds
         // it on to the ride's start (a navigation's clears when it runs).
         let linkComingUp = bikeLink.state == .connecting || bikeLink.state == .handshaking
-        let rideWanted = isStreaming || hasStreamingIntent || pendingRideRequest != nil
+        let rideWanted = isStreaming || hasStreamingIntent || pendingRideRequest != nil || pendingFollowTrack != nil
         // A real dash connected without a ride is held too (#286): a locked
         // phone is suspended within seconds and the dash drops, taking its
         // music controls with it. Only while it answers: a drop without a
@@ -1314,6 +1407,7 @@ final class AppStatus {
         // Track via-points are shape, not stops → HUD presents start→finish.
         plan.isTrack = (route.kind == .track)
         plan.isFromLibrary = true
+        plan.libraryRouteId = route.id
         return plan
     }
 
@@ -1820,7 +1914,7 @@ final class AppStatus {
         let bikeBack = bikeLink.state == .reconnecting
             && (bikeLink.secondsSinceDrop ?? 0) > Self.bikeBackAfterSeconds
         return ShortcutPolicy.freeRide(rideActive: rideActive,
-                                       requestPending: pendingRideRequest != nil,
+                                       requestPending: pendingRideRequest != nil || pendingFollowTrack != nil,
                                        planStaged: plannedRoute != nil,
                                        link: bikeLink.state,
                                        shortcutConnect: shortcutConnect,
@@ -2094,12 +2188,16 @@ final class AppStatus {
     /// "Stop ride": the same teardown as the dash's exit button or the
     /// app's hold-to-stop button, and drops a ride still waiting to start.
     func stopRideFromShortcut() -> String {
-        let hadRequest = pendingRideRequest != nil
+        let hadRequest = pendingRideRequest != nil || pendingFollowTrack != nil
         let hadNavigate = pendingRideRequest == .navigate
         pendingRideRequest = nil
+        let hadFollow = pendingFollowTrack != nil
+        pendingFollowTrack = nil
         // Also stops a shortcut connect still looking up the Wi-Fi name.
         let ownConnect = shortcutConnect
         shortcutConnect = false
+        // `pendingFollowTrack` isn't observed: let its wakelock go now.
+        if hadFollow { applyKeepAwake() }
         // First: the ride branches below return, and a connect a shortcut
         // started for a ride (after a give-up) must not finish without one.
         switch bikeLink.state {

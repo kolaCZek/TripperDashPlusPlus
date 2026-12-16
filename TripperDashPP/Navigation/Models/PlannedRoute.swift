@@ -95,6 +95,10 @@ final class PlannedRoute {
     /// ("Stop 2", "Route end") — the copy would be worse than the original.
     var isFromLibrary: Bool = false
 
+    /// The Saved routes entry this plan was started from: the plan screen
+    /// offers "Follow track" for it (the route as it is, no routing).
+    var libraryRouteId: UUID?
+
     /// The Saved routes entry this plan was saved to from the planner.
     /// A second save (after editing the stops) overwrites that entry
     /// instead of piling up near-identical copies.

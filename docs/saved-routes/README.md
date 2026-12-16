@@ -192,12 +192,35 @@ cd tools/fake_dash && python3 -m pytest tests/test_gpx_import.py -q
 **Save ride**, for a recorded ride: it's stored as a `.track` route built from the GPS trace
 (`RideStatsService.savedRoute(from:)`), and can be exported as GPX.
 
+## Follow track (no routing)
+
+**Follow track** (purple, under the blue **Start navigation** in the route
+detail, and on the plan screen of a route started from Saved routes or a
+GPX opened from another app) rides the route as it is, for tracks Apple
+Maps can't route (dirt, off-road):
+
+- It's a free ride (`AppStatus.startFreeRide(following:)`): the dash shows
+  the map, the rider and the route drawn in purple (`MapStyle.trackLineColor`,
+  never the navigation blue), with **every point** of the saved route, no
+  Douglas–Peucker and no 40-point cap, and a chequered flag at its end. A
+  waypoint-only GPX is drawn as straight segments between its points.
+- No turns, ETA, voice or rerouting. A 5 s "Track only - no turns" notice
+  opens the ride.
+- More than 100 m off the route, a dashed purple line runs from the rider
+  to the **nearest point of the route** (the first point a circle growing
+  round the rider touches: `RouteProjection.project(...).nearest`, on a
+  segment, not the nearest vertex), with the distance in a pill. Under 50 m
+  it goes (`RouteProjection.backLineVisible`).
+- Not connected: the tap connects to the saved bike (or the demo link)
+  and the ride starts once the dash is up; the phone is held awake
+  meanwhile. With several bikes the rider connects first (until then the
+  button is disabled in the detail and hidden on the plan screen). A staged road plan gives way.
+
 ## Not done here / future
 
-- **Pixel-perfect GPX polyline following** — by design we route via
-  MKDirections between reduced points, not by snapping to the raw GPX
-  line. This keeps maneuver glyphs, reroute, and ETA working. A true
-  "ride the exact line" mode would be a separate engine.
+- **Turn-by-turn along a raw GPX line** — navigation routes via
+  MKDirections between reduced points, which keeps maneuver glyphs,
+  reroute and ETA. Follow track draws the exact line but has no turns.
 - **Build verification** — the Python mirror suite pins the logic; the
   app itself is built and unit-tested by `xcodebuild test` in
   `.github/workflows/ios-build.yml` on every push.

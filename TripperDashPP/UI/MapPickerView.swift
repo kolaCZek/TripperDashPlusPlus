@@ -1008,7 +1008,9 @@ struct MapPickerView: View {
                 stats: status.rideStats.stats,
                 imperial: status.dashNavSettings.units == .imperial,
                 useCommaDecimal: status.dashNavSettings.decimalSeparator == .comma,
-                position: status.locationService.lastFix?.coordinate
+                position: status.locationService.lastFix?.coordinate,
+                trackName: status.followedTrackName,
+                track: status.followedTrackCoords
             )
             .padding(.horizontal, 12)
         }
@@ -1058,13 +1060,19 @@ struct MapPickerView: View {
         // the dash is connected. Planning without a link falls through to
         // `connectControl` below — you must connect before you can start.
         case (.picking, .connected) where isPlanning:
-            startPlanButton
+            VStack(spacing: 8) {
+                startPlanButton
+                followPlanTrackButton
+            }
 
         case (.picking, .connected):
             connectedIdleControl
 
         case (.picking, .idle), (.picking, .error):
-            connectControl
+            VStack(spacing: 8) {
+                connectControl
+                followPlanTrackButton
+            }
         }
     }
 
@@ -1263,6 +1271,27 @@ struct MapPickerView: View {
         }
         .buttonStyle(.plain)
         .disabled(!ready)
+    }
+
+    /// A plan started from Saved routes (also a GPX opened from another
+    /// app) offers its route as it is too: purple, the dash's track colour.
+    /// Tapping it drops the road plan and follows the track
+    /// (`AppStatus.followTrack`, which connects first when needed).
+    @ViewBuilder
+    private var followPlanTrackButton: some View {
+        if let id = status.plannedRoute?.libraryRouteId,
+           let route = status.savedRoutesStore.route(id: id), status.canFollowTrack(route) {
+            let purple = Color(cgColor: MapStyle.light.trackLineColor)
+            Button {
+                Task { @MainActor in await status.followTrack(route) }
+            } label: {
+                Label("Follow track", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
+                    .frame(maxWidth: .infinity).padding()
+                    .foregroundStyle(purple)
+                    .background(purple.opacity(0.15))
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     // MARK: - Destination pick routing
