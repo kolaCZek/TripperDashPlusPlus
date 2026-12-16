@@ -698,7 +698,7 @@ enum WhatsNew {
     /// Minor version the text below describes. A sheet whose text is for
     /// another version never shows (`test_whats_new.py` pins this to the
     /// app's marketing version, so a new minor release must update it).
-    nonisolated static let version = "1.3"
+    nonisolated static let version = "1.4"
     private static let seenKey = "whatsNew.lastSeen"
     /// Set once in `App.init` (before this launch can save a bike or a
     /// setting), cleared when the sheet is shown, or deferred to the next
@@ -739,16 +739,12 @@ struct WhatsNewView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let items: [(icon: String, title: String, text: String)] = [
-        ("exclamationmark.triangle", "Road hazards",
-         "Speed bumps, railway crossings, fords, warning signs (falling rocks, slippery road, animals), toll booths and border crossings on your route, on the dash map and, with voice guidance on, spoken. In free ride, railway crossings, fords, toll booths and borders around you. Settings → Navigation → Alerts."),
-        ("magnifyingglass", "Places from OpenStreetMap in search",
-         "Search also lists places Apple Maps doesn't know, below the Apple results. Helps most where Apple Maps has gaps."),
-        ("lock.iphone", "Dash stays connected with the phone locked",
-         "Also without a ride: the dash's music controls and phone status keep working with the phone in your pocket."),
-        ("speaker.wave.2", "Volume from the dash",
-         "On the dash's now-playing screen, the volume buttons now change the phone's volume, also with the phone locked."),
-        ("play.circle", "Faster ride start",
-         "Navigation starts right away, without the “Downloading map tiles” screen. The map ahead loads in the background."),
+        ("point.topleft.down.curvedto.point.bottomright.up", "Follow track",
+         "Ride a saved or imported route exactly as it is, for off-road tracks Apple Maps can't route: tap Follow track under Start navigation. The dash shows every point of it in purple, with a dashed line back to it when you're off it, and the map ahead downloads as you ride."),
+        ("location.north.line", "Smoother map on the dash",
+         "Between GPS updates the map glides toward your position and turns with you through corners, instead of jumping once a second."),
+        ("flag.checkered", "Clearer stops on the dash",
+         "Every route ends in a chequered flag, and each stop along the way is a red pin with its number."),
     ]
 
     var body: some View {
