@@ -638,6 +638,8 @@ final class MapViewSource: NSObject, FrameSource {
                                   zoom: Self.fineLayerZoom, gridSide: 7, bakesLateralRows: false)
         fine.followTrack(coords)
         fineTileCache = fine
+        // ponytail: the z=16 position tile (~13 MB) stays baked while this
+        // layer serves the frame; free it then if memory ever shows up.
     }
 
     /// Bake the coarse overview layer (z=13) the first time the renderer
@@ -786,6 +788,8 @@ final class MapViewSource: NSObject, FrameSource {
             Task { @MainActor in
                 if let c = lastFix?.coordinate {
                     await fresh.ensurePositionFallback(near: c)
+                    // A new ride or a reconnect may have replaced it meanwhile.
+                    guard routeTileCache === old else { return }
                     await fresh.extend(near: c)
                 }
                 guard currentStyle == style, currentRoute == nil, routeTileCache === old,

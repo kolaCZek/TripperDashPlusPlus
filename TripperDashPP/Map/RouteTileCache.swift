@@ -942,11 +942,14 @@ final class RouteTileCache {
         // A followed track is joined anywhere, not ridden from its start:
         // the gated snap first (an out-and-back or a loop shares its road
         // with itself, and an ungated nearest anchor would flip the window
-        // between the two passes, re-baking each), a jump only when that
-        // misses. While the rider is not within reach of it (the way there)
-        // nothing is baked, so no tiles of a stretch they are not at.
+        // between the two passes, re-baking each), a jump when that misses.
+        // The gate is tight (1 km): a fresh cache (reconnect, palette
+        // switch) starts at offset 0, and the 3 km one held the window on a
+        // loop's start while the rider rode its end. More than 3 km from the
+        // track (the way there) nothing is baked.
         let snapResult = followsTrack
-            ? (snapToMainAnchor(coord: coord) ?? snapToMainAnchor(coord: coord, allowJump: true))
+            ? (snapToMainAnchor(coord: coord, maxDistance: 1_000)
+                ?? snapToMainAnchor(coord: coord, allowJump: true))
             : snapToMainAnchor(coord: coord)
         if followsTrack && snapResult == nil { return }
         let snappedOffset = snapResult ?? lastRiderRouteOffset
@@ -1225,7 +1228,8 @@ final class RouteTileCache {
     /// which a reroute will handle properly).
     private func snapToMainAnchor(
         coord: CLLocationCoordinate2D,
-        allowJump: Bool = false
+        allowJump: Bool = false,
+        maxDistance: CLLocationDistance = 3000
     ) -> CLLocationDistance? {
         var bestOffset: CLLocationDistance = 0
         var bestDist = CLLocationDistance.greatestFiniteMagnitude
@@ -1245,7 +1249,7 @@ final class RouteTileCache {
                 bestOffset = a.routeOffsetMeters
             }
         }
-        return bestDist < 3000 ? bestOffset : nil
+        return bestDist < maxDistance ? bestOffset : nil
     }
 
     // MARK: - Position fallback (off-corridor rescue tile)

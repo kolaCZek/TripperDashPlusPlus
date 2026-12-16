@@ -154,36 +154,47 @@ def test_followed_track_corridor_survives_a_palette_switch():
     assert "if !followed.isEmpty { startFollowedTrackFineLayer(followed) }" in body
 
 
-# --- Rolling corridor along a followed track: a 1-D mirror of
+# --- Rolling corridor along a followed track: a mirror of
 # `RouteTileCache.extend` / `snapToMainAnchor` / `bakeAnchors` eviction ------
 
-_STRIDE, _TRAIL, _AHEAD, _EVICT, _CAP, _SNAP_MAX = 700.0, 500.0, 5000.0, 7000.0, 12, 3000.0
+import math
+
+_STRIDE, _TRAIL, _AHEAD, _EVICT, _CAP = 700.0, 500.0, 5000.0, 7000.0, 12
+_SNAP_MAX, _GATE_MAX = 3000.0, 1000.0  # jump / gated `maxDistance` for a track
 _BACK_WIN, _FWD_WIN = 1500.0, 5000.0   # snapBackwardWindow / snapForwardWindow
 
 
-def _ride(length, pos, rider_offsets, gated_first=True, evict_ahead=True):
-    """`pos(offset)` = where that point of the track lies on a line (m), so a
-    track can fold back onto itself. The rider is at `pos(o)` for each `o` in
-    `rider_offsets`. Returns (composites baked, peak tiles held, offset jumps)."""
+def _xy(p):
+    return p if isinstance(p, tuple) else (p, 0.0)
+
+
+def _ride(length, pos, rider_offsets, gated_first=True, evict_ahead=True, gate_max=_GATE_MAX):
+    """`pos(offset)` = where that point of the track lies (m, a number on a
+    line or an (x, y) point), so a track can fold back onto itself. The rider
+    is at `pos(o)` for each `o` in `rider_offsets`; the cache starts fresh
+    (offset 0). Returns composites baked, peak tiles held, offset jumps, the
+    offsets ever baked and the farthest the nearest baked main tile was from
+    the rider once anything was baked."""
     offsets = [i * _STRIDE for i in range(int(length // _STRIDE) + 1)]
     anchors = [(o, row) for row in (0, -1, 1) for o in offsets]
     baked, composites, peak, jumps, last = set(), 0, 0, 0, 0.0
+    ever, worst = set(), 0.0
 
-    def snap(x, allow_jump):
+    def snap(x, allow_jump, limit):
         best, best_d = None, float("inf")
         for o in offsets:
             if not allow_jump and not (last - _BACK_WIN <= o <= last + _FWD_WIN):
                 continue
-            d = abs(pos(o) - x)
+            d = math.dist(_xy(pos(o)), x)
             if d < best_d:
                 best, best_d = o, d
-        return best if best_d < _SNAP_MAX else None
+        return best if best_d < limit else None
 
     for ro in rider_offsets:
-        x = pos(ro)
-        s = (snap(x, False) if gated_first else None)
+        x = _xy(pos(ro))
+        s = snap(x, False, gate_max) if gated_first else None
         if s is None:
-            s = snap(x, True)
+            s = snap(x, True, _SNAP_MAX)
         if s is None:
             continue
         if abs(s - last) > 2 * _STRIDE:
@@ -192,14 +203,17 @@ def _ride(length, pos, rider_offsets, gated_first=True, evict_ahead=True):
         missing = [i for i, (o, _) in enumerate(anchors)
                    if max(0.0, s - _TRAIL) <= o <= s + _AHEAD and i not in baked]
         missing = sorted(missing, key=lambda i: abs(anchors[i][0] - s))[:_CAP]
-        if not missing:
-            continue
-        baked.update(missing)
-        composites += len(missing)
-        after = last + _AHEAD + _EVICT if evict_ahead else float("inf")
-        baked = {i for i in baked if last - _EVICT <= anchors[i][0] <= after}
-        peak = max(peak, len(baked))
-    return composites, peak, jumps
+        if missing:
+            baked.update(missing)
+            ever.update(anchors[i][0] for i in missing)
+            composites += len(missing)
+            after = last + _AHEAD + _EVICT if evict_ahead else float("inf")
+            baked = {i for i in baked if last - _EVICT <= anchors[i][0] <= after}
+            peak = max(peak, len(baked))
+        mains = [anchors[i][0] for i in baked if anchors[i][1] == 0]
+        if mains:
+            worst = max(worst, min(math.dist(_xy(pos(o)), x) for o in mains))
+    return dict(composites=composites, peak=peak, jumps=jumps, ever=ever, worst=worst)
 
 
 def _steps(a, b, step=40.0):
@@ -211,33 +225,49 @@ def test_followed_track_corridor_stays_bounded_in_every_direction():
     straight = lambda o: o
     fwd = _ride(100_000, straight, _steps(0, 100_000))
     back = _ride(100_000, straight, _steps(100_000, 0))
-    assert fwd[1] <= 60 and back[1] <= 60, (fwd, back)
+    assert fwd["peak"] <= 60 and back["peak"] <= 60, (fwd, back)
     # Before the fix nothing ahead of the window was ever evicted: riding
     # the track backwards kept every tile it baked (~0.7 MB each).
-    assert _ride(100_000, straight, _steps(100_000, 0), evict_ahead=False)[1] > 300
+    assert _ride(100_000, straight, _steps(100_000, 0), evict_ahead=False)["peak"] > 300
 
 
 def test_out_and_back_track_does_not_flip_between_its_two_passes():
     out_back = lambda o: o if o <= 15_000 else 30_000 - o
     anchors = 3 * (int(30_000 // _STRIDE) + 1)
-    comp, peak, jumps = _ride(30_000, out_back, _steps(0, 30_000))
-    assert comp <= anchors * 1.1 and jumps <= 2, (comp, anchors, jumps)
+    r = _ride(30_000, out_back, _steps(0, 30_000))
+    assert r["composites"] <= anchors * 1.1 and r["jumps"] <= 2, (r, anchors)
     # An ungated nearest anchor flips between the passes and re-bakes.
-    assert _ride(30_000, out_back, _steps(0, 30_000), gated_first=False)[0] > anchors * 2
+    assert _ride(30_000, out_back, _steps(0, 30_000), gated_first=False)["composites"] > anchors * 2
 
 
 def test_track_joined_mid_way_bakes_from_where_the_rider_is():
-    comp, peak, jumps = _ride(100_000, lambda o: o, _steps(40_000, 60_000))
-    assert comp > 0 and peak <= 60
+    r = _ride(100_000, lambda o: o, _steps(40_000, 60_000))
+    assert r["composites"] > 0 and r["peak"] <= 60
+    assert min(r["ever"]) >= 40_000 - _TRAIL, min(r["ever"])   # nothing of the start
     # Far from the track (the way there) nothing is baked.
-    assert _ride(100_000, lambda o: o + 10_000, _steps(-20_000, -9_000))[0] == 0
+    assert _ride(100_000, lambda o: o + 10_000, _steps(-20_000, -9_000))["composites"] == 0
+
+
+def test_fresh_cache_on_a_loop_end_follows_the_rider_not_the_start():
+    """A 30 km circular loop, the cache re-created (reconnect, palette
+    switch) with 3 km to go: it starts at offset 0, right next to the
+    loop's end. The tile under the rider must stay within
+    `maxTileCentreDistance` (1.8 km); a 3 km gate held the start."""
+    r_loop = 30_000 / (2 * math.pi)
+    loop = lambda o: (r_loop * math.cos(o / r_loop), r_loop * math.sin(o / r_loop))
+    r = _ride(30_000, loop, _steps(27_000, 29_960))
+    assert r["worst"] < 1_800, r["worst"]
+    assert _ride(30_000, loop, _steps(27_000, 29_960), gate_max=_SNAP_MAX)["worst"] > 1_800
 
 
 def test_corridor_model_matches_the_swift_code():
     cache = _src("Map/RouteTileCache.swift")
     ext = decl_body(cache, "func extend(")
-    assert ("? (snapToMainAnchor(coord: coord) ?? snapToMainAnchor(coord: coord, allowJump: true))"
-            in ext)
+    assert "? (snapToMainAnchor(coord: coord, maxDistance: 1_000)" in ext
+    assert "?? snapToMainAnchor(coord: coord, allowJump: true))" in ext
+    snap = decl_body(cache, "private func snapToMainAnchor(")
+    assert "maxDistance: CLLocationDistance = 3000" in snap
+    assert "return bestDist < maxDistance ? bestOffset : nil" in snap
     bake = decl_body(cache, "private func bakeAnchors(")
     assert "? lastRiderRouteOffset + Self.rollingLookaheadMeters + Self.evictBehindMeters" in bake
     assert "return o < evictBefore || o > evictAfter" in bake
@@ -249,3 +279,7 @@ def test_corridor_model_matches_the_swift_code():
                  "static let snapBackwardWindow: CLLocationDistance = 1_500",
                  "nonisolated static let stride: CLLocationDistance = 700"):
         assert line in cache, line
+    # The palette re-bake stops once the cache it would replace is gone.
+    restyle = decl_body(_src("Map/MapViewSource.swift"), "private func restyleCurrentRoute(")
+    a = restyle.index("await fresh.ensurePositionFallback(near: c)")
+    assert restyle.index("guard routeTileCache === old else { return }", a) < restyle.index("await fresh.extend(near: c)")
