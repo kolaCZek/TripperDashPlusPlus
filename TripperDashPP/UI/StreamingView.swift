@@ -198,6 +198,23 @@ private struct MapSettings: View {
 
     var body: some View {
         Form {
+            if GoogleMaps.apiKey != nil {
+                Section {
+                    Picker("Maps", selection: Binding(
+                        get: { status.dashNavSettings.mapProvider },
+                        set: { provider in Task { await select(provider) } }
+                    )) {
+                        ForEach(MapProvider.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(status.activeNavigator.isNavigating)
+                } header: {
+                    Text("Maps")
+                } footer: {
+                    Text("Google: place search, routes and turn-by-turn come from Google Maps. The dash map stays OpenStreetMap. Can't be changed while navigating.")
+                }
+            }
+
             Section {
                 Picker("Appearance", selection: Binding(
                     get: { status.mapStyleSettings.mode },
@@ -236,6 +253,12 @@ private struct MapSettings: View {
             MapCacheSection()
         }
         .navigationTitle("Map")
+    }
+
+    /// Google needs the Navigation SDK terms accepted first; declined stays Apple.
+    private func select(_ provider: MapProvider) async {
+        if provider == .google, !(await GoogleMaps.acceptTerms()) { return }
+        status.dashNavSettings.mapProvider = provider
     }
 }
 
@@ -698,7 +721,7 @@ enum WhatsNew {
     /// Minor version the text below describes. A sheet whose text is for
     /// another version never shows (`test_whats_new.py` pins this to the
     /// app's marketing version, so a new minor release must update it).
-    nonisolated static let version = "1.4"
+    nonisolated static let version = "2.0"
     private static let seenKey = "whatsNew.lastSeen"
     /// Set once in `App.init` (before this launch can save a bike or a
     /// setting), cleared when the sheet is shown, or deferred to the next
@@ -738,13 +761,10 @@ enum WhatsNew {
 struct WhatsNewView: View {
     @Environment(\.dismiss) private var dismiss
 
+    // 2.0.0 is still in development (#316): finish this list before release.
     private let items: [(icon: String, title: String, text: String)] = [
-        ("point.topleft.down.curvedto.point.bottomright.up", "Follow track",
-         "Ride a saved or imported route exactly as it is, for off-road tracks Apple Maps can't route: tap Follow track under Start navigation. The dash shows every point of it in purple, with a dashed line back to it when you're off it, and the map ahead downloads as you ride."),
-        ("location.north.line", "Smoother map on the dash",
-         "Between GPS updates the map glides toward your position and turns with you through corners, instead of jumping once a second."),
-        ("flag.checkered", "Clearer stops on the dash",
-         "Every route ends in a chequered flag, and each stop along the way is a red pin with its number."),
+        ("map", "Google Maps",
+         "Pick Google in Settings → Map for place search, routes and turn-by-turn from Google Maps. The dash map stays OpenStreetMap."),
     ]
 
     var body: some View {
