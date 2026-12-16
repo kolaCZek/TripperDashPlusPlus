@@ -75,6 +75,17 @@ struct StreamingView: View {
 
     @State private var showPaywall = false
 
+    /// Apple, or Google when nothing has to be asked first, is set in the
+    /// same pass as the tap: a Task here made the segmented control slide to
+    /// the new segment, snap back to the old value and slide again.
+    private func pickMaps(_ provider: MapProvider) {
+        if provider == .apple || (Pro.shared.googleAllowed && GoogleMaps.termsAccepted) {
+            status.dashNavSettings.mapProvider = provider
+        } else {
+            Task { await chooseMaps(provider) }
+        }
+    }
+
     private func chooseMaps(_ provider: MapProvider) async {
         if provider == .google {
             guard Pro.shared.isActive else { showPaywall = true; return }
@@ -175,7 +186,7 @@ struct StreamingView: View {
                 Section {
                     Picker("Maps", selection: Binding(
                         get: { shownMaps },
-                        set: { provider in Task { await chooseMaps(provider) } }
+                        set: { pickMaps($0) }
                     )) {
                         ForEach(MapProvider.allCases) { Text($0.label).tag($0) }
                     }

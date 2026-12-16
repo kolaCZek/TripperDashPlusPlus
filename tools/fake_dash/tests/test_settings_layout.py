@@ -36,6 +36,12 @@ def test_root_has_bikes_categories_and_support_only():
     choose = decl_body(SRC, "private func chooseMaps(")
     assert "guard Pro.shared.isActive else { showPaywall = true; return }" in choose
     assert SRC.count('Picker("Maps"') == 1, "the switch lives on the root page only"
+    # The segmented control must not flicker: Apple, and Google when nothing
+    # is to be asked first, are set synchronously in the setter; only the
+    # paywall / terms path goes through a Task.
+    assert "set: { pickMaps($0) }" in SRC
+    pick = decl_body(SRC, "private func pickMaps(")
+    assert pick.index("status.dashNavSettings.mapProvider = provider") < pick.index("Task { await chooseMaps")
     # The allowance and its renewal date at first glance, under the switch.
     assert root.index('Picker("Maps"') < root.index("if Pro.shared.isActive { AllowanceBar() }") < root.index("LogExportSection()")
 

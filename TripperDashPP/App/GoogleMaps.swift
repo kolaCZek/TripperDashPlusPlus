@@ -118,6 +118,8 @@ enum GoogleMaps {
     /// on the key window's root view controller; when that already presents
     /// a sheet (Settings) it logs "already presenting" and drops the
     /// callback, so the dialog gets a temporary window of its own.
+    static var termsAccepted: Bool { GMSNavigationServices.areTermsAndConditionsAccepted() }
+
     static func acceptTerms() async -> Bool {
         if GMSNavigationServices.areTermsAndConditionsAccepted() { return true }
         guard let scene = UIApplication.shared.connectedScenes
