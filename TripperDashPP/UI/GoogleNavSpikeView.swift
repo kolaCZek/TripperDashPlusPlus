@@ -34,6 +34,7 @@ final class GoogleNavSpike: NSObject, GMSNavigatorListener {
     @ObservationIgnored private var locationToken: UUID?
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
     @ObservationIgnored private var lastNavInfo: Date?
+    @ObservationIgnored private var starting = false
     private static var keyProvided = false
 
     /// The TestFlight key (quota capped at the free tier) for Debug, Xcode and
@@ -62,7 +63,9 @@ final class GoogleNavSpike: NSObject, GMSNavigatorListener {
     }
 
     func start(to destination: CLLocationCoordinate2D, twoWheeler: Bool, voice: Bool) async {
-        guard !running else { return }
+        guard !running, !starting else { return }
+        starting = true
+        defer { starting = false }
         guard let found = await Self.apiKey() else {
             status = "No API key in this build (Secrets.xcconfig)"
             return
@@ -73,10 +76,8 @@ final class GoogleNavSpike: NSObject, GMSNavigatorListener {
             Self.keyProvided = GMSServices.provideAPIKey(key)
             log.info("provideAPIKey env=\(env, privacy: .public) ok=\(Self.keyProvided, privacy: .public)")
         }
-        let accepted = await withCheckedContinuation { cont in
-            let options = GMSNavigationTermsAndConditionsOptions(companyName: "TripperDash++")
-            GMSNavigationServices.showTermsAndConditionsDialogIfNeeded(with: options) { cont.resume(returning: $0) }
-        }
+        status = "Waiting for Google terms…"
+        let accepted = await acceptTerms()
         guard accepted, let session = GMSNavigationServices.createNavigationSession(),
               let navigator = session.navigator else {
             status = "Terms not accepted"
@@ -109,6 +110,30 @@ final class GoogleNavSpike: NSObject, GMSNavigatorListener {
             let message = error?.localizedDescription ?? ""
             MainActor.assumeIsolated { self?.routeSet(routeStatus, message) }
         }
+    }
+
+    /// The SDK presents its terms dialog on the key window's root view
+    /// controller, which is already presenting the Settings sheet: it logged
+    /// "already presenting" and dropped the callback. So it gets a key window
+    /// of its own for the dialog.
+    private func acceptTerms() async -> Bool {
+        if GMSNavigationServices.areTermsAndConditionsAccepted() { return true }
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive }) else { return false }
+        let previousKey = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        window.windowLevel = .alert
+        window.makeKeyAndVisible()
+        let accepted = await withCheckedContinuation { cont in
+            let options = GMSNavigationTermsAndConditionsOptions(companyName: "TripperDash++")
+            GMSNavigationServices.showTermsAndConditionsDialogIfNeeded(with: options) { cont.resume(returning: $0) }
+        }
+        window.isHidden = true
+        previousKey?.makeKey()
+        log.info("terms accepted=\(accepted, privacy: .public)")
+        return accepted
     }
 
     private func routeSet(_ routeStatus: GMSRouteStatus, _ message: String) {
