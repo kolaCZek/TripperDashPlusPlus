@@ -44,13 +44,13 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         }
         session?.travelMode = twoWheeler ? .twoWheeler : .driving
         awaitingFirstRoute = true
-        let done: GMSNavigationRouteCompletionHandler = { [weak self] route, error in
+        let done = { @Sendable [weak self] (route: (any NavigationRouteDescription)?, error: (any Error)?) in
             let status = route?.routeStatus ?? .internalError
             let message = error?.localizedDescription ?? ""
             MainActor.assumeIsolated { self?.routeSet(status, message) }   // main queue per the SDK
         }
         if let routeToken {
-            nav.setDestinations(withToken: routeToken, completionHandler: done)
+            nav.setDestinationsWithToken(routeToken, completionHandler: done)
         } else if let waypoint = GMSNavigationWaypoint(location: destination.coordinate, title: destination.name) {
             nav.setDestinations([waypoint], completionHandler: done)
         }
