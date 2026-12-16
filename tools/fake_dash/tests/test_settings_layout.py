@@ -79,3 +79,17 @@ def test_moved_controls_keep_their_side_effects():
     m = page("MapSettings")
     for setter in ("status.setMapStyleMode($0)", "status.setMapPerspective($0)", "status.setBottomRow($0)"):
         assert setter in m, setter
+
+
+def test_allowance_runs_out_with_a_notice_and_google_comes_back():
+    app = Path(__file__).resolve().parents[3] / "TripperDashPP"
+    pro = strip_comments((app / "App" / "Pro.swift").read_text("utf-8"))
+    charge = decl_body(pro, "func charge(")
+    assert "exhaustedNotice = true" in charge[charge.index("if exhausted, !wasExhausted"):]
+    picker = (app / "UI" / "MapPickerView.swift").read_text("utf-8")
+    assert '.alert("Google allowance used up"' in picker and "Pro.shared.resetDate" in picker
+    # Running out never rewrites the rider's choice: only chooseMaps (the
+    # rider) and a purchase set it, so Google returns with the new period.
+    gm = strip_comments((app / "App" / "GoogleMaps.swift").read_text("utf-8"))
+    assert "mapProvider == .google && Pro.shared.googleAllowed" in gm
+    assert "mapProvider = .apple" not in pro + gm

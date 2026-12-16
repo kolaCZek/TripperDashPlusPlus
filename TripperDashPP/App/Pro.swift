@@ -54,9 +54,15 @@ final class Pro {
     private(set) var expiration: Date?
     /// USD of Google calls in the current period.
     private(set) var spent: Double = 0
+    /// Set when a charge spends the allowance: the home screen tells the
+    /// rider they're back on Apple Maps and when Google returns.
+    var exhaustedNotice = false
     private var period = ""
 
     var isActive: Bool { plan != nil && (expiration ?? .distantFuture) > .now }
+    // The Google choice stays stored while the allowance is spent, so
+    // `MapProvider.current` returns to Google on its own when the next
+    // period starts; only the rider picking Apple changes it.
     var exhausted: Bool { spent >= (plan?.allowance ?? 0) }
     var googleAllowed: Bool { isActive && !exhausted }
     var usedFraction: Double { min(1, spent / (plan?.allowance ?? 1)) }
@@ -90,6 +96,7 @@ final class Pro {
         spent += usd
         Self.keychainWrite("\(period)|\(spent)")
         if exhausted, !wasExhausted {
+            exhaustedNotice = true
             log.notice("Google allowance spent for \(self.period, privacy: .public): back on Apple Maps")
         }
     }
@@ -152,7 +159,7 @@ private struct FairUseText: View {
             Text("Fair use").font(.headline)
             Text("Google charges me for every search, route and navigation. As a single developer of a free app I can't pay that from my own pocket, so each subscription includes a Google allowance:")
             Text("• Monthly: about 18 rides a month to one destination, or about 7 with three stops.\n• Yearly: about 15 rides a month to one destination, or about 6 with three stops.\n• Free week: about 7 rides.")
-            Text("When it runs out, TripperDash++ uses Apple Maps until it renews. A ride in progress always finishes on Google.")
+            Text("When it runs out, TripperDash++ tells you and uses Apple Maps until it renews, then switches back to Google by itself. A ride in progress always finishes on Google.")
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)
