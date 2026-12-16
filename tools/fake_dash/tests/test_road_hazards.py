@@ -405,7 +405,7 @@ def test_voice_and_map_wiring():
     assert "hazardAnnouncer.reset()" not in decl_body(loop, "func setRoadHazards(")
 
     app = strip_comments(_src("App/AppStatus.swift"))
-    pf = decl_body(app, "func prefetchSpeedCameras(for route: MKRoute, extending: Bool = false)")
+    pf = decl_body(app, "func prefetchSpeedCameras(for route: MKPolyline, extending: Bool = false)")
     assert "hazardRoute = coords" in pf
     covered = pf[pf.index("if extending, speedCameraCoverage.contains"):]
     assert covered.index("installRoadHazards()") < covered.index("return")

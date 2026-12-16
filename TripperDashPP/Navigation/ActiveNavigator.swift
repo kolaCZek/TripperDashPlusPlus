@@ -35,6 +35,10 @@ final class ActiveNavigator {
     /// The route currently being followed (may be replaced on reroute).
     private(set) var activeRoute: MKRoute?
 
+    /// The line of the route being followed, for the consumers that only
+    /// need its geometry (speed cameras, limits, the dash renderer).
+    var activeRoutePolyline: MKPolyline? { activeRoute?.polyline }
+
     /// The destination we set out for.
     private(set) var destination: Destination?
 

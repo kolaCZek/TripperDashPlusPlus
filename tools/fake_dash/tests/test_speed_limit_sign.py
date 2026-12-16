@@ -598,7 +598,7 @@ def test_route_changes_extend_camera_and_section_prefetch():
     hook = hook[:hook.index("onAlternativesChanged")]
     assert "status.prefetchSpeedCameras(for: newRoute, extending: true)" in hook
     app = strip_comments(_src("App/AppStatus.swift"))
-    body = app[app.index("func prefetchSpeedCameras(for route: MKRoute, extending: Bool = false)"):]
+    body = app[app.index("func prefetchSpeedCameras(for route: MKPolyline, extending: Bool = false)"):]
     body = body[:body.index("func prefetchSpeedLimits")]
     # Skip when already covered, merge (not replace) the result.
     assert "if extending, speedCameraCoverage.contains(where: { $0.contains(routeBox) })" in body
@@ -619,7 +619,7 @@ def test_route_changes_refetch_speed_limits():
     hook = hook[:hook.index("onAlternativesChanged")]
     assert "status.prefetchSpeedLimits(for: newRoute, extending: true)" in hook
     app = strip_comments(_src("App/AppStatus.swift"))
-    body = decl_body(app, "func prefetchSpeedLimits(for route: MKRoute, extending: Bool = false)")
+    body = decl_body(app, "func prefetchSpeedLimits(for route: MKPolyline, extending: Bool = false)")
     assert "SpeedLimitService.chunks(of: coords, meters: SpeedLimitService.chunkMeters)" in body
     # Review: segments, not points (a shortcut between two boxes).
     assert "zip(chunk, chunk.dropFirst()).allSatisfy { a, b in" in body
@@ -1143,7 +1143,7 @@ def test_nav_camera_fetch_retries_after_total_failure():
     # speed limits (60 s doubling to 600 s) while navigating, toggle on.
     from tests.swift_source import decl_body, strip_comments
     app = strip_comments(_src("App/AppStatus.swift"))
-    body = decl_body(app, "func prefetchSpeedCameras(for route: MKRoute, extending: Bool = false)")
+    body = decl_body(app, "func prefetchSpeedCameras(for route: MKPolyline, extending: Bool = false)")
     assert "var retryDelay = AppStatus.speedLimitRetrySeconds" in body
     loop = body[body.index("while true {"):]
     fetch = loop.index("SpeedCameraService.shared.camerasAlong(route: coords)")

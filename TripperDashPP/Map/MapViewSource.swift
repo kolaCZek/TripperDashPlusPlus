@@ -407,7 +407,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// while a bake is in flight (see `scheduleTileCacheRebuild`). Most
     /// recent value wins — if a second reroute arrives before the
     /// first bakes, the older route is discarded.
-    private var pendingRebakeRoute: MKRoute?
+    private var pendingRebakeRoute: MKPolyline?
     private var pendingRebakeInFlight: Bool = false
     /// A lazy coarse-layer bake (`ensureCoarseLayer`) is running. One at a
     /// time; the renderer asks again every frame while it wants coarse.
@@ -422,7 +422,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// The active route, remembered so a mid-ride style switch can re-bake
     /// the new palette around the rider without the caller re-supplying it.
     /// Set by `setCurrentRoute` / `performPendingRebake`; cleared on stop.
-    private var currentRoute: MKRoute?
+    private var currentRoute: MKPolyline?
 
     /// Speed-adaptive zoom factor applied to the rendered tile composite
     /// and polyline. 1.0 = native scale (~3 m/px at z=15, 50°N).
@@ -635,7 +635,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// Follow track: the fine (z=16) corridor along `coords`, which is what
     /// the dash draws up to ~65 km/h (z=15 only above). Installed empty at
     /// once; `extendTileCache` bakes it ahead of the rider, like navigation's
-    /// fine layer (`buildFineLayer`, which needs an MKRoute).
+    /// fine layer (`buildFineLayer`, which needs the route line).
     private func startFollowedTrackFineLayer(_ track: [CLLocationCoordinate2D], style: MapStyle) {
         fineTileCache = RouteTileCache(style: style, zoom: Self.fineLayerZoom, gridSide: 7,
                                        bakesLateralRows: false, following: track)
@@ -697,7 +697,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// around `coord` (or the route start if nil), in its own Task, and
     /// swap it in atomically. SHORT bake-ahead window: it only needs to
     /// cover the immediate surroundings for its zoom band.
-    private func buildFineLayer(route: MKRoute, around coord: CLLocationCoordinate2D?) {
+    private func buildFineLayer(route: MKPolyline, around coord: CLLocationCoordinate2D?) {
         let style = currentStyle
         let fine = RouteTileCache(
             style: style,
@@ -730,7 +730,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// Also drops any reroute bake queued for the previous route: stop, free
     /// ride and ride start all come through here, and a queued route of a
     /// ride that ended must never be baked (it would reinstall that ride).
-    func setCurrentRoute(_ route: MKRoute?) {
+    func setCurrentRoute(_ route: MKPolyline?) {
         frameDirty = true
         currentRoute = route
         pendingRebakeRoute = nil
@@ -739,7 +739,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// Whether `route` is still the route the renderer bakes for. The
     /// picker's ride-start prerender checks this before installing, so a
     /// reroute that landed mid-prerender keeps its own tiles.
-    func isCurrentRoute(_ route: MKRoute) -> Bool {
+    func isCurrentRoute(_ route: MKPolyline) -> Bool {
         currentRoute === route
     }
 
@@ -816,7 +816,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// Bake `route` in `style` around `coord` and atomically swap the
     /// cache. The previous cache stays installed (and visible) right up
     /// until the reassignment, so there's no dark gap.
-    private func performStyleRebake(route: MKRoute, style: MapStyle, around coord: CLLocationCoordinate2D) async {
+    private func performStyleRebake(route: MKPolyline, style: MapStyle, around coord: CLLocationCoordinate2D) async {
         // The style may have changed again while we were waiting; bake the
         // most recent requested style only.
         guard style == currentStyle else { return }
@@ -948,7 +948,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// `pendingRebakeInFlight`: a reroute that lands mid-bake just updates
     /// `pendingRebakeRoute`, and the in-flight bake re-runs with the
     /// latest route when it finishes — only the newest corridor is kept.
-    func scheduleTileCacheRebuild(for route: MKRoute) {
+    func scheduleTileCacheRebuild(for route: MKPolyline) {
         // Ride start fires the route-changed hook for the route the picker
         // already installed (`setCurrentRoute`) and is prerendering 8 km
         // for (`prerenderRouteTiles`). A second bake of the same route

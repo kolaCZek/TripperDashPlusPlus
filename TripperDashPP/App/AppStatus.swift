@@ -2636,8 +2636,8 @@ final class AppStatus {
     /// switch — the route-changed hook) fetches only when the new route
     /// leaves the area already covered, and MERGES the result, so the
     /// cameras and sections of a new road or the next leg show up too.
-    func prefetchSpeedCameras(for route: MKRoute, extending: Bool = false) {
-        let coords = route.polyline.coordinateList()
+    func prefetchSpeedCameras(for route: MKPolyline, extending: Bool = false) {
+        let coords = route.coordinateList()
         guard coords.count >= 2 else { return }
         let routeBox = SpeedCameraService.boundingBox(of: coords, bufferMeters: 0)
         // The hazards fetched are shown along this route only.
@@ -2854,8 +2854,8 @@ final class AppStatus {
     /// its roads, and must not refetch.
     // ponytail: a chunk with no road at all (a ferry leg) counts as failed
     // and is retried every 10 min; skip it by length if a log shows it.
-    func prefetchSpeedLimits(for route: MKRoute, extending: Bool = false) {
-        let coords = route.polyline.coordinateList()
+    func prefetchSpeedLimits(for route: MKPolyline, extending: Bool = false) {
+        let coords = route.coordinateList()
         let chunks = SpeedLimitService.chunks(of: coords, meters: SpeedLimitService.chunkMeters)
         // Every segment inside one box (boxes are convex), not just every
         // point: a straight shortcut between two boxes can leave both.
@@ -2997,7 +2997,7 @@ final class AppStatus {
             guard let self else { return }
             Task { @MainActor in
                 if self.activeNavigator.isNavigating,
-                   let route = self.activeNavigator.activeRoute {
+                   let route = self.activeNavigator.activeRoutePolyline {
                     // The fetch has every layer and kind: inside the covered
                     // area a flip only re-filters. A refetch would re-arm the
                     // camera voice (a camera just announced, again) and empty
@@ -3007,7 +3007,7 @@ final class AppStatus {
                     // (a failed first fetch whose retry loop gave up meanwhile).
                     // Cameras off: no route query to cover; the hazard
                     // pieces track their own claims.
-                    let box = SpeedCameraService.boundingBox(of: route.polyline.coordinateList(), bufferMeters: 0)
+                    let box = SpeedCameraService.boundingBox(of: route.coordinateList(), bufferMeters: 0)
                     if self.dashNavSettings.speedCamerasEnabled
                         ? self.speedCameraCoverage.contains(where: { $0.contains(box) })
                         : !self.shownHazardKinds.isEmpty {
@@ -3058,7 +3058,7 @@ final class AppStatus {
                     self.mapViewSource.setSpeedLimits(.empty)
                 } else if turnedOn,
                           self.activeNavigator.isNavigating,
-                          let route = self.activeNavigator.activeRoute {
+                          let route = self.activeNavigator.activeRoutePolyline {
                     // Turned on mid-ride (`.off` cleared the ways) → backfill.
                     // Not on a units/tolerance change: in a region with no
                     // `maxspeed` tags the ways are empty too, and that would

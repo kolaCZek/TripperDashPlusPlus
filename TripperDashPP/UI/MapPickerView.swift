@@ -1379,8 +1379,8 @@ struct MapPickerView: View {
     /// renderer and kick off best-effort corridor prefetches (cameras,
     /// limits). Does NOT bake tiles — that's `prerenderRouteTiles`, run in
     /// the background so the dash link is never blocked on OSM downloads.
-    private func installRouteGeometrySync(_ route: MKRoute) {
-        status.mapViewSource.setRoutePolyline(route.polyline)
+    private func installRouteGeometrySync(_ route: MKPolyline) {
+        status.mapViewSource.setRoutePolyline(route)
         // Bake in the renderer's current palette. `currentStyle` is set by
         // the Auto resolver / manual picker before navigation starts (see
         // AppStatus), so the ride opens in the right Light/Dark style.
@@ -1431,7 +1431,7 @@ struct MapPickerView: View {
     /// of the first `RouteTileCache.firstBatchMeters`), not after the whole
     /// window and its wing rows: the fine layer is the map the dash shows
     /// below ~65 km/h, and the stitch no longer runs on the main actor.
-    private func prerenderRouteTiles(_ route: MKRoute) async {
+    private func prerenderRouteTiles(_ route: MKPolyline) async {
         // A reroute / alternative switch can land before or during this
         // 8 km bake; its own (shorter, later-started) bake then owns the
         // renderer, and installing this cache would put the OLD route's
@@ -1504,8 +1504,11 @@ struct MapPickerView: View {
         }
         status.activeNavigator.onActiveRouteChanged = { [weak status] newRoute in
             guard let status else { return }
+            // One line object for everything below: the renderer keys its
+            // bakes on it (`isCurrentRoute`).
+            let newRoute = newRoute.polyline
             // (1) Polyline first — pure CPU CGContext path, BG/lock safe.
-            status.mapViewSource.setRoutePolyline(newRoute.polyline)
+            status.mapViewSource.setRoutePolyline(newRoute)
             // (2) Tile re-bake — also BG/lock safe since the OSM migration
             //     (URLSession + CGContext, no MKMapSnapshotter/Metal), so
             //     it fires immediately even with the phone pocketed.
@@ -1663,7 +1666,7 @@ struct MapPickerView: View {
     /// Start navigation from a multi-stop plan. Bakes the first leg's
     /// selected option; subsequent legs re-bake via the changed hook.
     private func startNavigation(plan: PlannedRoute) {
-        guard plan.isComputed, let firstLeg = plan.legs.first?.selected?.route else { return }
+        guard plan.isComputed, let firstLeg = plan.legs.first?.selected?.route?.polyline else { return }
         // Connect-first invariant: navigation is projection onto the dash,
         // so starting it with no link is meaningless. The UI only shows
         // "Start navigation" while `.connected`, but guard here too in case
