@@ -158,15 +158,26 @@ final class Pro {
 
 /// Why there is a limit, shown before the purchase and on the status page.
 private struct FairUseText: View {
+    @State private var testFlight = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Fair use").font(.headline)
             Text("Google charges me for every search, route and navigation. As a single developer of a free app I can't pay that from my own pocket, so each subscription includes a Google allowance:")
-            Text("• Monthly or yearly: about 19 rides a month to one destination, or about 8 with three stops. A GPX track counts like a ride with up to 25 stops.\n• Free week: about 7 rides.\n• TestFlight: about 5 rides a week.")
+            Text("• About 19 rides a month to one destination, or about 8 with three stops. A GPX track counts like a ride with up to 25 stops.\n• Free week: about 7 rides.")
+            if testFlight { Text("• TestFlight: about 5 rides a week.") }
             Text("When it runs out, TripperDash++ tells you and uses Apple Maps until the allowance resets (on the 1st of each month; each Monday in the free week), then switches back to Google by itself. A ride in progress always finishes on Google.")
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)
+        .task {
+            #if DEBUG
+            testFlight = true
+            #else
+            // Unverified payload is fine: it only shows a line of text.
+            testFlight = (try? await AppTransaction.shared)?.unsafePayloadValue.environment == .sandbox
+            #endif
+        }
     }
 }
 
