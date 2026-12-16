@@ -195,7 +195,7 @@ struct StreamingView: View {
                         ProSettings()
                     } label: {
                         categoryRow("TripperDash++ Pro", icon: "star.circle",
-                                    value: Pro.shared.plan.map(ProSettings.label) ?? "Google Maps")
+                                    value: Pro.shared.plan.map(ProSettings.label) ?? "")
                     }
                 }
             }
