@@ -205,7 +205,7 @@ struct AllowanceBar: View {
         ProgressView(value: pro.usedFraction) {
             Text("Google allowance: \(Int((pro.usedFraction * 100).rounded())) % used")
         } currentValueLabel: {
-            Text("Renews \(pro.resetDate.formatted(date: .abbreviated, time: .omitted))")
+            Text("Resets \(pro.resetDate.formatted(date: .abbreviated, time: .omitted))")
         }
         .tint(pro.usedFraction >= 0.8 ? .orange : .accentColor)
     }

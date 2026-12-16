@@ -73,7 +73,6 @@ struct StreamingView: View {
         }
     }
 
-    /// A category row: icon and name, the current setting on the trail.
     @State private var showPaywall = false
 
     private func chooseMaps(_ provider: MapProvider) async {
@@ -99,6 +98,7 @@ struct StreamingView: View {
         return "Google (TripperDash++ Pro): place search, routes and turn-by-turn from Google Maps. The dash map stays OpenStreetMap. Can't be changed while navigating."
     }
 
+    /// A category row: icon and name, the current setting on the trail.
     private func categoryRow(_ title: String, icon: String, value: String) -> some View {
         LabeledContent {
             Text(value)
@@ -309,8 +309,6 @@ private struct MapSettings: View {
         }
         .navigationTitle("Map")
     }
-
-    /// Google needs the Navigation SDK terms accepted first; declined stays Apple.
 }
 
 /// Settings → Dash display: what the dash shows besides the map.
@@ -532,7 +530,7 @@ private struct NavigationSettings: View {
             } header: {
                 Text("Live traffic")
             } footer: {
-                Text("While navigating, checks Apple Maps traffic and switches to a faster route to the same destination on its own.")
+                Text("While navigating, checks Apple Maps traffic and switches to a faster route to the same destination on its own. With Google Maps, Google handles traffic and this setting has no effect.")
             }
 
             // Route preferences (avoid highways / tolls) are deliberately not

@@ -121,7 +121,7 @@ struct SavedRouteDetailView: View {
                 .listRowBackground(Color.clear)
                 .disabled(editMode == .active)
             } footer: {
-                Text("Start navigation: a route on roads (Apple Maps) through these points, from your current location, with turns and arrival time.\nFollow track: this route on the dash exactly as it is, every point, no turns or rerouting. For off-road. With several bikes, connect first.")
+                Text("Start navigation: a route on roads (Apple or Google Maps, per Settings → Maps) through these points, from your current location, with turns and arrival time.\nFollow track: this route on the dash exactly as it is, every point, no turns or rerouting. For off-road. With several bikes, connect first.")
             }
 
             Section {

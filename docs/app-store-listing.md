@@ -88,7 +88,7 @@ truth; paste this block at the 2.0.0 release, not before.
 ```
 TripperDash++ streams a live turn-by-turn navigation map to your Royal Enfield Tripper TFT dash.
 
-Your bike's Tripper display was built for the official app's basic arrow-and-distance navigation. TripperDash++ replaces that with a full moving map - the same view you'd get from a dedicated GPS unit - rendered on your phone and streamed to the dash over the bike's built-in Wi-Fi.
+Your bike's Tripper display was built for the official app's basic arrow-and-distance navigation. TripperDash++ replaces that with a full moving map - rendered on your phone and streamed to the dash over the bike's built-in Wi-Fi.
 
 Plan a route, drop your phone in your pocket, and ride. The dash shows a tilted 3D heading-up map with your route, the next maneuver, distance to the turn, road names, ETA, and progress - all while your phone stays locked.
 
@@ -106,12 +106,12 @@ What you get on the dash:
 • Dash buttons zoom the map and control music: track skip, play/pause, volume
 
 On your phone:
-• Search and route with Apple Maps, or Google Maps with motorcycle routes (subscription); share a place from Google or Apple Maps, a route from Kurviger or Calimoto, or a GPX file
+• Search and route with Apple Maps, or Google Maps with two-wheeler routes where Google has them (subscription); share a place from Google or Apple Maps, a route from Kurviger or Calimoto, or a GPX file
 • Multi-stop route planning, saved routes, and favorites - add, remove or reorder stops mid-ride without stopping
 • Off the route, rerouting keeps your direction of travel
 • Import GPX routes, and export your rides as GPX
 • Ride history: every ride of the last 30 days, with its map and stats
-• Auto-reroute when traffic makes a faster route worth it
+• Optional auto-reroute when traffic makes a faster route worth it
 • Spoken turn-by-turn, speed-camera and optional speed-limit alerts in 12 languages, in kilometres or miles, offline, over the locked screen
 • Trip computer: distance, moving time, average and top speed, elevation gained
 • Next turn and ETA on your Lock Screen and in the Dynamic Island
@@ -124,15 +124,17 @@ Built to respect you and your bike:
 • Nothing about your rides is uploaded to us - routing is Apple or Google Maps, the dash map is OpenStreetMap, the rest stays on your device
 • Runs with the screen locked and the phone in your pocket, on "Always" or "While Using" location
 
-TripperDash++ connects to your bike's Wi-Fi automatically, rides out short Wi-Fi blips and reconnects on its own after a call or a fuel stop. Set up a Shortcuts automation and the free ride starts the moment your phone joins the bike. Want to try it first? Demo Mode in Settings runs the whole app without the bike.
+TripperDash++ connects to your bike's Wi-Fi automatically, reconnects on its own after a call or a fuel stop. Set up a Shortcuts automation and the free ride starts the moment your phone joins the bike. Want to try it first? Demo Mode in Settings runs the whole app without the bike.
 
 Map tiles, routing and weather use your cellular data; the bike's Wi-Fi carries only the video. Streaming a live map uses noticeable battery on a long ride - keep the phone charging if you can.
 
 Requires a Royal Enfield motorcycle with the round, map-capable Tripper Dash (Bear 650, Guerrilla 450 or Himalayan 450/750). Not compatible with the small arrow-only Tripper Navigation Pod.
 
 TripperDash++ is an independent app, not affiliated with or endorsed by Royal Enfield. "Royal Enfield" and "Tripper" are trademarks of their respective owners.
+
+Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 ```
-[3968]
+[3997]
 
 Why it is shaped this way:
 - The first two lines are what shows before "more" — they carry the whole
@@ -155,7 +157,7 @@ Version 2.0.0 (draft):
 ```
 New in 2.0.0:
 
-• TripperDash++ Pro - a new subscription (free first week) whose only perk is the Google Maps engine: pick Google under Maps in Settings and search, routes, turn-by-turn and every map in the app come from Google Maps. Google charges per use, so Pro has a fair-use allowance; when it runs out, the app uses Apple Maps until it renews. Apple Maps and everything else stay free.
+• TripperDash++ Pro - a new subscription (free first week) whose only perk is the Google Maps engine: pick Google under Maps in Settings and search, routes, turn-by-turn and every map in the app come from Google Maps. Google charges per use, so Pro has a fair-use allowance; when it runs out, the app uses Apple Maps until the allowance resets. Apple Maps and everything else stay free.
 • Motorcycle routes - where Google Maps offers two-wheeler routes, for example in India, routes are planned for a motorcycle. Up to three alternatives, with traffic.
 • Turn-by-turn from Google - Google reroutes you when you leave the route; the dash, the Lock Screen and the voice work as before, in your language.
 • The dash map stays OpenStreetMap, with its offline tiles, speed limits, speed cameras and road hazards.

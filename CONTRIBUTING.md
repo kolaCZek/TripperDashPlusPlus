@@ -43,7 +43,7 @@ Awesome. Please:
 See [README.md → Building](README.md#building). TL;DR:
 - macOS 15+, Xcode 26+
 - Paid Apple Developer Program membership (the Hotspot Configuration entitlement can't be signed by a free Personal Team)
-- No API keys, no map SDK account — OSM tiles and MapKit need none
+- No API keys needed — OSM tiles and MapKit need none; Google mode needs a `TripperDashPP/Secrets.xcconfig` (see `Secrets.xcconfig.example`), without it the app runs Apple-only
 - Real iPhone — the Simulator can't open Wi-Fi to the bike
 - Optional: Docker, to run the `fake_dash` harness (`make fake-dash-up`); Python 3.11+ and `pip install -e "tools/fake_dash[dev]"` to run its tests (`make fake-dash-test`)
 
