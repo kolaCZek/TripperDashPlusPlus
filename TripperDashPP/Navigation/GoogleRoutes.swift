@@ -20,7 +20,7 @@ struct GoogleRoute {
     var description: String
     var warnings: [String]
     var hasTolls: Bool
-    /// For `GMSNavigator.setDestinations(withToken:completionHandler:)`.
+    /// For `GMSNavigator.setDestinationsWithToken(_:completionHandler:)`.
     var routeToken: String?
     /// Asked as TWO_WHEELER (the guidance session must use the same mode).
     var twoWheeler = false

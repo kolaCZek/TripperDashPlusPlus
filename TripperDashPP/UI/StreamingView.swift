@@ -211,6 +211,11 @@ private struct MapSettings: View {
                     }
                     .pickerStyle(.segmented)
                     .disabled(status.activeNavigator.isNavigating)
+                    if status.dashNavSettings.mapProvider == .google {
+                        // Google's terms: the rider must reach them from the app.
+                        Link("Google Maps Terms of Service", destination: URL(string: "https://maps.google.com/help/terms_maps/")!)
+                        Link("Google Privacy Policy", destination: URL(string: "https://policies.google.com/privacy")!)
+                    }
                     #if DEBUG
                     Toggle("Simulate the drive (Debug)", isOn: $googleSimulate)
                     #endif
