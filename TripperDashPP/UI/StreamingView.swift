@@ -74,6 +74,24 @@ struct StreamingView: View {
     }
 
     /// A category row: icon and name, the current setting on the trail.
+    @State private var showPaywall = false
+
+    private func chooseMaps(_ provider: MapProvider) async {
+        if provider == .google {
+            guard Pro.shared.isActive else { showPaywall = true; return }
+            guard !Pro.shared.exhausted, await GoogleMaps.acceptTerms() else { return }
+        }
+        status.dashNavSettings.mapProvider = provider
+    }
+
+    private var mapsFooter: String {
+        let pro = Pro.shared
+        if pro.isActive, pro.exhausted {
+            return "This period's Google allowance is used up: Apple Maps until \(pro.resetDate.formatted(date: .abbreviated, time: .omitted))."
+        }
+        return "Google (TripperDash++ Pro): place search, routes and turn-by-turn from Google Maps. The dash map stays OpenStreetMap. Can't be changed while navigating."
+    }
+
     private func categoryRow(_ title: String, icon: String, value: String) -> some View {
         LabeledContent {
             Text(value)
@@ -144,11 +162,41 @@ struct StreamingView: View {
                 }
             }
 
+            // Apple / Google (#316). Google needs TripperDash++ Pro: without
+            // it, picking Google opens the paywall and the choice stays Apple.
+            if GoogleMaps.apiKey != nil {
+                Section {
+                    Picker("Maps", selection: Binding(
+                        get: { MapProvider.current },
+                        set: { provider in Task { await chooseMaps(provider) } }
+                    )) {
+                        ForEach(MapProvider.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(status.activeNavigator.isNavigating)
+                } header: {
+                    Text("Maps")
+                } footer: {
+                    Text(mapsFooter)
+                }
+            }
+
             // Debug and TestFlight builds only, never the App Store: the log
             // carries destination and street names and Wi-Fi network names.
             // On the root page so testers find it first time.
             if canExportLog {
                 LogExportSection()
+            }
+
+            if GoogleMaps.apiKey != nil {
+                Section {
+                    NavigationLink {
+                        ProSettings()
+                    } label: {
+                        categoryRow("TripperDash++ Pro", icon: "star.circle",
+                                    value: Pro.shared.plan.map(ProSettings.label) ?? "Google Maps")
+                    }
+                }
             }
 
             Section {
@@ -173,6 +221,7 @@ struct StreamingView: View {
         }
         .navigationTitle("Settings")
         .task { canExportLog = await LogExportSection.isAvailable() }
+        .sheet(isPresented: $showPaywall) { ProPaywall() }
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAddBike) {
             AddBikeSheet { name, ssid in
@@ -201,28 +250,15 @@ private struct MapSettings: View {
 
     var body: some View {
         Form {
-            if GoogleMaps.apiKey != nil {
-                Section {
-                    Picker("Maps", selection: Binding(
-                        get: { status.dashNavSettings.mapProvider },
-                        set: { provider in Task { await select(provider) } }
-                    )) {
-                        ForEach(MapProvider.allCases) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .disabled(status.activeNavigator.isNavigating)
-                    if status.dashNavSettings.mapProvider == .google {
-                        // Google's terms: the rider must reach them from the app.
-                        Link("Google Maps Terms of Service", destination: URL(string: "https://maps.google.com/help/terms_maps/")!)
-                        Link("Google Privacy Policy", destination: URL(string: "https://policies.google.com/privacy")!)
-                    }
+            // The Apple / Google switch is on the root page (#316).
+            if MapProvider.current == .google {
+                Section("Google Maps") {
+                    // Google's terms: the rider must reach them from the app.
+                    Link("Google Maps Terms of Service", destination: URL(string: "https://maps.google.com/help/terms_maps/")!)
+                    Link("Google Privacy Policy", destination: URL(string: "https://policies.google.com/privacy")!)
                     #if DEBUG
                     Toggle("Simulate the drive (Debug)", isOn: $googleSimulate)
                     #endif
-                } header: {
-                    Text("Maps")
-                } footer: {
-                    Text("Google: place search, routes and turn-by-turn come from Google Maps. The dash map stays OpenStreetMap. Can't be changed while navigating.")
                 }
             }
 
@@ -267,10 +303,6 @@ private struct MapSettings: View {
     }
 
     /// Google needs the Navigation SDK terms accepted first; declined stays Apple.
-    private func select(_ provider: MapProvider) async {
-        if provider == .google, !(await GoogleMaps.acceptTerms()) { return }
-        status.dashNavSettings.mapProvider = provider
-    }
 }
 
 /// Settings → Dash display: what the dash shows besides the map.
@@ -774,7 +806,7 @@ struct WhatsNewView: View {
 
     private let items: [(icon: String, title: String, text: String)] = [
         ("map", "Google Maps",
-         "Pick Google in Settings → Map → Maps: search, routes, turn-by-turn and the maps in the app come from Google Maps. The dash map stays OpenStreetMap."),
+         "With TripperDash++ Pro (free first week), pick Google under Maps in Settings: search, routes, turn-by-turn and the maps in the app come from Google Maps. The dash map stays OpenStreetMap."),
         ("motorcycle", "Motorcycle routes",
          "Where Google Maps offers two-wheeler routes, for example in India, routes are planned for a motorcycle. Up to three alternatives, with traffic."),
         ("arrow.triangle.turn.up.right.diamond", "Turn-by-turn from Google",

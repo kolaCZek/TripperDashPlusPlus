@@ -48,6 +48,8 @@ final class ActiveNavigator {
     /// HUD and voice already read. `activeRoute` and the MKRoute steps stay
     /// nil meanwhile.
     @ObservationIgnored private var googleGuidance: GoogleGuidance?
+    /// The ride runs on Google's Navigation SDK.
+    var isGoogleGuided: Bool { googleGuidance != nil }
     /// The SDK's upcoming maneuvers, in place of the MKRoute steps.
     private(set) var googleStep: GoogleStepState?
     /// The current Google leg's line.

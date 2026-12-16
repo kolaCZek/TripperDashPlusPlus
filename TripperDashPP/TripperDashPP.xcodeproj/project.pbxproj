@@ -152,6 +152,7 @@
 		D3D300000000000000000004 /* DashPerspectiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3D300000000000000000003 /* DashPerspectiveTests.swift */; };
 		5A11F00000000000000000A2 /* SupportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11F00000000000000000A1 /* SupportView.swift */; };
 		6A0E0000000000000000A002 /* GoogleMaps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0E0000000000000000A001 /* GoogleMaps.swift */; };
+		6A0E0000000000000000A012 /* Pro.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0E0000000000000000A011 /* Pro.swift */; };
 		6A0E0000000000000000A006 /* GoogleNavigation in Frameworks */ = {isa = PBXBuildFile; productRef = 6A0E0000000000000000A005 /* GoogleNavigation */; };
 /* End PBXBuildFile section */
 
@@ -344,6 +345,7 @@
 		D3D300000000000000000003 /* DashPerspectiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashPerspectiveTests.swift; sourceTree = "<group>"; };
 		5A11F00000000000000000A1 /* SupportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportView.swift; sourceTree = "<group>"; };
 		6A0E0000000000000000A001 /* GoogleMaps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleMaps.swift; sourceTree = "<group>"; };
+		6A0E0000000000000000A011 /* Pro.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pro.swift; sourceTree = "<group>"; };
 		6A0E0000000000000000A003 /* Google.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Google.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -481,6 +483,7 @@
 				A4F0FFFF000000000000E001 /* VoiceNavigator.swift */,
 				A4DE70000000000000D00001 /* DemoDashModel.swift */,
 				6A0E0000000000000000A001 /* GoogleMaps.swift */,
+				6A0E0000000000000000A011 /* Pro.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -1000,6 +1003,7 @@
 				D3D300000000000000000002 /* DashPerspective.swift in Sources */,
 				5A11F00000000000000000A2 /* SupportView.swift in Sources */,
 				6A0E0000000000000000A002 /* GoogleMaps.swift in Sources */,
+				6A0E0000000000000000A012 /* Pro.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

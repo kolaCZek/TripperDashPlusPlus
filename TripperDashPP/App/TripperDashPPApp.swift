@@ -49,6 +49,7 @@ struct TripperDashPPApp: App {
                 .task { await Tips.finishUpdates() }
                 // Google Maps key for this build (TestFlight vs App Store), #316.
                 .task { await GoogleMaps.resolveKey() }
+                .task { await Pro.shared.refresh() }
                 // Roads closed to motorcycles: load the list, re-download
                 // it at most once a day (routing filters on it).
                 .task { await MotorcycleBans.refreshIfStale() }

@@ -2,7 +2,7 @@
 Guard for the in-app tips (Settings → Support): the product IDs in
 `SupportView.swift`, the local `Tips.storekit` config and the App Store
 Connect setup must match, or a tip silently doesn't show. Tips must stay
-consumable (they unlock nothing), and the .storekit file must not be
+consumable (they unlock nothing), the only subscription is TripperDash++ Pro, and the .storekit file must not be
 bundled into the app.
 """
 
@@ -27,9 +27,17 @@ def test_ids_match_storekit_config():
     assert len(ids) == 4 and all(i.startswith("eu.kolaczek.TripperDashPP.tip.") for i in ids)
 
 
-def test_tips_are_consumable_and_nothing_else_is_sold():
+def test_tips_are_consumable_and_pro_is_the_only_subscription():
     assert {p["type"] for p in STOREKIT["products"]} == {"Consumable"}
-    assert STOREKIT["subscriptionGroups"] == [] and STOREKIT["nonRenewingSubscriptions"] == []
+    assert STOREKIT["nonRenewingSubscriptions"] == []
+    # TripperDash++ Pro (#316): one group, the IDs Pro.swift sells, a free week each.
+    pro = (ROOT / "App/Pro.swift").read_text()
+    ids = re.findall(r'"([^"]+)"', re.search(r"static let productIDs = \[(.*?)\]", pro, re.S).group(1))
+    (group,) = STOREKIT["subscriptionGroups"]
+    assert group["name"] == "TripperDash++ Pro"
+    assert [s["productID"] for s in group["subscriptions"]] == ids
+    assert all(s["introductoryOffer"]["paymentMode"] == "free"
+               and s["introductoryOffer"]["subscriptionPeriod"] == "P1W" for s in group["subscriptions"])
 
 
 def test_finished_on_purchase_and_on_updates():

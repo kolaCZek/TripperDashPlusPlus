@@ -127,4 +127,31 @@ struct GoogleMapsTests {
         #expect(ActiveNavigator.point(along: path, meters: 99_000) == nil)
         #expect(ActiveNavigator.point(along: path, meters: 0)?.latitude == 50)
     }
+
+    @Test func proPeriodsResetMonthlyOrWeekly() {
+        let iso = ISO8601DateFormatter()
+        let d = iso.date(from: "2026-12-16T12:00:00Z")!
+        #expect(Pro.periodKey(d, weekly: false) == "M2026-12")
+        #expect(Pro.periodKey(d, weekly: true) == "W2026-51")
+        // ISO weeks: 1 Jan 2027 (a Friday) still belongs to 2026's week 53.
+        #expect(Pro.periodKey(iso.date(from: "2027-01-01T12:00:00Z")!, weekly: true) == "W2026-53")
+        let nextMonth = Pro.periodStart(after: d, weekly: false)
+        #expect(Pro.periodKey(nextMonth, weekly: false) == "M2027-1")
+        #expect(nextMonth > d && Pro.periodKey(nextMonth.addingTimeInterval(-1), weekly: false) == "M2026-12")
+    }
+
+    @Test func proAllowanceStaysUnder90PercentOfNet() {
+        // Net after Apple's 15 % and 21 % VAT; the allowance must stay at or under 90 % of it.
+        #expect(Pro.Plan.monthly.allowance <= 2.50 / 1.21 * 0.85 * 0.9)
+        #expect(Pro.Plan.yearly.allowance <= 24.99 / 1.21 * 0.85 * 0.9 / 12)
+        #expect(Pro.Plan.yearly.weekly == false && Pro.Plan.trial.weekly && Pro.Plan.beta.weekly)
+    }
+
+    @Test func pricesGoogleCalls() {
+        #expect(GoogleMaps.price(for: URL(string: "https://routes.googleapis.com/directions/v2:computeRoutes")!) == 0.015)
+        #expect(GoogleMaps.price(for: URL(string: "https://places.googleapis.com/v1/places:searchText")!) == 0.032)
+        #expect(GoogleMaps.price(for: URL(string: "https://places.googleapis.com/v1/places:autocomplete")!) == 0.00283)
+        #expect(GoogleMaps.price(for: URL(string: "https://places.googleapis.com/v1/places/ChIJ123")!) == 0.017)
+        #expect(GoogleMaps.price(for: URL(string: "https://maps.googleapis.com/maps/api/geocode/json")!) == 0.005)
+    }
 }

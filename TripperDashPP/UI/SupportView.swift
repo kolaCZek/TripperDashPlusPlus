@@ -25,6 +25,7 @@ enum Tips {
     static func finishUpdates() async {
         for await update in Transaction.updates {
             if case .verified(let transaction) = update { await transaction.finish() }
+            await Pro.shared.refresh()   // a renewal, expiry or a purchase elsewhere
         }
     }
 }
@@ -41,7 +42,7 @@ struct SupportView: View {
                         .foregroundStyle(.red)
                     Text("Thanks for riding with TripperDash++")
                         .font(.title3.bold())
-                    Text("I build it in my spare time. Every feature is free, with no ads and no tracking.")
+                    Text("I build it in my spare time. Everything except Google Maps (TripperDash++ Pro) is free, with no ads and no tracking.")
                         .foregroundStyle(.secondary)
                     Text("If it makes your rides better, a tip helps me keep it going.")
                         .foregroundStyle(.secondary)

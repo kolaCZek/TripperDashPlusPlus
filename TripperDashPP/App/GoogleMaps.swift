@@ -22,9 +22,14 @@ nonisolated enum MapProvider: String, Codable, CaseIterable, Identifiable, Senda
     var id: String { rawValue }
     var label: String { self == .apple ? "Apple" : "Google" }
 
-    /// The one gate. Later also: an active subscription.
+    /// The one gate: Google needs this build's key, TripperDash++ Pro and
+    /// allowance left. A ride keeps the engine it started on, so running
+    /// out of either mid-ride never mixes engines.
     @MainActor static var current: MapProvider {
-        GoogleMaps.apiKey == nil ? .apple : AppStatus.shared.dashNavSettings.mapProvider
+        guard GoogleMaps.apiKey != nil else { return .apple }
+        let nav = AppStatus.shared.activeNavigator
+        if nav.isNavigating { return nav.isGoogleGuided ? .google : .apple }
+        return AppStatus.shared.dashNavSettings.mapProvider == .google && Pro.shared.googleAllowed ? .google : .apple
     }
 }
 
@@ -85,12 +90,29 @@ enum GoogleMaps {
         // One line per billable call (path only, never the key): the
         // exported log is how we count calls per ride for pricing.
         log.info("google \(url.host() ?? "", privacy: .public)\(url.path(), privacy: .public) → \(code, privacy: .public)")
-        guard code == 200 else {
+        guard code == 200 else {   // Google bills successful calls only
             if code != 429 { log.error("google error: \(String(decoding: data.prefix(300), as: UTF8.self), privacy: .public)") }
             throw code == 429 ? GoogleAPIError.quotaExceeded : GoogleAPIError.http(code)
         }
+        Pro.shared.charge(price(for: url))
         return data
     }
+
+    /// List price in USD of one call (Google's first paid tier), counted
+    /// against the Pro allowance. Routes are Enterprise (two-wheeler, tolls).
+    /// shortcut: autocomplete is charged per request although a session
+    /// that ends in a pick is free; refine if the allowance feels tight.
+    nonisolated static func price(for url: URL) -> Double {
+        let path = url.path()
+        if path.hasSuffix(":computeRoutes") { return 0.015 }
+        if path.hasSuffix(":autocomplete") { return 0.00283 }
+        if path.hasSuffix(":searchText") || path.hasSuffix(":searchNearby") { return 0.032 }
+        if path.contains("/geocode/") { return 0.005 }
+        return 0.017   // Place Details Pro (displayName)
+    }
+
+    /// One Navigation SDK destination (Navigation Request SKU).
+    static let navigationDestinationPrice = 0.025
 
     /// Shows the Navigation SDK terms if not accepted yet. The SDK presents
     /// on the key window's root view controller; when that already presents
