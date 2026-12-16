@@ -211,3 +211,107 @@ struct GooglePlanningMapView: UIViewRepresentable {
         }
     }
 }
+
+/// Google version of the route thumbnails (`RouteProgressMap` on the
+/// HUDs, `SavedRoutePreviewMap` in the route/ride details): a still map,
+/// travelled trace grey, route ahead in `aheadColor`, green start, red end,
+/// a "you are here" dot. Lines and dot move every fix; the camera re-fits
+/// only when the framed box changes (same rounding as the Apple one).
+/// A live map instead of a snapshot: Google has no iOS snapshotter.
+struct GoogleRouteThumbnail: UIViewRepresentable {
+    var traveled: [CLLocationCoordinate2D] = []
+    var ahead: [CLLocationCoordinate2D]
+    var position: CLLocationCoordinate2D? = nil
+    var aheadColor: UIColor = .systemBlue
+    var framesPosition = false
+
+    func makeUIView(context: Context) -> GMSMapView {
+        let mv = GMSMapView(options: GMSMapViewOptions())
+        mv.settings.setAllGesturesEnabled(false)
+        mv.settings.compassButton = false
+        mv.isUserInteractionEnabled = false
+        mv.setMinZoom(kGMSMinZoomLevel, maxZoom: 17)   // a one-point route doesn't zoom to the curb
+        let c = context.coordinator
+        c.traveledLine.strokeColor = UIColor.systemGray.withAlphaComponent(0.9)
+        c.aheadLine.zIndex = 1
+        for line in [c.traveledLine, c.aheadLine] { line.strokeWidth = 4; line.map = mv }
+        c.start.icon = Self.dot(.systemGreen, radius: 5)
+        c.end.icon = Self.dot(.systemRed, radius: 5)
+        c.puck.icon = Self.dot(.systemBlue, radius: 6)
+        for m in [c.start, c.end, c.puck] { m.groundAnchor = CGPoint(x: 0.5, y: 0.5); m.zIndex = 2 }
+        c.puck.zIndex = 3
+        return mv
+    }
+
+    func updateUIView(_ mv: GMSMapView, context: Context) {
+        let c = context.coordinator
+        c.traveledLine.path = Self.path(traveled)
+        c.aheadLine.path = Self.path(ahead)
+        c.aheadLine.strokeColor = aheadColor
+        Self.place(c.start, at: traveled.first ?? ahead.first, on: mv)
+        Self.place(c.end, at: ahead.count > 1 || !traveled.isEmpty ? ahead.last : nil, on: mv)
+        Self.place(c.puck, at: position, on: mv)
+
+        c.framing = traveled + ahead + (framesPosition ? position.map { [$0] } ?? [] : [])
+        c.position = position
+        c.fit(mv)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    @MainActor
+    final class Coordinator {
+        let traveledLine = GMSPolyline()
+        let aheadLine = GMSPolyline()
+        let start = GMSMarker()
+        let end = GMSMarker()
+        let puck = GMSMarker()
+        var framing: [CLLocationCoordinate2D] = []
+        var position: CLLocationCoordinate2D?
+        private var framedKey: String?
+
+        func fit(_ mv: GMSMapView) {
+            guard mv.bounds.width > 0 else {
+                // Not laid out yet: fit on the next pass.
+                DispatchQueue.main.async { [weak self, weak mv] in if let mv { self?.fit(mv) } }
+                return
+            }
+            if let span = GPXGeometry.boundingSpan(framing) {
+                let key = "\(Int(span.center.latitude * 1e3)),\(Int(span.center.longitude * 1e3))|\(Int(span.latDelta * 1e3))x\(Int(span.lonDelta * 1e3))|\(Int(mv.bounds.width))x\(Int(mv.bounds.height))"
+                guard key != framedKey else { return }
+                framedKey = key
+                let bounds = framing.reduce(GMSCoordinateBounds()) { $0.includingCoordinate($1) }
+                mv.moveCamera(GMSCameraUpdate.fit(bounds, withPadding: 16))
+            } else if let p = position {
+                // Free ride: ~1.2 km around the rider.
+                let key = "\(Int(p.latitude * 1e3)),\(Int(p.longitude * 1e3))"
+                guard key != framedKey else { return }
+                framedKey = key
+                mv.moveCamera(GMSCameraUpdate.setTarget(p, zoom: 15))
+            }
+        }
+    }
+
+    private static func path(_ coords: [CLLocationCoordinate2D]) -> GMSPath {
+        let p = GMSMutablePath()
+        coords.forEach { p.add($0) }
+        return p
+    }
+
+    private static func place(_ marker: GMSMarker, at coord: CLLocationCoordinate2D?, on mv: GMSMapView) {
+        guard let coord else { marker.map = nil; return }
+        marker.position = coord
+        if marker.map == nil { marker.map = mv }
+    }
+
+    /// A colored dot in a white ring, like the Apple thumbnails draw.
+    private static func dot(_ color: UIColor, radius: CGFloat) -> UIImage {
+        let d = (radius + 2) * 2
+        return UIGraphicsImageRenderer(size: CGSize(width: d, height: d)).image { ctx in
+            UIColor.white.setFill()
+            ctx.cgContext.fillEllipse(in: CGRect(x: 0, y: 0, width: d, height: d))
+            color.setFill()
+            ctx.cgContext.fillEllipse(in: CGRect(x: 2, y: 2, width: radius * 2, height: radius * 2))
+        }
+    }
+}

@@ -233,8 +233,9 @@ extension RoutePoint {
     /// (`beginPlanningFromSavedRoute`; also a long shared Kurviger route),
     /// where Douglas–Peucker picks the 40 most significant points so
     /// MKDirections stays within Apple's rate limits while still hugging the
-    /// original line.
-    static let navigableCap = 40
+    /// original line. Google mode: 25, the Routes API / Navigation SDK
+    /// via-point limit (user decision, #316).
+    @MainActor static var navigableCap: Int { MapProvider.current == .google ? 25 : 40 }
 
     /// Above this many points a route's point list is no longer offered
     /// for inline editing (reorder/delete) in the detail view, and its

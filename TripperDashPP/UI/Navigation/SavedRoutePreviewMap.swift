@@ -34,6 +34,14 @@ struct SavedRoutePreviewMap: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        if MapProvider.current == .google {
+            GoogleRouteThumbnail(ahead: points.map(\.coordinate))
+        } else {
+            appleBody
+        }
+    }
+
+    private var appleBody: some View {
         GeometryReader { geo in
             ZStack {
                 if let image {
