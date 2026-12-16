@@ -944,8 +944,7 @@ final class AppStatus {
         // ponytail: no weather in free ride; poll around the rider from the
         // free-ride fix subscription if that is ever wanted.
         clearWeather()
-        mapViewSource.setTileCache(emptyCache)
-        if track.count > 1 { mapViewSource.startFollowedTrackFineLayer(track) }
+        mapViewSource.setTileCache(emptyCache)   // + a track's z=16 corridor
 
         // Free-ride has no route corridor to prefetch along, so cameras and
         // speed limits are fetched AROUND the rider instead, and again each
@@ -962,7 +961,7 @@ final class AppStatus {
             Task { @MainActor in
                 self?.refreshFreeRideAlerts(near: fix.coordinate)
                 self?.updateTrackBackLine(near: fix.coordinate)
-                if self?.trackProjection != nil { self?.mapViewSource.extendTileCache(near: fix.coordinate) }
+                self?.mapViewSource.extendTileCache(near: fix.coordinate)   // a track's corridor
             }
         }
     }

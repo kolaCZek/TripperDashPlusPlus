@@ -684,7 +684,8 @@ final class RouteTileCache {
     /// A followed track (a saved route ridden as a free ride) instead of a
     /// navigation route: set by `followTrack`, the rider joins it anywhere
     /// and the corridor is only baked while they are on it (see `extend`).
-    private(set) var followsTrack = false
+    private(set) var followedTrack: [CLLocationCoordinate2D]?
+    var followsTrack: Bool { followedTrack != nil }
 
     /// All anchors for the current route. `allAnchors[i]` is unbaked
     /// unless `bakedIndices.contains(i)`. Used as the source of truth
@@ -910,8 +911,10 @@ final class RouteTileCache {
     // ponytail: ahead means higher route offset: a track ridden against its
     // direction only gets the 500 m trail on the rider's side (the window
     // ahead is behind them; `bakeAnchors` evicts it), plus the rescue tile.
+    // A 1-3 km detour off an out-and-back may come back on the other pass
+    // (the jump in `riderOffset`), and stays there until the turnaround.
     func followTrack(_ coords: [CLLocationCoordinate2D]) {
-        followsTrack = true
+        followedTrack = coords
         allAnchors = computeAllAnchors(for: MKPolyline(coordinates: coords, count: coords.count))
     }
 

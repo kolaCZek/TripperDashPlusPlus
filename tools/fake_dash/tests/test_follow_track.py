@@ -123,7 +123,6 @@ def test_followed_track_bakes_its_corridor_ahead_of_the_rider_like_navigation():
     in advance), and not at all while the rider is not near it."""
     cache = _src("Map/RouteTileCache.swift")
     follow = decl_body(cache, "func followTrack(")
-    assert "followsTrack = true" in follow
     assert "computeAllAnchors(for: MKPolyline(coordinates: coords, count: coords.count))" in follow
     # No prerender of a window up front for a track: only `extend` bakes.
     assert "bakeAnchors" not in follow
@@ -136,9 +135,14 @@ def test_followed_track_bakes_its_corridor_ahead_of_the_rider_like_navigation():
     assert install.index("emptyCache.followTrack(track)") < install.index("mapViewSource.setTileCache(emptyCache)")
     # Free ride has no navigator ingest: the fix subscription tops the window up.
     assert "mapViewSource.extendTileCache(near: fix.coordinate)" in install
-    # The dash draws z=16 up to ~65 km/h: the fine corridor is a followed track too.
-    assert install.index("mapViewSource.setTileCache(emptyCache)") < install.index("startFollowedTrackFineLayer(track)")
-    fine = decl_body(_src("Map/MapViewSource.swift"), "func startFollowedTrackFineLayer(")
+    # The dash draws z=16 up to ~65 km/h: the cache brings its fine corridor
+    # when installed, like navigation's route brings its fine layer.
+    ms = _src("Map/MapViewSource.swift")
+    st = decl_body(ms, "func setTileCache(")
+    assert st.index("if let route = currentRoute { buildFineLayer(") \
+        < st.index("else if let track = cache.followedTrack { startFollowedTrackFineLayer(track) }")
+    assert "followedTrack = coords" in follow
+    fine = decl_body(ms, "private func startFollowedTrackFineLayer(")
     assert "Self.fineLayerZoom" in fine and "fine.followTrack(coords)" in fine
     assert "bakeAnchors" not in fine and "prerender" not in fine
 
@@ -146,10 +150,12 @@ def test_followed_track_bakes_its_corridor_ahead_of_the_rider_like_navigation():
 def test_followed_track_corridor_survives_a_palette_switch():
     src = _src("Map/MapViewSource.swift")
     body = decl_body(src, "private func restyleCurrentRoute(")
-    assert "old.followsTrack" in body
-    # Re-created along the track, baked round the rider, then the fine layer.
-    assert body.index("fresh.followTrack(") < body.index("await fresh.extend(near: c)") \
-        < body.index("routeTileCache = fresh") < body.index("startFollowedTrackFineLayer(")
+    # The trigger: an empty free-ride cache, or a followed track's.
+    assert "old.tiles.isEmpty || old.followsTrack, old.style != style" in body
+    # Re-created along the same track, baked round the rider, then installed
+    # (which brings the z=16 corridor in the new palette).
+    assert body.index("if let track = old.followedTrack { fresh.followTrack(track) }") \
+        < body.index("await fresh.extend(near: c)") < body.index("setTileCache(fresh)")
 
 
 # --- Rolling corridor along a followed track: a mirror of
