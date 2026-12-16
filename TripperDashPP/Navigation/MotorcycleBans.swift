@@ -19,8 +19,8 @@
 //  (a legal route must never fail): wherever a legal car road runs within
 //  maxOffsetMeters + 5 m, heading along it, for 100 m or more. So a banned
 //  elevated road over a legal one, or one with a legal service lane closer
-//  than that, is not caught there. The three constants below are mirrored
-//  in build.py (a pytest fails if they drift).
+//  than that, is not caught there. All constants below except `stepMeters` are
+//  mirrored in build.py (a pytest fails if they drift).
 //
 
 import CoreLocation

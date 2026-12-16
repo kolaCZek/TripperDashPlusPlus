@@ -502,7 +502,7 @@ struct RouteArrowGeometryTests {
         #expect(pill([CGPoint(x: 0, y: 0), CGPoint(x: 200, y: 0)]) { _ in false } == nil)
     }
 
-    // A straight route north along lon 14.0; the fork at 50.0 (0.001° lat ≈ 111 m).
+    // A straight route north along lon 14.0; the fork at 50.003 (0.001° lat ≈ 111 m).
     private let ahead = (0...10).map { CLLocationCoordinate2D(latitude: 50.0 + Double($0) * 0.001, longitude: 14.0) }
     private let fork = CLLocationCoordinate2D(latitude: 50.003, longitude: 14.0)
 

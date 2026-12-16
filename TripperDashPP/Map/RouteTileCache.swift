@@ -76,9 +76,9 @@ import UIKit
 nonisolated struct RouteTile: Sendable {
     /// Center coordinate of the tile composite.
     let center: CLLocationCoordinate2D
-    /// Image bytes (PNG). Decoded lazily — see `RouteTileCache.image`.
+    /// Image bytes (PNG). Decoded lazily — see `RouteTileSnapshot.image(for:atIndex:)`.
     /// Empty for a position-fallback tile, whose decoded image is kept
-    /// instead (`RouteTileCache.positionFallbackDecodedImage`).
+    /// instead (`RouteTileSnapshot.positionFallbackDecodedImage`).
     let jpeg: Data
     /// Pixel dimensions of the decoded image. Always
     /// `(tilePixels, tilePixels)` for OSM stitches, but kept as a
@@ -357,9 +357,10 @@ nonisolated final class RouteTileSnapshot: @unchecked Sendable {
     /// off-corridor render path AFTER `nearestTile` has already missed (the
     /// z=16 / z=13 position caches in `MapViewSource` ask it directly).
     ///
-    /// "Covers" uses the same conservative radius as the re-bake trigger
-    /// so the answer is stable: a tile that says it covers you now won't
-    /// flip to "stale" one fix later unless you actually moved.
+    /// "Covers" uses the validity radius, not the earlier re-bake ring
+    /// (`positionFallbackRefreshRadius`), so the answer is stable: a tile that
+    /// says it covers you now won't flip to "stale" one fix later unless you
+    /// actually moved.
     func coveringPositionFallbackTile(for coord: CLLocationCoordinate2D) -> RouteTile? {
         guard let tile = positionFallbackTile else { return nil }
         let d = PolylineMath.haversine(coord, tile.center)
@@ -390,7 +391,7 @@ nonisolated final class RouteTileSnapshot: @unchecked Sendable {
     }
 }
 
-/// Container + builder for `RouteTile`s along an `MKRoute`.
+/// Container + builder for `RouteTile`s along an `MKRoute` (or a followed track).
 @MainActor
 final class RouteTileCache {
 
@@ -649,9 +650,9 @@ final class RouteTileCache {
 
     /// One anchor in the allAnchors array. Identifies position
     /// along the polyline + which lateral row (0=main, -1=left wing,
-    /// +1=right wing, …). Indexing is dense: anchor i+1 always
-    /// neighbours anchor i in the geometry, so we can walk the array
-    /// in index space and stay close in real space.
+    /// +1=right wing, …). Indexing is by row: all main anchors first (in
+    /// route order), then the left wing row, then the right; within a row
+    /// anchor i+1 neighbours anchor i in the geometry.
     private struct Anchor: Sendable {
         let coord: CLLocationCoordinate2D
         /// Distance from the polyline START along the route (meters).
@@ -696,7 +697,7 @@ final class RouteTileCache {
     static let trackSnapMeters: CLLocationDistance = 1_000
 
     /// All anchors for the current route. `allAnchors[i]` is unbaked
-    /// unless `bakedIndices.contains(i)`. Used as the source of truth
+    /// unless `bakedTileByIndex[i]` is set. Used as the source of truth
     /// for `extend()` — we never re-derive anchors per fix, that'd
     /// be wasteful.
     private var allAnchors: [Anchor] = []
@@ -711,8 +712,8 @@ final class RouteTileCache {
     private var inFlight: Set<Int> = []
 
     /// Distance (along route) of the latest GPS fix snapped to the
-    /// closest main anchor. We extend `[snapped, snapped + lookahead]`
-    /// and the lateral wings of every main in that range.
+    /// closest main anchor. We extend `[snapped - rollingTrailMeters,
+    /// snapped + lookahead]` and the lateral wings of every main in that range.
     private var lastRiderRouteOffset: CLLocationDistance = 0
 
     // MARK: - Position-fallback state
@@ -1011,8 +1012,8 @@ final class RouteTileCache {
 
     /// Bake `indices` into `allAnchors`, updating `tiles` /
     /// `bakedTileByIndex` as each completes. `progress` is fed with
-    /// `0…1` of THIS batch when non-nil (used by `prerender` for
-    /// the fast-start sheet; left nil by `extend`).
+    /// `0…1` of THIS batch when non-nil (passed on by `prerender`; the
+    /// callers ignore it now, and `extend` leaves it nil).
     private func bakeAnchors(
         at indices: [Int],
         progress: (@MainActor (Double) -> Void)?
@@ -1322,8 +1323,8 @@ final class RouteTileCache {
 
     /// Walk the polyline and emit anchor coordinates spaced
     /// approximately `stride` meters apart along the great-circle
-    /// path. The first and last polyline vertex are always emitted
-    /// so the route ends are fully covered.
+    /// path. The first polyline vertex is always emitted, the last one
+    /// unless it lies within 0.3 × `stride` of the previous anchor.
     private func anchorsAlongPolyline(
         _ polyline: MKPolyline,
         stride: CLLocationDistance
@@ -1600,7 +1601,7 @@ final class RouteTileCache {
             // BOTTOM-LEFT at rect.origin in user-space — which in this
             // flipped frame is the visual TOP-LEFT — so the image lands
             // upside-down. Add a per-call local flip around the tile
-            // rect to render it right-side-up (mirror of MapViewSource's
+            // rect to render it right-side-up (mirror of `MapFrame`'s
             // `drawImageUIKit` helper).
             ctx.saveGState()
             ctx.translateBy(x: 0, y: tileRect.midY)

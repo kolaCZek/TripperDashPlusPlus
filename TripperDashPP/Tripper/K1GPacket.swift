@@ -185,7 +185,7 @@ enum K1GPacket {
 // MARK: - Rx counter box
 
 /// Thread-safe `Int` box shared between the two racing tasks in the
-/// handshake step1 `TaskGroup` (see `BikeLink.runHandshake`): lets the
+/// handshake step1 and step3 `TaskGroup`s (see `BikeLink.runHandshake`): lets the
 /// TIMEOUT task read how many packets the STREAM CONSUMER task has seen so
 /// far when it's the timeout that wins the race, without either task
 /// mutating a `@MainActor` property across the boundary. Same NSLock

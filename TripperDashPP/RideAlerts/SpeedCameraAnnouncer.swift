@@ -5,7 +5,7 @@
 //  Pure decision logic for the spoken ride alerts, isolated from both the
 //  synthesizer (`VoiceNavigator`) and the phrase templates (`VoicePhrase`)
 //  so it is unit-testable headless, with no AVFoundation / CoreLocation
-//  actor dependencies, exactly like `VoicePromptScheduler`. Three types:
+//  actor dependencies, exactly like `VoicePromptScheduler`. Four types:
 //
 //    * `SpeedCameraAnnouncer` — WHEN to speak a proximity warning for an
 //      approaching speed camera (the rules below).
@@ -14,8 +14,9 @@
 //      announcer which section-end cameras to skip).
 //    * `SpeedLimitWarner` — WHEN to speak "Speed limit N" once the rider
 //      goes over the posted limit.
-//    * `RoadHazardAnnouncer` — WHEN to speak a speed bump / level crossing /
-//      ford ahead (its own rules, see the type).
+//    * `RoadHazardAnnouncer` — WHEN to speak a road hazard ahead (speed
+//      bump, level crossing, ford, warning sign, toll booth, border; its
+//      own rules, see the type).
 //
 //  ── Speed-camera warning ──────────────────────────────────────────────
 //

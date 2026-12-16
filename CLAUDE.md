@@ -147,6 +147,7 @@ tools/
 ├── fake_dash/    # Python harness — simulates the Tripper for development on a laptop
 ├── stamp-git-sha.sh     # build phase: stamps the git SHA into Info.plist (Settings → About)
 ├── gpx_to_xcode_sim.py  # GPX → Xcode location-simulation GPX
+├── motorcycle_bans/     # build.py + curated lists → roads closed to motorcycles (website/site/data/motorcycle-bans/, app bundle)
 └── gen_appicon.py       # renders the 1024×1024 App Store icon (SVG → PNG)
 docs/             # maneuver-glyph catalog, saved-routes / GPX notes, dash visible area, App Store listing + review notes
 website/          # source of tripperdash.kolaczek.cz (static site/, image sources in src/, deploy.sh) — see website/README.md

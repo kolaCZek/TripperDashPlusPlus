@@ -22,8 +22,8 @@
 //   - `decimalSeparator` → app-wide decimal separator for every UI number.
 //     No wire effect (the bike formats its own numbers).
 //   - `clockFormat` → formats every time string in the app UI, AND the ETA
-//     string we build for the dash (24h → `1433`, 12h → `0233`, hour % 12,
-//     no AM/PM, zero-padded HHMM) so our output matches the OEM app.
+//     string we build for the dash (24h → `1433`, 12h → `0233`, hour % 12
+//     with 0 → 12, no AM/PM, zero-padded HHMM) so our output matches the OEM app.
 //     The dash then renders it per its own clock setting (observed quirk:
 //     it shows ETA "humpácky" — 14:22 as `02:22`, bare hour, no AM/PM —
 //     that formatting is dash-side and buggy, nothing we can fix on the
@@ -190,7 +190,7 @@ final class DashNavSettings {
     /// via Overpass) as map markers along the route. Best-effort — OSM
     /// coverage is crowd-sourced and incomplete, so this is map enrichment,
     /// NOT a guaranteed enforcement warning. Defaults ON. When OFF, no
-    /// Overpass fetch happens and no markers draw.
+    /// markers draw and a route's camera/section query is skipped.
     ///
     /// NOTE: the spoken proximity callout is gated separately by
     /// `voiceSpeedCameraEnabled` (and needs this layer on).
@@ -225,8 +225,8 @@ final class DashNavSettings {
     }
 
     /// Ride-alerts: draw ROAD HAZARDS on the route (speed bumps, level
-    /// crossings, fords from OSM; fetched in the camera query, see
-    /// `RoadHazard`). Defaults ON. Independent of the camera layer, which
+    /// crossings, fords, warning signs, toll booths and borders from OSM;
+    /// fetched per route piece, see `RoadHazard`). Defaults ON. Independent of the camera layer, which
     /// riders in countries that ban camera warnings switch off.
     var roadHazardsEnabled: Bool = true {
         didSet {
@@ -337,7 +337,7 @@ final class DashNavSettings {
     /// Route progress bar: draw a thin bar along the BOTTOM edge of the
     /// streamed map showing how far along the route the rider is (filled
     /// from the left), plus via-point ticks and a weather-hazard band.
-    /// Defaults ON — it's an at-a-glance ride gauge, non-critical, and
+    /// Defaults to `.progress` — it's an at-a-glance ride gauge, non-critical, and
     /// costs nothing (all data is already local: breadcrumb distance vs.
     /// planned total).
     ///

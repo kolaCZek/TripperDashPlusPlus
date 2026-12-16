@@ -124,10 +124,11 @@ final class MapViewSource: NSObject, FrameSource {
     private var pixelBufferPool: CVPixelBufferPool?
     private var routePolylineCoords: [CLLocationCoordinate2D] = []
 
-    /// The ENTIRE multi-stop route geometry (every leg's selected option,
-    /// concatenated) drawn as the blue line on the dash. Set once at
-    /// navigation start (and refreshed on reroute) so the rider sees the
-    /// whole trip, not just the polyline up to the next waypoint. When
+    /// The multi-stop route geometry still ahead (the selected option of
+    /// every leg from the current one on, concatenated) drawn as the blue
+    /// line on the dash. Set at navigation start and refreshed on reroute
+    /// and leg advance so the rider sees the rest of the trip, not just the
+    /// polyline up to the next waypoint. When
     /// non-empty this is what the route-line draw uses; when empty the
     /// draw falls back to `routePolylineCoords` (the active leg only), so
     /// single-destination / legacy paths keep working unchanged.
@@ -278,7 +279,7 @@ final class MapViewSource: NSObject, FrameSource {
     nonisolated private static let shadowAbsMeters: Double = 12
     nonisolated private static let shadowRatio: Double = 2.0
 
-    /// Pre-rendered tile cache — built from the active route in FG.
+    /// Pre-rendered tile cache — built from the active route (or a followed track).
     /// This is the BASE layer (OSM z=15). Two optional sibling layers
     /// give better quality at the ends of the zoom range:
     ///   - `coarseTileCache` (z=13): wide overview when zoomed way out,
@@ -846,7 +847,8 @@ final class MapViewSource: NSObject, FrameSource {
     }
 
     /// Extend the rolling tile-bake window around `coord`. Called from
-    /// `AppStatus.navigatorIngest` for every GPS fix. Throttled here
+    /// `AppStatus.navigatorIngest` for every GPS fix (and, for a followed
+    /// track, from the free-ride fix subscription). Throttled here
     /// so the underlying URLSession isn't asked to re-evaluate the
     /// rolling window faster than `tileExtendThrottle` (default 2 s).
     ///
@@ -1719,8 +1721,9 @@ nonisolated final class MapFrame: @unchecked Sendable {
 
     /// Pick the quality layer for an effective zoom (currentZoom ×
     /// userZoomBias), with hysteresis around the band edges so a zoom
-    /// parked on a threshold doesn't flip-flop every frame. Falls back to
-    /// `.base` when the chosen sibling layer isn't baked yet.
+    /// parked on a threshold doesn't flip-flop every frame. Returns the
+    /// wanted layer; `activeTileCache` falls back to base when that
+    /// sibling layer isn't baked yet.
     private func selectLayer(forEffectiveZoom z: CGFloat) -> TileLayer {
         // Nominal band edges. Chosen so each layer FULLY covers the dash
         // frame across its whole band (verified in test_composite_coverage
@@ -1965,8 +1968,8 @@ nonisolated extension MapFrame {
         if activeLayer != layerBefore { lastTileHintIndex = 0 }
         var drawCache = cache
         var picked = cache.nearestTile(to: fix.coordinate, hintIndex: lastTileHintIndex)
-        // Coarse / fine bake no wing rows, so a rider more than one of their
-        // anchor strides off the route misses there — retry base, whose
+        // Coarse / fine bake no wing rows, so a rider more than ~1.5 km off
+        // the route misses there (`nearestTile`) — retry base, whose
         // wings cover off-route. Full scan: the hint indexes the sibling.
         if picked == nil, let base = routeTileCache, base !== cache {
             drawCache = base
@@ -3123,10 +3126,11 @@ extension MapViewSource {
         }
     }
 
-    /// Push the ENTIRE trip geometry + the intermediate via-stops so the
-    /// dash shows the whole planned route (not just the leg up to the next
+    /// Push the rest of the trip geometry + the intermediate via-stops so the
+    /// dash shows the whole planned route ahead (not just the leg up to the next
     /// waypoint) with a numbered red pin at each via-stop. Pass `full` = the
-    /// concatenated coordinates of every leg's selected option, and
+    /// concatenated coordinates of the selected option of every leg from the
+    /// current one on, and
     /// `waypoints` = the intermediate stops only (exclude origin + final
     /// destination). Pass empty arrays to clear (single-destination /
     /// legacy paths fall back to `routePolylineCoords`).

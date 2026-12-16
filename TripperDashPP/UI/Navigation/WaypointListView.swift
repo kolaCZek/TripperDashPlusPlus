@@ -175,9 +175,9 @@ struct WaypointListView: View {
 
     private func moveRows(from source: IndexSet, to destination: Int) {
         guard let src = source.first else { return }
-        // SwiftUI's onMove destination is the post-removal insertion
-        // slot; PlannedRoute.moveWaypoint expects the same semantics as
-        // Array.move, so translate.
+        // SwiftUI's onMove destination is the pre-removal insertion slot
+        // (what Array.move takes); PlannedRoute.moveWaypoint removes the
+        // stop first and then inserts at `to`, so translate.
         let dest = destination > src ? destination - 1 : destination
         // A stop dropped above the pinned origin would ride before "here".
         if pinsOrigin && dest == 0 { return }

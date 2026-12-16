@@ -117,7 +117,9 @@ struct FreeRideHUD: View {
     /// Position-only map: reuses RouteProgressMap with empty route lists,
     /// so it frames ~1.2 km around the rider and draws only the position
     /// puck — the "current position on the map (no route)" the rider asked
-    /// for. Hidden until we have a fix (avoids an empty grey box).
+    /// for. Follow track: `ahead` is the track (purple) and the rider is kept
+    /// in the frame (`framesPosition`). Hidden until we have a fix (avoids an
+    /// empty grey box).
     @ViewBuilder
     private var positionMap: some View {
         if position != nil {

@@ -40,9 +40,9 @@
 //  Australia, New Zealand, Sri Lanka, Cyprus, Malta) are island/landmass-
 //  bounded and resolve exactly. The mainland LHT blocks (Indian
 //  subcontinent, southern + eastern Africa, parts of SE Asia) use
-//  generous boxes whose edges can misclassify a sliver of an adjacent
-//  RHT country along a jagged inland border (e.g. a corner of Afghanistan
-//  next to Pakistan, Rwanda/Burundi inside the East-Africa box). That is
+//  generous boxes whose edges can misclassify part of an adjacent
+//  RHT country along a jagged inland border (e.g. Afghanistan next to
+//  Pakistan, Rwanda/Burundi inside the East-Africa box). That is
 //  an acceptable trade for a keyless offline lookup; if a field report
 //  ever shows a roundabout drawn the wrong way at a specific border, add
 //  or tighten a box here (mirror it in `tools/fake_dash/tests/driving_side.py`).
@@ -106,14 +106,16 @@ nonisolated enum DrivingSide: Equatable, Sendable {
         // New Zealand (mainland; stops west of the antimeridian).
         GeoBox(minLat: -47.5, maxLat: -33.0, minLon: 166.0, maxLon: 179.2),
         // Indian subcontinent: India, Pakistan, Bangladesh, Nepal, Bhutan.
-        // West edge ~62°E follows Pakistan; a sliver of SE Afghanistan is
-        // unavoidably included along the jagged border (accepted).
+        // West edge ~62°E follows Pakistan; Afghanistan east of 62°E
+        // (Kabul, Herat) is included with it and misclassified as LHT.
         GeoBox(minLat: 6.5, maxLat: 37.1, minLon: 62.0, maxLon: 92.8),
         // Sri Lanka.
         GeoBox(minLat: 5.8, maxLat: 9.9, minLon: 79.6, maxLon: 81.95),
         // SE Asia LHT bloc: Thailand, Malaysia, Singapore, Indonesia,
-        // Brunei, East Timor. RHT neighbours (Vietnam/Laos/Cambodia/
-        // Philippines) sit mostly east/north of this box.
+        // Brunei, East Timor. RHT Cambodia, Laos, Vietnam south of
+        // lat 20.5 and southern Myanmar fall INSIDE this box and are
+        // misclassified as LHT;
+        // Hanoi, northern Myanmar and the Philippines sit outside it.
         GeoBox(minLat: -11.0, maxLat: 20.5, minLon: 95.0, maxLon: 119.5),
         // Southern Africa: South Africa, Lesotho, Eswatini, Namibia,
         // Botswana, Zimbabwe, southern Mozambique. Top at -16 keeps most

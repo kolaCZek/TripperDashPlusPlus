@@ -3,8 +3,9 @@
 //  TripperDashPP
 //
 //  feat/nav-route-overview-map — a static "progress bar" thumbnail shown
-//  on the phone HUD during active navigation (and, with empty route lists,
-//  as the position-only map of the free-ride HUD). Frames the WHOLE
+//  on the phone HUD during active navigation (and, with empty route lists
+//  or a followed track, as the position map of the free-ride HUD). Frames
+//  the WHOLE
 //  planned route and overlays:
 //    - the travelled trace (grey)   — where the rider has actually been
 //    - the route ahead (blue)       — what's left to ride (post-reroute
@@ -221,7 +222,8 @@ struct RouteProgressMap: View {
                        color: UIColor.systemGray.withAlphaComponent(0.9),
                        width: 4)
 
-            // Route ahead — the same blue the editor preview + dash use.
+            // Route ahead — the same blue the editor preview + dash use
+            // (the track purple for a followed track: `aheadColor`).
             strokeLine(cg, points: aheadPts,
                        casing: isDark ? .black : .white,
                        color: aheadColor,

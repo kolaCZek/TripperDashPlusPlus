@@ -333,8 +333,8 @@ actor SpeedCameraService {
     /// so the announcer is never fed this set). No speed bumps: without a
     /// route every side street's bumps would be drawn (thousands in a town).
     /// Same fetch / disk-cache / `makeCameras` path as `camerasAlong`; only
-    /// the bbox construction differs (a square around a point vs. a route
-    /// corridor). Returns `.empty` on total failure.
+    /// the bbox construction (a square around a point vs. a route
+    /// corridor), the hazards fetched (`aroundHazardKinds`) and the cache key differ. Returns `.empty` on total failure.
     func camerasAround(center: CLLocationCoordinate2D,
                        radiusMeters: Double) async -> SpeedCameraData {
         guard center.latitude.isFinite, center.longitude.isFinite else { return .empty }

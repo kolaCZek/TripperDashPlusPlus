@@ -56,6 +56,7 @@ docker compose exec fake_dash python -m fake_dash button click
 
 Available buttons: `left`, `right`, `down`, `click` (map-screen stick
 codes), plus the context-dependent codes `next_track`, `prev_track`,
+`play_pause`, `volume_up`, `volume_down` (now-playing screen),
 `remove_waypoint`, `exit_nav` (see `fake_dash/buttons.py`).
 
 ## Inspect a captured stream
@@ -80,7 +81,7 @@ open captures/dash_capture_*.h264
 | `07 01 01`  | bike → phone | auth OK |
 | `07 01 00`  | bike → phone | auth fail |
 | `01 01`     | bike → phone | heartbeat ACK (`K1G\0` + counter), sent in reply to the phone's `06 04` battery TLV |
-| `09 00 0001 XX` | bike → phone | joystick (map screen XX = 0x13/0x14/0x15/0x18; now-playing 0x09/0x0A; in-menu 0x20/0x12) |
+| `09 00 0001 XX` | bike → phone | joystick (map screen XX = 0x13/0x14/0x15/0x18; now-playing 0x09/0x0A/0x05/0x06/0x07; in-menu 0x20/0x12) |
 | `06 …`      | phone → bike | route card / heartbeat |
 
 Reference implementation (the phone side): https://github.com/kolaCZek/better-dash

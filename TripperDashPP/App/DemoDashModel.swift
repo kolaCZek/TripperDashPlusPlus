@@ -48,8 +48,8 @@ struct DemoNavBubble: Equatable, Sendable {
     var etaDate: Date?
     /// Metres to the next maneuver (unbucketed — the preview formats it).
     var distanceToNextMeters: Double?
-    /// Optional bottom-line label (multi-stop "N min to <place>"), mirrors the
-    /// roadName TLV the loop sends. nil on a classic single-destination ride.
+    /// Optional bottom-line label ("<time> to <place>"), mirrors the
+    /// roadName TLV the loop sends. nil on a track route or without an ETA.
     var roadName: String?
     /// Imperial vs metric — honour the user's units when formatting distance.
     var imperial: Bool
