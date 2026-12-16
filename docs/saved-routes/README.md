@@ -218,7 +218,9 @@ Maps can't route (dirt, off-road):
   track (the OSM tile policy forbids bulk pre-fetching; the z=16 layer the
   dash draws up to ~65 km/h is baked the same way), so with no signal the
   line and the position stay and the map is whatever the 30-day tile cache
-  holds. Rides against the track's direction only get the tile round the rider.
+  holds. A track ridden against its direction only gets the tiles round the
+  rider (the window runs along the track's own direction); its tiles are
+  still evicted behind the rider, so the cache doesn't grow.
 - Not connected: the tap connects to the saved bike (or the demo link)
   and the ride starts once the dash is up; the phone is held awake
   meanwhile. With several bikes the rider connects first (until then the

@@ -635,8 +635,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// fine layer (`buildFineLayer`, which needs an MKRoute).
     func startFollowedTrackFineLayer(_ coords: [CLLocationCoordinate2D]) {
         let fine = RouteTileCache(style: routeTileCache?.style ?? currentStyle,
-                                  zoom: Self.fineLayerZoom, gridSide: 7,
-                                  bakeAheadMeters: 2000, bakesLateralRows: false)
+                                  zoom: Self.fineLayerZoom, gridSide: 7, bakesLateralRows: false)
         fine.followTrack(coords)
         fineTileCache = fine
     }

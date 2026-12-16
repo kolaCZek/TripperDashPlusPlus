@@ -908,7 +908,8 @@ final class RouteTileCache {
     /// along every point of it, nothing baked yet. `extend(near:)` then bakes
     /// the stretch ahead of the rider, like navigation does along its route.
     // ponytail: ahead means higher route offset: a track ridden against its
-    // direction is covered by the rescue tile round the rider only.
+    // direction only gets the 500 m trail on the rider's side (the window
+    // ahead is behind them; `bakeAnchors` evicts it), plus the rescue tile.
     func followTrack(_ coords: [CLLocationCoordinate2D]) {
         followsTrack = true
         allAnchors = computeAllAnchors(for: MKPolyline(coordinates: coords, count: coords.count))
@@ -938,10 +939,15 @@ final class RouteTileCache {
         // rather than jumping somewhere wrong), and a genuine off-route
         // excursion is picked up by the reroute path, which re-bakes with
         // `allowJump: true`.
-        // A followed track is joined anywhere (`allowJump`), and not ridden
-        // from its start: while the rider is not within reach of it (the way
-        // there) nothing is baked, so no tiles of a stretch they are not at.
-        let snapResult = snapToMainAnchor(coord: coord, allowJump: followsTrack)
+        // A followed track is joined anywhere, not ridden from its start:
+        // the gated snap first (an out-and-back or a loop shares its road
+        // with itself, and an ungated nearest anchor would flip the window
+        // between the two passes, re-baking each), a jump only when that
+        // misses. While the rider is not within reach of it (the way there)
+        // nothing is baked, so no tiles of a stretch they are not at.
+        let snapResult = followsTrack
+            ? (snapToMainAnchor(coord: coord) ?? snapToMainAnchor(coord: coord, allowJump: true))
+            : snapToMainAnchor(coord: coord)
         if followsTrack && snapResult == nil { return }
         let snappedOffset = snapResult ?? lastRiderRouteOffset
         lastRiderRouteOffset = snappedOffset
@@ -1092,7 +1098,15 @@ final class RouteTileCache {
         // image goes too; an evicted anchor that comes back into the
         // `extend` window (a U-turn) is simply baked again.
         let evictBefore = lastRiderRouteOffset - Self.evictBehindMeters
-        let evicted = bakedTileByIndex.keys.filter { allAnchors[$0].routeOffsetMeters < evictBefore }
+        // A followed track can be ridden against its direction: then the
+        // tiles left behind lie at HIGHER offsets (beyond the window ahead).
+        let evictAfter = followsTrack
+            ? lastRiderRouteOffset + Self.rollingLookaheadMeters + Self.evictBehindMeters
+            : .greatestFiniteMagnitude
+        let evicted = bakedTileByIndex.keys.filter {
+            let o = allAnchors[$0].routeOffsetMeters
+            return o < evictBefore || o > evictAfter
+        }
         for idx in evicted {
             bakedTileByIndex.removeValue(forKey: idx)
             imageCache.removeObject(forKey: NSNumber(value: idx))
