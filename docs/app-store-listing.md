@@ -202,9 +202,8 @@ List user-visible changes only; skip fixes nobody can see.
 - Display name / description (en-US): "TripperDash++ Pro Monthly" / "Yearly",
   "Google Maps engine for TripperDash++, with a fair-use allowance."
 - Review screenshot: the paywall (Settings → Maps → Google without Pro).
-- `Pro.Plan.paidAllowance` in `App/Pro.swift` is one allowance for both plans,
-  sized from the net of these prices (≤ 90 % of the monthly net, below the
-  yearly net): change them together; `GoogleMapsTests` pins it.
+- `Pro.Plan.paidAllowance` in `App/Pro.swift` is one allowance for both
+  plans, sized from these prices: change them together.
 
 ## App Privacy (App Store Connect → App Privacy)
 

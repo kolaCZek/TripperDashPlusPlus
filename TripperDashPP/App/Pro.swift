@@ -4,7 +4,7 @@
 //
 //  TripperDash++ Pro (#316): an auto-renewable subscription whose only
 //  perk is the Google Maps engine, plus the fair-use allowance that keeps
-//  one rider's Google bill under 90 % of what their subscription earns.
+//  one rider's Google bill below what their subscription brings in.
 //  The app counts the list price of every Google call it makes and falls
 //  back to Apple Maps when the period's allowance is spent. No server: the
 //  count lives in the Keychain, so a reinstall doesn't reset it.
@@ -31,14 +31,9 @@ final class Pro {
         /// allowance is the smallest.
         case beta
 
-        /// Allowance in USD of Google list prices per period. Net after
-        /// Apple's 15 % and 21 % VAT (the worst storefront we sell in):
-        /// monthly $2.99 → $2.10, yearly $29.99 → $1.76 a month. One shared
-        /// allowance for both plans (owner's decision: the yearly plan must
-        /// not get fewer rides), between the two 90 % caps ($1.89 / $1.58):
-        /// 81 % of the monthly net, 97 % of the yearly net, so a rider who
-        /// spends it all is never a loss. Trial: about 7 one-destination
-        /// rides. Change with the prices (GoogleMapsTests pins the margins).
+        /// Allowance in USD of Google list prices per period, one for both
+        /// plans (the yearly plan must not get fewer rides). Trial: about
+        /// 7 one-destination rides. Change with the prices.
         nonisolated static let paidAllowance = 1.70
 
         nonisolated var allowance: Double {
