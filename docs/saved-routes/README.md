@@ -211,6 +211,16 @@ Maps can't route (dirt, off-road):
   round the rider touches: `RouteProjection.project(...).nearest`, on a
   segment, not the nearest vertex), with the distance in a pill. Under 50 m
   it goes (`RouteProjection.backLineVisible`).
+- The map under it follows the route's own pattern: the corridor along the
+  track is baked **ahead of the rider** (the rolling `RouteTileCache.extend`,
+  ~5 km ahead, as in navigation), from wherever they join it, while they are
+  within ~1 km of the track. Nothing is downloaded in advance for the whole
+  track (the OSM tile policy forbids bulk pre-fetching; the z=16 layer the
+  dash draws up to ~65 km/h is baked the same way), so with no signal the
+  line and the position stay and the map is whatever the 30-day tile cache
+  holds. A track ridden against its direction only gets the tiles round the
+  rider (the window runs along the track's own direction); its tiles are
+  still evicted behind the rider, so the cache doesn't grow.
 - Not connected: the tap connects to the saved bike (or the demo link)
   and the ride starts once the dash is up; the phone is held awake
   meanwhile. With several bikes the rider connects first (until then the

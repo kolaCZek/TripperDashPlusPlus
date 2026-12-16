@@ -785,7 +785,7 @@ def test_base_geometry_defaults_unchanged():
     assert "anchorStride: CLLocationDistance = RouteTileCache.stride," in src
     assert "bakesLateralRows: Bool = true" in src
     anchors = decl_body(src, "private func computeAllAnchors(")
-    assert "anchorsAlongPolyline(route.polyline, stride: anchorStride)" in anchors
+    assert "anchorsAlongPolyline(polyline, stride: anchorStride)" in anchors
     assert "bakesLateralRows" in anchors
 
 

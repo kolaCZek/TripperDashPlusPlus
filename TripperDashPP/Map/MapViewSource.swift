@@ -605,7 +605,8 @@ final class MapViewSource: NSObject, FrameSource {
     ///
     /// When `buildLayers` is true and a route is known, this also kicks
     /// off (fire-and-forget) the fine detail (z=16) sibling layer around
-    /// the rider's current position. The base layer is usable
+    /// the rider's current position (a followed track: its own, empty,
+    /// filled by `extendTileCache`). The base layer is usable
     /// immediately; fine appears a few seconds later once its (much
     /// smaller) bake window finishes, and until then `activeTileCache`
     /// transparently falls back to base. The coarse overview (z=13) is
@@ -624,9 +625,21 @@ final class MapViewSource: NSObject, FrameSource {
         lastTileExtendAt = nil
         lastPositionFallbackAt = nil
         log.info("Tile cache installed: \(cache?.tiles.count ?? 0, privacy: .public) tiles")
-        if buildLayers, cache != nil, let route = currentRoute {
-            buildFineLayer(route: route, around: lastFix?.coordinate)
+        if buildLayers, let cache {
+            if let route = currentRoute { buildFineLayer(route: route, around: lastFix?.coordinate) }
+            else if let track = cache.followedTrack { startFollowedTrackFineLayer(track, style: cache.style) }
         }
+    }
+
+    /// Follow track: the fine (z=16) corridor along `coords`, which is what
+    /// the dash draws up to ~65 km/h (z=15 only above). Installed empty at
+    /// once; `extendTileCache` bakes it ahead of the rider, like navigation's
+    /// fine layer (`buildFineLayer`, which needs an MKRoute).
+    private func startFollowedTrackFineLayer(_ track: [CLLocationCoordinate2D], style: MapStyle) {
+        fineTileCache = RouteTileCache(style: style, zoom: Self.fineLayerZoom, gridSide: 7,
+                                       bakesLateralRows: false, following: track)
+        // ponytail: the z=16 position tile (~13 MB) stays baked while this
+        // layer serves the frame; free it then if memory ever shows up.
     }
 
     /// Bake the coarse overview layer (z=13) the first time the renderer
@@ -766,15 +779,21 @@ final class MapViewSource: NSObject, FrameSource {
         // palette. A fresh one re-bakes it (z=13 / z=16 follow the style in
         // `positionCache`), so the map isn't a patchwork of both palettes.
         // Swapped in once baked: the old tile stays up meanwhile, never the
-        // vector frame.
-        if currentRoute == nil, let old = routeTileCache, old.tiles.isEmpty, old.style != style {
-            let fresh = RouteTileCache(style: style)
+        // vector frame. A followed track's corridor is re-baked the same way
+        // (its first stretch ahead of the rider; `extendTileCache` tops up).
+        if currentRoute == nil, let old = routeTileCache, old.tiles.isEmpty || old.followsTrack, old.style != style {
+            let fresh = RouteTileCache(style: style, following: old.followedTrack)
             Task { @MainActor in
-                if let c = lastFix?.coordinate { await fresh.ensurePositionFallback(near: c) }
+                if let c = lastFix?.coordinate {
+                    await fresh.ensurePositionFallback(near: c)
+                    // A new ride, a reconnect or another switch may have
+                    // made it moot meanwhile.
+                    guard currentStyle == style, routeTileCache === old else { return }
+                    await fresh.extend(near: c)
+                }
                 guard currentStyle == style, currentRoute == nil, routeTileCache === old,
                       fresh.positionFallbackTile != nil || old.positionFallbackTile == nil else { return }
-                routeTileCache = fresh
-                lastPositionFallbackAt = nil
+                setTileCache(fresh)   // a track's z=16 corridor is in the old palette too
             }
         }
         // Not navigating yet: nothing to re-bake. The next prerender (when

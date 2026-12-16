@@ -98,7 +98,10 @@ def test_swift_bake_anchors_matches_mirror():
     rebuild = body.index("let sortedIdxs = bakedTileByIndex.keys.sorted")
     assert evict < rebuild
     block = body[evict:rebuild]
-    assert "allAnchors[$0].routeOffsetMeters < evictBefore" in block
+    assert "evictBefore" in block
+    # Navigation evicts behind only (the mirror above); a followed track,
+    # which can be ridden backwards, also beyond the window (test_follow_track).
+    assert ": .greatestFiniteMagnitude" in block
     assert "bakedTileByIndex.removeValue(forKey: idx)" in block
     assert "imageCache.removeObject(forKey: NSNumber(value: idx))" in block
     # The three parallel arrays still all come from the same sorted keys.

@@ -681,6 +681,20 @@ final class RouteTileCache {
     /// so it is the `imageCache` key.
     fileprivate var tileAnchorIndex: [Int] = []
 
+    /// A followed track (a saved route ridden as a free ride) instead of a
+    /// navigation route (`init(following:)`): the corridor along every point
+    /// of it, nothing baked up front; `extend(near:)` bakes the stretch ahead
+    /// of the rider, like navigation does along its route, from wherever
+    /// they join it (`riderOffset`).
+    // ponytail: ahead means higher route offset: a track ridden against its
+    // direction only gets the 500 m trail on the rider's side (the window
+    // ahead is behind them; `bakeAnchors` evicts it), plus the rescue tile.
+    let followedTrack: [CLLocationCoordinate2D]?
+    var followsTrack: Bool { followedTrack != nil }
+
+    /// How near a followed track the rider must be for its corridor to bake.
+    static let trackSnapMeters: CLLocationDistance = 1_000
+
     /// All anchors for the current route. `allAnchors[i]` is unbaked
     /// unless `bakedIndices.contains(i)`. Used as the source of truth
     /// for `extend()` — we never re-derive anchors per fix, that'd
@@ -790,7 +804,8 @@ final class RouteTileCache {
         gridSide: Int = RouteTileCache.gridSide,
         bakeAheadMeters: CLLocationDistance = RouteTileCache.initialBakeAheadMeters,
         anchorStride: CLLocationDistance = RouteTileCache.stride,
-        bakesLateralRows: Bool = true
+        bakesLateralRows: Bool = true,
+        following track: [CLLocationCoordinate2D]? = nil
     ) {
         precondition(gridSide % 2 == 1, "gridSide must be ODD (Pitfall 11); got \(gridSide)")
         self.style = style
@@ -799,7 +814,9 @@ final class RouteTileCache {
         self.bakeAheadMeters = bakeAheadMeters
         self.anchorStride = anchorStride
         self.bakesLateralRows = bakesLateralRows
+        self.followedTrack = track
         imageCache.countLimit = 8
+        if let track { allAnchors = computeAllAnchors(for: MKPolyline(coordinates: track, count: track.count)) }
     }
 
     // MARK: - Build
@@ -826,7 +843,7 @@ final class RouteTileCache {
         imageCache.removeAllObjects()
         bakedTileByIndex.removeAll(keepingCapacity: true)
         inFlight.removeAll(keepingCapacity: true)
-        allAnchors = computeAllAnchors(for: route)
+        allAnchors = computeAllAnchors(for: route.polyline)
         lastRiderRouteOffset = 0
         log.info("Route has \(self.allAnchors.count, privacy: .public) total anchors (main + wings); fast-start window = \(self.bakeAheadMeters, privacy: .public) m")
         progress(0)
@@ -876,7 +893,7 @@ final class RouteTileCache {
         imageCache.removeAllObjects()
         bakedTileByIndex.removeAll(keepingCapacity: true)
         inFlight.removeAll(keepingCapacity: true)
-        allAnchors = computeAllAnchors(for: route)
+        allAnchors = computeAllAnchors(for: route.polyline)
         progress(0)
 
         // Snap the rider to the nearest main anchor to get a route offset;
@@ -899,6 +916,26 @@ final class RouteTileCache {
         progress(1)
     }
 
+    /// The rider's offset along the route or track, snapped to the closest
+    /// **main** anchor (wings would give a misleading offset for someone
+    /// briefly drifting); nil = bake nothing.
+    private func riderOffset(near coord: CLLocationCoordinate2D) -> CLLocationDistance? {
+        // Navigation: the continuity gate, so the map never teleports to a
+        // far-away part of a self-intersecting route; a miss holds the last
+        // offset (the map holds still), a real excursion is the reroute's
+        // job (it re-bakes with `allowJump: true`).
+        guard followsTrack else { return snapToMainAnchor(coord: coord) ?? lastRiderRouteOffset }
+        // A followed track, joined anywhere: gated first (an out-and-back or
+        // a loop shares its road with itself, and the ungated nearest anchor
+        // would flip between the passes, re-baking each), then a jump. Both
+        // within `trackSnapMeters` of the rider: a fresh cache starts at
+        // offset 0 (a 3 km gate held a loop's start while the rider rode its
+        // end), and a rider 1-3 km off, between two stretches, flipped the
+        // jump between them every fix. Farther off: nothing.
+        return snapToMainAnchor(coord: coord, maxDistance: Self.trackSnapMeters)
+            ?? snapToMainAnchor(coord: coord, allowJump: true, maxDistance: Self.trackSnapMeters)
+    }
+
     /// Top up the cache to cover `near` + `lookaheadMeters` along the
     /// route. Idempotent — anchors already baked or in flight are
     /// skipped. Safe to call from every GPS fix (`MapViewSource` throttles
@@ -912,19 +949,8 @@ final class RouteTileCache {
     ) async {
         guard !allAnchors.isEmpty else { return }
 
-        // Snap the rider position to the closest **main** anchor and
-        // use its routeOffset as the window's center-back edge. Main
-        // anchors are the ones on the actual polyline; wings would
-        // give a misleading offset for someone briefly drifting.
-        // `allowJump: false` (the default) — mid-ride, so the continuity
-        // gate applies: the map must not teleport to a far-away part of a
-        // self-intersecting route. On no match we keep the previous offset,
-        // which is the correct conservative behaviour (the map holds still
-        // rather than jumping somewhere wrong), and a genuine off-route
-        // excursion is picked up by the reroute path, which re-bakes with
-        // `allowJump: true`.
-        let snapResult = snapToMainAnchor(coord: coord)
-        let snappedOffset = snapResult ?? lastRiderRouteOffset
+        // The window's back edge: the rider's offset along the route.
+        guard let snappedOffset = riderOffset(near: coord) else { return }
         lastRiderRouteOffset = snappedOffset
 
         let frontEdge = snappedOffset + lookaheadMeters
@@ -1073,7 +1099,15 @@ final class RouteTileCache {
         // image goes too; an evicted anchor that comes back into the
         // `extend` window (a U-turn) is simply baked again.
         let evictBefore = lastRiderRouteOffset - Self.evictBehindMeters
-        let evicted = bakedTileByIndex.keys.filter { allAnchors[$0].routeOffsetMeters < evictBefore }
+        // A followed track can be ridden against its direction: then the
+        // tiles left behind lie at HIGHER offsets (beyond the window ahead).
+        let evictAfter = followsTrack
+            ? lastRiderRouteOffset + Self.rollingLookaheadMeters + Self.evictBehindMeters
+            : .greatestFiniteMagnitude
+        let evicted = bakedTileByIndex.keys.filter {
+            let o = allAnchors[$0].routeOffsetMeters
+            return o < evictBefore || o > evictAfter
+        }
         for idx in evicted {
             bakedTileByIndex.removeValue(forKey: idx)
             imageCache.removeObject(forKey: NSNumber(value: idx))
@@ -1101,9 +1135,9 @@ final class RouteTileCache {
     /// Build the full anchor list for `route` — every main anchor
     /// along the polyline + every lateral wing anchor — without
     /// baking anything. Pure arithmetic, runs in microseconds.
-    private func computeAllAnchors(for route: MKRoute) -> [Anchor] {
-        guard route.polyline.pointCount > 0 else { return [] }
-        let mainCoords = anchorsAlongPolyline(route.polyline, stride: anchorStride)
+    private func computeAllAnchors(for polyline: MKPolyline) -> [Anchor] {
+        guard polyline.pointCount > 0 else { return [] }
+        let mainCoords = anchorsAlongPolyline(polyline, stride: anchorStride)
         // Tag each main anchor with its routeOffset (distance along
         // the polyline from start). We need this to define the
         // rolling window — Euclidean distance to the rider doesn't
@@ -1192,7 +1226,8 @@ final class RouteTileCache {
     /// which a reroute will handle properly).
     private func snapToMainAnchor(
         coord: CLLocationCoordinate2D,
-        allowJump: Bool = false
+        allowJump: Bool = false,
+        maxDistance: CLLocationDistance = 3000
     ) -> CLLocationDistance? {
         var bestOffset: CLLocationDistance = 0
         var bestDist = CLLocationDistance.greatestFiniteMagnitude
@@ -1212,7 +1247,7 @@ final class RouteTileCache {
                 bestOffset = a.routeOffsetMeters
             }
         }
-        return bestDist < 3000 ? bestOffset : nil
+        return bestDist < maxDistance ? bestOffset : nil
     }
 
     // MARK: - Position fallback (off-corridor rescue tile)

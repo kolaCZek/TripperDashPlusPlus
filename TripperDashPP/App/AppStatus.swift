@@ -919,7 +919,6 @@ final class AppStatus {
         // no baked corridor, the render path routes every frame through the
         // position-fallback bake around the rider's GPS. Clear any stale
         // route polyline so no old route line ghosts onto the free-ride map.
-        let emptyCache = RouteTileCache(style: mapViewSource.currentStyle)
         mapViewSource.setRoutePolyline(nil)
         // The route's hazards (bumps included) go; the free-ride fetch draws
         // the crossings, fords, toll booths and borders around the rider.
@@ -928,6 +927,10 @@ final class AppStatus {
         // in the track colour; a plain free ride clears the route line.
         let track = followedTrackCoords
         mapViewSource.setFollowedTrack(track)
+        // Follow track: the corridor along it, baked ahead of the rider like
+        // navigation does (`extendTileCache` from the fix subscription).
+        let emptyCache = RouteTileCache(style: mapViewSource.currentStyle,
+                                        following: track.count > 1 ? track : nil)
         trackProjection = track.count > 1
             ? RouteProjection(coords: track.map { RouteProjection.Point(latitude: $0.latitude, longitude: $0.longitude) })
             : nil
@@ -941,7 +944,7 @@ final class AppStatus {
         // ponytail: no weather in free ride; poll around the rider from the
         // free-ride fix subscription if that is ever wanted.
         clearWeather()
-        mapViewSource.setTileCache(emptyCache)
+        mapViewSource.setTileCache(emptyCache)   // + a track's z=16 corridor
 
         // Free-ride has no route corridor to prefetch along, so cameras and
         // speed limits are fetched AROUND the rider instead, and again each
@@ -958,6 +961,7 @@ final class AppStatus {
             Task { @MainActor in
                 self?.refreshFreeRideAlerts(near: fix.coordinate)
                 self?.updateTrackBackLine(near: fix.coordinate)
+                self?.mapViewSource.extendTileCache(near: fix.coordinate)   // a track's corridor
             }
         }
     }
