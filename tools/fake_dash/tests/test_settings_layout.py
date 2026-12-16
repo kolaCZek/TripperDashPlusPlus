@@ -87,7 +87,8 @@ def test_allowance_runs_out_with_a_notice_and_google_comes_back():
     charge = decl_body(pro, "func charge(")
     assert "exhaustedNotice = true" in charge[charge.index("if exhausted, !wasExhausted"):]
     picker = (app / "UI" / "MapPickerView.swift").read_text("utf-8")
-    assert '.alert("Google allowance used up"' in picker and "Pro.shared.resetDate" in picker
+    assert ".modifier(AllowanceAlert())" in picker
+    assert '.alert("Google allowance used up"' in pro and "Pro.shared.resetDate" in pro
     # Running out never rewrites the rider's choice: only chooseMaps (the
     # rider) and a purchase set it, so Google returns with the new period.
     gm = strip_comments((app / "App" / "GoogleMaps.swift").read_text("utf-8"))

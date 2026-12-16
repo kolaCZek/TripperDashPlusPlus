@@ -316,14 +316,7 @@ struct MapPickerView: View {
         } message: { _ in
             Text("Leave blank for an automatic name.")
         }
-        .alert("Google allowance used up", isPresented: Binding(
-            get: { Pro.shared.exhaustedNotice },
-            set: { Pro.shared.exhaustedNotice = $0 }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("You're back on Apple Maps until \(Pro.shared.resetDate.formatted(date: .abbreviated, time: .omitted)), when Google Maps switches back on by itself. A ride in progress finishes on Google.")
-        }
+        .modifier(AllowanceAlert())
         .confirmationDialog("Add to route", isPresented: $showLongPressDialog, titleVisibility: .visible) {
             Button("Add as stop") { commitLongPress(asDestination: false) }
             Button("Set as destination") { commitLongPress(asDestination: true) }
