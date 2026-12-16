@@ -149,6 +149,10 @@ struct StreamingView: View {
             // On the root page so testers find it first time.
             if canExportLog {
                 LogExportSection()
+                // SPIKE #316, never merged.
+                Section {
+                    NavigationLink("Google navigation test") { GoogleNavSpikeView() }
+                }
             }
 
             Section {

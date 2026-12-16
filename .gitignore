@@ -120,3 +120,6 @@ docs/maneuver-glyphs/glyphs_old/
 /loving_it_*.json
 /search_*.json
 /sub_*.json
+
+# ----- Google Maps Platform keys (spike #316) -----
+TripperDashPP/Secrets.xcconfig
