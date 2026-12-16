@@ -85,7 +85,7 @@ struct Waypoint: Identifiable, Hashable, Sendable {
                  isCurrentLocation: false)
     }
 
-    /// Reverse bridge — the final waypoint is the navigation
+    /// Reverse bridge — each leg's end waypoint is the navigation
     /// destination handed to `ActiveNavigator`.
     var asDestination: Destination {
         Destination(id: id,

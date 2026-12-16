@@ -554,8 +554,8 @@ final class ActiveNavLoop {
         mapSource?.setRouteAhead(nav.routeAheadCoordinates)
 
         // 2a. Ride progress bar (feat/route-progress-bar). Push the trip
-        //     fraction only when the rider has opted in; when off, clear it
-        //     so the bar disappears the same tick the toggle flips. The
+        //     fraction only while the bottom row is Route progress; else clear
+        //     it so the bar disappears the same tick the setting flips. The
         //     fraction is a pure read off the navigator (breadcrumb vs.
         //     planned total) — no MapKit work here.
         if settings.bottomRow == .progress {

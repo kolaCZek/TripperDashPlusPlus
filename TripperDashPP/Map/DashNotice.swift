@@ -62,8 +62,8 @@ struct DashNotice: Sendable {
     /// Severity → colour + glyph.
     let level: DashNoticeLevel
 
-    /// How long the notice stays on the dash, in seconds. Clamped to a sane
-    /// band by the renderer.
+    /// How long the notice stays on the dash, in seconds. Clamped to 1…15 s
+    /// by `MapViewSource.showNotice`.
     let duration: TimeInterval
 
     init(text: String, level: DashNoticeLevel, duration: TimeInterval = 4) {

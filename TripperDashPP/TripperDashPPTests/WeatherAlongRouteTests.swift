@@ -411,7 +411,7 @@ struct PickAlongRouteTests {
     }
 
     @Test func riderHazardOutranksNothingElse() {
-        // Warning at rider position stays distance-nil even with clears ahead.
+        // Warning at rider position stays distance-nil even with rain ahead.
         let out = Svc.pickAlongRoute([
             sample(code: 95, dist: 0),          // storm right now
             sample(code: 61, dist: 20_000),     // rain ahead

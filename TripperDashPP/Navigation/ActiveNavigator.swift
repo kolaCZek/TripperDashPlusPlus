@@ -453,7 +453,7 @@ final class ActiveNavigator {
     /// "not moving" for the proximity dwell timer (GPS jitter band).
     private let stationaryJitterThreshold: CLLocationDistance = 8
 
-    // MARK: - Ride progress + coarse traffic-delay gauge (feat/route-progress-bar)
+    // MARK: - Ride progress (feat/route-progress-bar)
 
     /// The WHOLE planned route's distance (metres) captured once when
     /// navigation starts — the denominator for the progress fraction.
@@ -706,7 +706,8 @@ final class ActiveNavigator {
         // up to that boundary ÷ total. The final destination (the end of
         // the last leg) is deliberately excluded — it's the bar's end.
         // Suppressed entirely for a dense plan (an imported/recorded track
-        // staged for navigation carries hundreds of via-points): past the
+        // staged for navigation carries up to `RoutePoint.navigableCap`
+        // via-points): past the
         // planner's editable-list threshold the ticks would smear into an
         // unreadable comb, so we mirror that cutoff and draw none.
         let viaCount = plan.legs.count - 1   // the plan's via-points, not just those ahead

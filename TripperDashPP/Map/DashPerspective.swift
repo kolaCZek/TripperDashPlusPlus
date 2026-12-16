@@ -175,8 +175,8 @@ nonisolated struct DashPerspective: Sendable {
         let w = Int(frame.width), h = Int(frame.height)
         let ax = Double(anchor.x), ay = Double(anchor.y), cx = Double(frame.width) / 2
         // Per-row tap state in raw buffers and scalar sums, no Swift arrays
-        // or SIMD4 subscripts in the per-pixel loop: this runs on the main
-        // actor every 3D frame, and those calls weren't inlined (a 3D frame
+        // or SIMD4 subscripts in the per-pixel loop: this runs in the render
+        // loop every 3D frame, and those calls weren't inlined (a 3D frame
         // took ~0.75 s, the dash fell to ~1 fps).
         let rows = UnsafeMutablePointer<UnsafePointer<UInt8>>.allocate(capacity: 6)   // row0 ×3, row1 ×3
         rows.initialize(repeating: ground, count: 6)

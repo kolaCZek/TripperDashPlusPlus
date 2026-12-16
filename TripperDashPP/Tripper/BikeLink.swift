@@ -206,7 +206,7 @@ final class BikeLink {
     /// returns nil, it does not throw), and the flow still has to unwind
     /// through its catch and close its socket. Until then the abandoned
     /// flow's DashSocket stays alive on the same local port (:2002, allowed
-    /// to coexist via SO_REUSEADDR), racing a brand-new flow's socket for the
+    /// to coexist via SO_REUSEADDR + SO_REUSEPORT), racing a brand-new flow's socket for the
     /// dash's replies. A count, not a flag, so a stale flow unwinding late
     /// can't clear it while a newer flow is still live. Field-tested
     /// 8/2026 (bike switched off/on mid free-ride, Wi-Fi flapping while the
@@ -241,8 +241,8 @@ final class BikeLink {
 
     /// Called on the main actor for each decoded joystick / button event
     /// from the dash (after the wire ack has been sent). AppStatus wires
-    /// this to map zoom, music track skip, skipping the next stop and
-    /// ending the ride. `nil` → events are still acked and
+    /// this to map zoom, music (track skip, play/pause, volume), skipping
+    /// the next stop and ending the ride. `nil` → events are still acked and
     /// logged, just not routed anywhere (e.g. before wiring, or in tests).
     var onButton: ((K1GPacket.DashButton) -> Void)?
 
@@ -1562,8 +1562,8 @@ final class BikeLink {
             if let provider { loop.telemetryProvider = provider }
             await loop.run()
             // `run()` returns on cancellation (clean — disconnect or a
-            // drop we already handled) OR on a send error (the link is
-            // gone and nobody told us yet). Distinguish via the task's
+            // drop we already handled) OR on a send error or RX silence
+            // (the link is gone and nobody told us yet). Distinguish via the task's
             // own cancellation flag: only an UNcancelled return is a real
             // unexpected drop worth reconnecting on.
             guard let self else { return }

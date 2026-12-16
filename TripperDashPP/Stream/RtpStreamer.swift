@@ -7,7 +7,7 @@
 //    FrameSource → H264Encoder → RtpPacketizer → UDP socket on bike:5000
 //
 //  Owns the lifecycle (start/stop), wires the components together, and
-//  publishes live metrics that the AppStatus / StreamingView read.
+//  publishes live metrics that AppStatus reads (`onMetrics`).
 //
 //  Threading: the FrameSource fires its callback (MapViewSource: on the
 //  main actor); the encoder callback runs on a VideoToolbox-managed

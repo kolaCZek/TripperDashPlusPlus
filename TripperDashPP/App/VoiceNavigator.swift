@@ -5,8 +5,8 @@
 //  feat/voice-nav — spoken turn-by-turn guidance.
 //
 //  Speaks maneuver prompts ("In 300 metres, turn right", "Recalculating",
-//  "You have arrived"), plus the speed-camera and optional speed-limit
-//  warnings, through the phone's speaker / connected Bluetooth
+//  "You have arrived"), plus the speed-camera, road-hazard and optional
+//  speed-limit warnings, through the phone's speaker / connected Bluetooth
 //  headset while the rider follows a route. Offline, keyless, account-free
 //  via `AVSpeechSynthesizer` — consistent with the app's keyless
 //  stance (no cloud TTS, no API key).
@@ -81,7 +81,7 @@ final class VoiceNavigator: NSObject {
     /// Priority of a spoken prompt. A higher-priority prompt interrupts a
     /// lower-priority one that is mid-sentence.
     enum Priority: Int, Comparable {
-        case advisory = 0    // speed-limit warning — any prompt cuts it off
+        case advisory = 0    // speed-limit / road-hazard warning — any prompt cuts it off
         case maneuver = 1    // "in 300 m, turn right"
         case critical = 2    // arrival, reroute — always cut through
         static func < (l: Priority, r: Priority) -> Bool { l.rawValue < r.rawValue }

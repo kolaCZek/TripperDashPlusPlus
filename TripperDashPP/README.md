@@ -12,7 +12,7 @@ UI/          SwiftUI views (RootView, MapPickerView, StreamingView, InteractiveM
              PlanningMapView, WaypointListView, EditRouteSheet (mid-ride stop editing), RoutePreferencesView, QuickAccessTiles,
              RouteProgressMap
 Tripper/     K1G control plane — BikeLink, DashSocket (BSD UDP), K1GPacket, K1GConstants, RsaHandshake, HeartbeatLoop,
-             DeviceTelemetry (phone status), CallStateObserver (OEM call card), DashMediaControl (track skip),
+             DeviceTelemetry (phone status), CallStateObserver (OEM call card), DashMediaControl (track skip, play/pause, volume, song details),
              WiFiJoiner (NEHotspotConfiguration AP join), SavedBikesStore (bike garage), String+DashSafe
 Stream/      VideoToolbox H.264 encoder + RTP packetizer — FrameSource, H264Encoder, RtpStreamer, RtpPacketizer
 Map/         OSM raster tile pipeline + BG-safe CGContext frame source

@@ -127,7 +127,7 @@ struct DashPerspectiveTests {
         // z=16 tile baked around the rider (#257), rider on its refresh ring
         // (scaled for latitude), at the zoom where the fine layer is left
         // (edge − hysteresis): covers the flat view in every direction, from
-        // central Europe to the North Cape.
+        // 20°N to the North Cape.
         let pts = footprint(cam(0))
         let grid = MapViewSource.positionGridSide, fine = MapViewSource.fineLayerZoom
         let half = Double(grid * WebMercator.tilePixels) / 2

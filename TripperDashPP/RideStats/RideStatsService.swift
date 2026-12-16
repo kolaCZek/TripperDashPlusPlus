@@ -261,7 +261,8 @@ final class RideStatsService {
     /// Douglas–Peucker reduction here (a 2-hour ride keeps its thousands of
     /// points) so the preview map and GPX export reproduce the real ride
     /// exactly. The reduction to ≤`RoutePoint.navigableCap` via-points is
-    /// applied transiently at navigation time (`beginPlanningFromSavedRoute`),
+    /// applied transiently at road-navigation time (`beginPlanningFromSavedRoute`;
+    /// Follow track draws every point),
     /// where MKDirections needs a sane number of legs. `totalDistanceMeters`
     /// is measured along the full trace.
     func makeSavedRoute(name: String? = nil, now: Date = Date()) -> SavedRoute? {

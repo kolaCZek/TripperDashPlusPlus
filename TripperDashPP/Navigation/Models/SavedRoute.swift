@@ -15,10 +15,11 @@
 //    - `.waypoints` — a handful of standalone <wpt> stops. Every point
 //      is kept; MKDirections routes between them.
 //    - `.track` — a dense <trk>/<rte> trace (potentially thousands of
-//      points). Kept at FULL precision in `points` so the preview map and
-//      GPX export reproduce the real ride; the Douglas–Peucker reduction
-//      to ≤`RoutePoint.navigableCap` via-points is applied transiently at
-//      navigation time (`beginPlanningFromSavedRoute`), NOT at save time.
+//      points). Kept at FULL precision in `points` so the preview map,
+//      GPX export and Follow track (drawn as is, every point) reproduce the
+//      real ride; the Douglas–Peucker reduction to ≤`RoutePoint.navigableCap`
+//      via-points is applied transiently at road-navigation time
+//      (`beginPlanningFromSavedRoute`), NOT at save time.
 //      `totalDistanceMeters` is measured along the trace.
 //
 
@@ -59,7 +60,7 @@ enum RouteKind: String, Codable, Sendable {
     /// Standalone GPX `<wpt>` stops: sparse, every one is a real
     /// destination. Kept as-is.
     case waypoints
-    /// A dense `<trk>`/`<rte>` trace: simplified to via-points.
+    /// A dense `<trk>`/`<rte>` trace: simplified to via-points for road navigation.
     case track
 }
 
@@ -69,7 +70,8 @@ struct SavedRoute: Codable, Identifiable, Hashable, Sendable {
     var name: String
     var kind: RouteKind
     /// Ordered points at full precision. For `.track` the reduction to
-    /// ≤`RoutePoint.navigableCap` happens only at navigation time.
+    /// ≤`RoutePoint.navigableCap` happens only at road-navigation time
+    /// (Follow track uses every point).
     var points: [RoutePoint]
     /// Length measured along the ORIGINAL trace (haversine sum), metres,
     /// without the jumps between recorded segments (`segmentStarts`).
@@ -225,11 +227,13 @@ extension RoutePoint {
     /// Hard cap on navigable via-points for a `.track` route. MKDirections
     /// is called once per leg (point→point), so this bounds the network /
     /// recompute cost. A recorded/imported track keeps its FULL precise
-    /// geometry in `SavedRoute.points` (for the preview map + GPX export);
-    /// this cap is applied only transiently when a track is handed to the
-    /// planner (`beginPlanningFromSavedRoute`), where Douglas–Peucker picks
-    /// the 40 most significant points so MKDirections stays within Apple's
-    /// rate limits while still hugging the original line.
+    /// geometry in `SavedRoute.points` (for the preview map, GPX export and
+    /// Follow track, which draws every point); this cap is applied only
+    /// transiently when a track is handed to the planner
+    /// (`beginPlanningFromSavedRoute`; also a long shared Kurviger route),
+    /// where Douglas–Peucker picks the 40 most significant points so
+    /// MKDirections stays within Apple's rate limits while still hugging the
+    /// original line.
     static let navigableCap = 40
 
     /// Above this many points a route's point list is no longer offered

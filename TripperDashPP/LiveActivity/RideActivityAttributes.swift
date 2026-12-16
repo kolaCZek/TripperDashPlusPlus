@@ -43,8 +43,7 @@ nonisolated struct RideActivityAttributes: ActivityAttributes {
         var distanceText: String
 
         /// Optional secondary line — the multi-stop "<time> to <place>" label
-        /// (the dash's road-name text). nil on a single-destination ride, a
-        /// track route, or without an ETA.
+        /// (the dash's road-name text). nil on a track route or without an ETA.
         var maneuverText: String?
 
         /// Optional ETA clock string honouring 24/12-hour, e.g. `ETA 14:30`.

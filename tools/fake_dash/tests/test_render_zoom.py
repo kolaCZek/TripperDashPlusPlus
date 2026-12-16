@@ -12,7 +12,7 @@ Rider feedback driving these (2026-06):
   - "city map too zoomed out, hard to see where to go" → wider zoom range,
     tighter at low speed.
   - "zoom in as the turn approaches" → maneuverZoomBoost.
-  - "puck too high, push it down so we see more ahead" → forwardBias 0.28.
+  - "puck too high, push it down so we see more ahead" → forwardBiasFraction 0.28.
   - "make the chevron a bit bigger" → puckScale 1.35 (since raised to 1.7).
 """
 

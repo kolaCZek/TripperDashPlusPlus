@@ -18,7 +18,7 @@
 //                      MapViewSource pushing frames to dash.
 //    • .freeRiding  — FreeRideHUD on phone, MapViewSource streaming the
 //                      map to the dash with no route.
-//    • .transitioning — brief blank state (~500 ms) between the above
+//    • .transitioning — brief spinner state (~500 ms) between the above
 //                      so Apple Maps' shared GPU pool drains before we
 //                      swap the live MKMapView <-> the BG tile renderer.
 //

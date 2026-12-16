@@ -5,7 +5,8 @@ Subcommands:
   server          Start the bike emulator (K1G + RTP). Default for Docker.
   button <name>   Send one joystick event to the running server (over IPC).
                   Names: any Button, lowercased (left, right, down, click,
-                  next_track, prev_track, remove_waypoint, exit_nav).
+                  next_track, prev_track, play_pause, volume_up,
+                  volume_down, remove_waypoint, exit_nav).
 
 Configuration via env vars (overridable on the CLI):
   FAKE_DASH_BIND            (default: 0.0.0.0)

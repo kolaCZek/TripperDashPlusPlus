@@ -22,8 +22,9 @@ navigation stack — a saved route is just a pre-seeded `PlannedRoute`.
      a glance before starting;
    - rename it;
    - **Edit** (top-right) to prune or reorder its points (see below);
-   - **Add stop** (waypoint routes with room left under the 20-point
-     editing limit): search for a place, it's added before the end;
+   - **Add stop** (waypoint routes with fewer than 19 points: starting
+     adds your live location, so one slot under the 20-point editing limit
+     stays free): search for a place, it's added before the end;
    - **Export as GPX**, delete it, or **Start navigation**.
 5. **Start navigation** stages a `PlannedRoute` (origin = live GPS) and
    dismisses back to the picker, which shows the normal planning UI.
@@ -233,4 +234,5 @@ Maps can't route (dirt, off-road):
   reroute and ETA. Follow track draws the exact line but has no turns.
 - **Build verification** — the Python mirror suite pins the logic; the
   app itself is built and unit-tested by `xcodebuild test` in
-  `.github/workflows/ios-build.yml` on every push.
+  `.github/workflows/ios-build.yml` on every push except website-, docs-
+  and Markdown-only ones.

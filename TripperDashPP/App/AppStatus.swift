@@ -300,7 +300,7 @@ final class AppStatus {
 
         // Watch `bikeLink.state` so the wakelock follows the link, not
         // just the streamer. When the bike disconnects mid-ride, we
-        // tear the keepers (and the now-pointless streamer) down within
+        // tear the wakelock (and the now-pointless streamer) down within
         // one observation tick — no point burning battery and shoving
         // UDP into a black hole.
         observeBikeLink()
@@ -1064,9 +1064,11 @@ final class AppStatus {
         }
     }
 
-    /// Fetch speed cameras around `center` and hand them to the renderer
+    /// Fetch speed cameras and the `aroundHazardKinds` hazards around `center`
+    /// and hand them to the renderer
     /// ONLY (map overlay, no voice) for free-ride. When the camera toggle is
-    /// off it only clears any stale markers. 6 km half-side square
+    /// off it only clears any stale camera markers (hazards are still fetched
+    /// while a kind is ticked). 6 km half-side square
     /// around the centre — a generous neighbourhood without a huge Overpass
     /// query. MAP ONLY — never handed to `activeNavLoop`, so no camera voice
     /// fires (free-ride has no turn-by-turn).
@@ -1131,16 +1133,16 @@ final class AppStatus {
         mapViewSource.setTileCache(nil)              // free the tiles baked around the rider
     }
 
-    /// Re-evaluate whether the wakelocks should be active. Called any
+    /// Re-evaluate whether the wakelock should be active. Called any
     /// time `keepAwakeWhileStreaming` toggles, the streaming state
     /// changes, the ride intent or a pending Shortcuts request changes, or
-    /// `bikeLink.state` flips. The keepers only burn battery while:
+    /// `bikeLink.state` flips. The wakelock only burns battery while:
     ///   1. user wants screen-off survival, AND
     ///   2. a real (non-demo) dash is connected, with or without a ride, so
     ///      its music controls and phone-status cards keep working with the
     ///      phone locked; or the link is up, reconnecting or coming up for a
-    ///      wanted ride (streaming, `hasStreamingIntent`, `pendingRideRequest`)
-    ///      or a shortcut's own connect (`shortcutConnect`). Otherwise we'd be
+    ///      wanted ride (streaming, `hasStreamingIntent`, `pendingRideRequest`,
+    ///      `pendingFollowTrack`) or a shortcut's own connect (`shortcutConnect`). Otherwise we'd be
     ///      shoving UDP into a black hole and holding the app alive for no
     ///      reason.
     private func applyKeepAwake() {
@@ -1324,7 +1326,7 @@ final class AppStatus {
     // MARK: - Multi-stop planning (feat/route-waypoints)
 
     /// The live multi-stop plan being built in the picker's planning
-    /// mode. nil when not planning. The PlanningMapView + WaypointList
+    /// mode. nil when not planning. The PlanningMapView + WaypointListView
     /// both bind to this same instance; mutating it redraws both.
     var plannedRoute: PlannedRoute? = nil
 
@@ -1686,8 +1688,9 @@ final class AppStatus {
         Task { await recomputeDirtyLegs(plan.allLegIndices, in: plan) }
     }
 
-    /// Why the last GPX / Calimoto import failed; the picker shows it as an
-    /// alert (the dash notice alone is unseen with no bike connected).
+    /// Why the last GPX / Calimoto import failed, or that a share held no
+    /// place or route; the picker shows it as an alert (the dash notice
+    /// alone is unseen with no bike connected).
     var sharedImportError: String? = nil
 
     /// Two coordinates within 150 m of each other (used to detect that a
@@ -2413,8 +2416,8 @@ final class AppStatus {
     // MARK: - Ride alerts (weather pill + speed cameras)
 
     /// Keyless weather provider for the dash weather pill. Owned for the
-    /// app's lifetime so its throttle state + URLSession persist across
-    /// start/stop streaming. Polled (throttled) from `navigatorIngest`
+    /// app's lifetime so its URLSession persists across start/stop streaming
+    /// (`clearWeather()` resets its throttle). Polled (throttled) from `navigatorIngest`
     /// using the rider's live position + the route-ahead polyline.
     @ObservationIgnored private let weatherService = WeatherAlertService()
 
@@ -2621,7 +2624,8 @@ final class AppStatus {
     /// Prefetch speed cameras + average-speed sections along `route` and
     /// hand them to the renderer and the nav loop. Best-effort: a failed or
     /// empty fetch just leaves the map without markers. No-op (and the
-    /// existing markers cleared) when the toggle is off.
+    /// existing markers cleared) when both the camera and the road-hazard
+    /// layers are off.
     ///
     /// `extending: false` (nav start, toggle re-enabled) starts the ride's
     /// set from scratch. `extending: true` (reroute, leg advance, alt
@@ -3138,7 +3142,7 @@ final class AppStatus {
         mapViewSource.bottomRow = row
     }
 
-    // MARK: - Build info (handy in the diagnostics overlay)
+    // MARK: - Build info (shown in Settings → About)
 
     let buildVersion: String = Bundle.main
         .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"

@@ -88,7 +88,7 @@ final class H264Encoder {
     private var pendingForceKeyframe = false
     /// Throttle for noisy `VTCompressionSessionEncodeFrame` errors —
     /// when iOS suspends the app the encoder fails at the frame rate until we
-    /// rebuild the session, and we don't want to spam the log file.
+    /// rebuild the session, and we don't want to spam the log.
     private var consecutiveEncodeErrors = 0
     /// Frames the encoder dropped in a row (callback thread only): the log
     /// gets the first and a count, not one line per frame.
