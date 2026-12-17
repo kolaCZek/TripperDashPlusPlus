@@ -154,7 +154,7 @@ enum GoogleAPIError: LocalizedError {
         switch self {
         case .noKey: "Google Maps isn't available in this build."
         case .quotaExceeded: "Google Maps is over its request limit right now. Try again later, or switch to Apple under Maps in Settings."
-        case .allowanceUsedUp: "The Google allowance is used up (or Pro has ended), so Google can't be used for this any more. Apple Maps takes over from the next search or ride until it resets (the date is under the Maps switch in Settings)."
+        case .allowanceUsedUp: "The Google allowance is used up (or Pro has ended), so Google can't be used for this any more. Apple Maps takes over as soon as no ride is on Google, until it resets (the date is under the Maps switch in Settings)."
         case .http(let code): "Google Maps request failed (\(code))."
         }
     }

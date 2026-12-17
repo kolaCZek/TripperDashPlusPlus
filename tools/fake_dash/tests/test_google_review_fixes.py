@@ -142,12 +142,21 @@ def test_the_used_up_allowance_reaches_the_rider_not_a_generic_error():
     assert "catch let e as GoogleAPIError {\n                        missing = e.localizedDescription" in app   # fuel
     search = decl_body(_src("Navigation", "LocalSearchService.swift"), "func geocode(")
     assert "catch GoogleAPIError.allowanceUsedUp" in search                  # Siri falls back to Apple
+    fall = search[search.index("catch GoogleAPIError.allowanceUsedUp"):]
+    assert "return" not in fall[:fall.index("} catch {")]                     # ... instead of answering nil
 
 
 def test_a_route_cut_to_googles_cap_tells_the_rider():
     app = _src("App", "AppStatus.swift")
     assert "plan.droppedStops = selected.count - navPoints.count" in app       # saved route
-    assert "dropped = max(0, located.count - resolved.count)" in app            # shared route
+    assert "located.filter { $0.name?.isEmpty == false }.count" in app          # shared route: stops, not shaping points
     assert "droppedStops: dropped" in app and "plan.droppedStops = droppedStops" in app
     picker = _src("UI", "MapPickerView.swift")
     assert "plan.droppedStops > 0" in picker and "were left out" in picker
+    assert "MapProvider.current == .google" in picker[picker.index("plan.droppedStops > 0"):picker.index("were left out")]
+
+
+def test_start_routes_a_plan_of_the_other_engine_again_instead_of_opening_google():
+    start = decl_body(_src("UI", "MapPickerView.swift"), "private func startNavigation(")
+    assert "($0.selected?.google != nil) != (MapProvider.current == .google)" in start
+    assert start.index("recomputeDirtyLegs(plan.allLegIndices") < start.index("bikeLink.connect()")

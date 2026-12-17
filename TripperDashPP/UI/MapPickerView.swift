@@ -907,8 +907,9 @@ struct MapPickerView: View {
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(.regularMaterial, in: Capsule())
             .padding(.top, 8)
-        } else if let plan = status.plannedRoute, plan.droppedStops > 0, status.planError == nil {
-            Label("Google navigates up to \(RoutePoint.navigableCap) stops: \(plan.droppedStops) of this route's stops were left out.",
+        } else if let plan = status.plannedRoute, plan.droppedStops > 0, status.planError == nil,
+                  MapProvider.current == .google {
+            Label("Google navigates a limited number of stops: \(plan.droppedStops) of this route's stops were left out.",
                   systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote)
                 .foregroundStyle(.orange)
@@ -1673,6 +1674,13 @@ struct MapPickerView: View {
               let firstLeg = first.route?.polyline
                 ?? (first.google != nil ? MKPolyline(coordinates: first.coordinates, count: first.coordinates.count) : nil)
         else { return }
+        // A plan of the other engine (the allowance ran out, or the rider
+        // switched Maps) is routed again first: Start must not open a paid
+        // Google session against the rider's current choice.
+        if plan.legs.contains(where: { ($0.selected?.google != nil) != (MapProvider.current == .google) }) {
+            Task { await status.recomputeDirtyLegs(plan.allLegIndices, in: plan) }
+            return
+        }
         // Connect-first invariant: navigation is projection onto the dash,
         // so starting it with no link is meaningless. The UI only shows
         // "Start navigation" while `.connected`, but guard here too in case
