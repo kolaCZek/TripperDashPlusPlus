@@ -228,7 +228,7 @@ private struct FairUseText: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Fair use").font(.headline)
             Text("Google charges me for every search, route and navigation. As a single developer of a free app I can't pay that out of my own pocket, so each subscription includes a Google allowance:")
-            Text("• About 15 rides a month to one destination, or about 5 with three stops. A GPX track counts like a ride with up to 10 stops.")
+            Text("• About 12 rides a month to one destination, or about 5 with three stops. A GPX track counts like a ride with up to 10 stops.")
             if testFlight { Text("• TestFlight: about 5 rides a week.") }
             Text("When it runs out, TripperDash++ tells you and uses Apple Maps until the allowance resets (the date is under the Maps switch in Settings), then switches back to Google by itself. A ride already on Google finishes on Google.")
         }
