@@ -1611,9 +1611,8 @@ final class AppStatus {
                 let located = resolved.compactMap { r in r.coordinate.map { RoutePoint(coordinate: $0, name: r.name) } }
                 resolved = GPXGeometry.reduce(located, cap: RoutePoint.navigableCap, hardCap: MapProvider.current == .google)
                     .map { ResolvedWaypoint(coordinate: $0.coordinate, name: $0.name) }
-                // Shaping points aren't stops: only named ones count (Apple keeps them all).
-                dropped = located.filter { $0.name?.isEmpty == false }.count
-                    - resolved.filter { $0.name?.isEmpty == false }.count
+                // Only Google's cap cuts real points; Apple's reduce keeps every named one.
+                if MapProvider.current == .google { dropped = located.count - resolved.count }
             }
             // Build a stop for each shared waypoint. A stop with coordinates
             // is used as-is; a name-only stop (Google's route share carries

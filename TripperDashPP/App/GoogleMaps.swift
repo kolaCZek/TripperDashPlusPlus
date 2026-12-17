@@ -74,7 +74,7 @@ enum GoogleMaps {
     static func request(_ url: URL, json: [String: Any]? = nil, fieldMask: String? = nil) async throws -> Data {
         guard let key = apiKey else { throw GoogleAPIError.noKey }
         // The ride-in-progress rule in `MapProvider.current` keeps Google for
-        // a ride already started; this is what stops it paying for new calls
+        // a ride already started; this is what stops new calls
         // (edit route, search, fuel) once the allowance is spent.
         guard Pro.shared.googleAllowed else { throw GoogleAPIError.allowanceUsedUp }
         var url = url
@@ -111,7 +111,7 @@ enum GoogleMaps {
         if path.hasSuffix(":autocomplete") { return 0.00283 }
         if path.hasSuffix(":searchText") || path.hasSuffix(":searchNearby") { return 0.032 }
         if path.contains("/geocode/") { return 0.005 }
-        return 0.025   // Place Details Enterprise + Atmosphere: what a session-ending call bills, whatever the fields
+        return 0.025   // Place Details Enterprise + Atmosphere: session-ending call, whatever the fields
     }
 
     /// One Navigation SDK destination (Navigation Request SKU).

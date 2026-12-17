@@ -265,7 +265,10 @@ final class RoutingService {
 
         // One engine for the whole plan: a leg's Google call can spend the
         // allowance, which must not turn the remaining legs into Apple ones.
-        let provider = MapProvider.current
+        // A plan that already has Apple legs stays on Apple even when Google
+        // is the engine now: its stops were not cut to Google's cap.
+        let provider: MapProvider = plan.legs.contains { $0.selected.map { $0.google == nil } ?? false }
+            ? .apple : MapProvider.current
         // A leg of the other engine is emptied and every leg is computed again:
         // a leg that then fails can't be started on its old engine (an empty
         // leg keeps `isComputed` false, so Start stays off).

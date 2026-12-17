@@ -29,7 +29,7 @@ def test_google_reroute_syncs_the_plan_before_the_hook():
 def test_a_plan_is_computed_on_one_engine_and_an_apple_leg_ends_the_sdk_session():
     routing = _src("Navigation", "RoutingService.swift")
     body = decl_body(routing, "func recompute(_ plan: PlannedRoute,")
-    assert body.index("let provider = MapProvider.current") < body.index("for i in dirty")
+    assert body.index("let provider: MapProvider =") < body.index("for i in dirty")
     nav = _src("Navigation", "ActiveNavigator.swift")
     adv = decl_body(nav, "private func advanceToNextLeg(")
     assert "endGoogleGuidance()" in adv[adv.index("guard let route = leg.selected?.route"):]
@@ -149,14 +149,20 @@ def test_the_used_up_allowance_reaches_the_rider_not_a_generic_error():
 def test_a_route_cut_to_googles_cap_tells_the_rider():
     app = _src("App", "AppStatus.swift")
     assert "plan.droppedStops = selected.count - navPoints.count" in app       # saved route
-    assert "located.filter { $0.name?.isEmpty == false }.count" in app          # shared route: stops, not shaping points
+    assert "if MapProvider.current == .google { dropped = located.count - resolved.count }" in app   # Apple: always 0
     assert "droppedStops: dropped" in app and "plan.droppedStops = droppedStops" in app
     picker = _src("UI", "MapPickerView.swift")
     assert "plan.droppedStops > 0" in picker and "were left out" in picker
-    assert "MapProvider.current == .google" in picker[picker.index("plan.droppedStops > 0"):picker.index("were left out")]
 
 
-def test_start_routes_a_plan_of_the_other_engine_again_instead_of_opening_google():
+def test_start_routes_google_legs_again_on_apple_and_then_starts():
     start = decl_body(_src("UI", "MapPickerView.swift"), "private func startNavigation(")
-    assert "($0.selected?.google != nil) != (MapProvider.current == .google)" in start
+    assert "MapProvider.current == .apple, plan.legs.contains(where: { $0.selected?.google != nil })" in start
+    # the flag of an auto-start is spent before this runs: it must start itself after the re-route
+    assert "if status.plannedRoute === plan, plan.isComputed { startNavigation(plan: plan) }\n            }\n            return" in start
     assert start.index("recomputeDirtyLegs(plan.allLegIndices") < start.index("bikeLink.connect()")
+
+
+def test_a_plan_with_apple_legs_stays_on_apple_when_google_is_current():
+    rs = _src("Navigation", "RoutingService.swift")
+    assert "$0.selected.map { $0.google == nil } ?? false" in rs and "? .apple : MapProvider.current" in rs
