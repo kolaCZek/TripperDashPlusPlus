@@ -58,7 +58,7 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         } else if let waypoint = GMSNavigationWaypoint(location: destination.coordinate, title: destination.name) {
             nav.setDestinations([waypoint], completionHandler: done)
         }
-        if !isRetry { Pro.shared.charge(GoogleMaps.navigationDestinationPrice) }
+        Pro.shared.charge(GoogleMaps.navigationDestinationPrice)   // a retry may be billed again
         log.info("setDestinations to \(destination.name, privacy: .public) token=\(routeToken != nil, privacy: .public) twoWheeler=\(twoWheeler, privacy: .public)")
     }
 

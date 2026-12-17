@@ -462,7 +462,7 @@ enum GPXGeometry {
     ///
     /// Returns the kept points in original order. Fresh UUIDs are NOT
     /// minted — the original RoutePoint identities are preserved.
-    static func reduce(_ points: [RoutePoint], cap: Int) -> [RoutePoint] {
+    static func reduce(_ points: [RoutePoint], cap: Int, hardCap: Bool = false) -> [RoutePoint] {
         guard points.count > cap, cap >= 2 else { return points }
 
         // Indices that must survive: endpoints + named points.
@@ -474,10 +474,12 @@ enum GPXGeometry {
         // If the forced set alone already meets/exceeds the cap, just
         // take the forced points (endpoints + names) in order — we can't
         // honour the cap AND keep every named point, and names win.
+        // `hardCap` (Google: every leg is billed) trims evenly instead.
         if forced.count >= cap {
-            return points.enumerated()
+            let named = points.enumerated()
                 .filter { forced.contains($0.offset) }
                 .map { $0.element }
+            return hardCap ? evenlySample(named, cap: cap) : named
         }
 
         var epsilon = 10.0  // metres

@@ -493,7 +493,7 @@ class KurvigerTests(unittest.TestCase):
         # force-kept by reduce, shaping points come unnamed from parseKurviger.
         self.assertIn("if resolved.count > RoutePoint.navigableCap {", app)
         self.assertIn("RoutePoint(coordinate: $0, name: r.name)", app)
-        self.assertIn("GPXGeometry.reduce(located, cap: RoutePoint.navigableCap)", app)
+        self.assertIn("GPXGeometry.reduce(located, cap: RoutePoint.navigableCap, hardCap: MapProvider.current == .google)", app)
 
 
 class CalimotoTests(unittest.TestCase):

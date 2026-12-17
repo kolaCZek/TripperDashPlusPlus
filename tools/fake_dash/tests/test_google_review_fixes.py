@@ -78,3 +78,33 @@ def test_editing_a_saved_route_never_spends_google_calls():
     d = _src("UI", "Navigation", "SavedRouteDetailView.swift")
     body = decl_body(d, "private func refreshRoadDistance(")
     assert "provider: .apple" in body
+
+
+def test_every_google_rest_call_checks_the_allowance_first():
+    # A ride on Google keeps its engine, so the gate has to sit in the one helper.
+    req = decl_body(_src("App", "GoogleMaps.swift"), "static func request(")
+    assert req.index("guard Pro.shared.googleAllowed else { throw GoogleAPIError.allowanceUsedUp }") \
+        < req.index("URLSession.shared.data")
+
+
+def test_a_retried_destination_and_place_details_are_counted_at_what_google_bills():
+    g = _src("Navigation", "GoogleGuidance.swift")
+    assert "if !isRetry" not in g and "Pro.shared.charge(GoogleMaps.navigationDestinationPrice)" in g
+    assert "return 0.025" in decl_body(_src("App", "GoogleMaps.swift"), "static func price(")
+
+
+def test_the_count_follows_the_apple_id_through_icloud_keychain():
+    pro = _src("App", "Pro.swift")
+    assert "kSecAttrSynchronizable as String: kSecAttrSynchronizableAny" in pro   # finds old unsynced items too
+    assert "add[kSecAttrSynchronizable as String] = true" in pro
+
+
+def test_google_caps_stop_lists_and_named_points_too():
+    app = _src("App", "AppStatus.swift")
+    assert "route.kind == .track || google" in app and "hardCap: google" in app
+    assert "hardCap: MapProvider.current == .google" in app    # shared Kurviger route
+    from tests.gpx_geometry_mirror import Pt, reduce
+    pts = [Pt(50 + i * 0.001, 14.0, f"p{i}") for i in range(50)]
+    assert len(reduce(pts, 10)) == 50                  # Apple: names win
+    out = reduce(pts, 10, hard_cap=True)               # Google: every leg is billed
+    assert len(out) == 10 and out[0] is pts[0] and out[-1] is pts[-1]

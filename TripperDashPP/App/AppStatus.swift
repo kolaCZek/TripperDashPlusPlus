@@ -1389,8 +1389,10 @@ final class AppStatus {
         // saved route's own `points` stay untouched (preview map + GPX keep
         // full precision). `.waypoints` routes are already sparse real
         // stops — never reduced.
-        let navPoints = route.kind == .track
-            ? GPXGeometry.reduce(selected, cap: RoutePoint.navigableCap)
+        // Google bills every leg, so its cap also holds for stop lists.
+        let google = MapProvider.current == .google
+        let navPoints = route.kind == .track || google
+            ? GPXGeometry.reduce(selected, cap: RoutePoint.navigableCap, hardCap: google)
             : selected
         guard navPoints.count >= 1 else { return nil }
 
@@ -1604,7 +1606,7 @@ final class AppStatus {
             // real stops (parseKurviger leaves shaping points unnamed).
             if resolved.count > RoutePoint.navigableCap {
                 let located = resolved.compactMap { r in r.coordinate.map { RoutePoint(coordinate: $0, name: r.name) } }
-                resolved = GPXGeometry.reduce(located, cap: RoutePoint.navigableCap)
+                resolved = GPXGeometry.reduce(located, cap: RoutePoint.navigableCap, hardCap: MapProvider.current == .google)
                     .map { ResolvedWaypoint(coordinate: $0.coordinate, name: $0.name) }
             }
             // Build a stop for each shared waypoint. A stop with coordinates
