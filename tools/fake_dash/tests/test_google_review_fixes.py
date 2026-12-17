@@ -124,7 +124,9 @@ def test_a_synced_count_never_takes_the_count_back():
     assert "max(localSpent," in load and "max(yearSpent, localYear)" in load
     assert load.index("localSpent = spentNow") < load.index("period = key")   # read before the key moves
     write = decl_body(pro, "static func keychainWrite(")
-    assert write.index("SecItemDelete(") < write.index("SecItemUpdate(")   # the old unsynced item goes
+    # the synced item is written first; the old unsynced one goes only after that succeeded
+    assert write.index("SecItemAdd(") < write.index("SecItemDelete(")
+    assert "if status == errSecSuccess" in write[write.index("SecItemAdd("):write.index("SecItemDelete(")]
 
 
 def test_a_plan_never_keeps_a_leg_of_the_other_engine():
@@ -140,3 +142,12 @@ def test_the_used_up_allowance_reaches_the_rider_not_a_generic_error():
     assert "catch let e as GoogleAPIError {\n                        missing = e.localizedDescription" in app   # fuel
     search = decl_body(_src("Navigation", "LocalSearchService.swift"), "func geocode(")
     assert "catch GoogleAPIError.allowanceUsedUp" in search                  # Siri falls back to Apple
+
+
+def test_a_route_cut_to_googles_cap_tells_the_rider():
+    app = _src("App", "AppStatus.swift")
+    assert "plan.droppedStops = selected.count - navPoints.count" in app       # saved route
+    assert "dropped = max(0, located.count - resolved.count)" in app            # shared route
+    assert "droppedStops: dropped" in app and "plan.droppedStops = droppedStops" in app
+    picker = _src("UI", "MapPickerView.swift")
+    assert "plan.droppedStops > 0" in picker and "were left out" in picker

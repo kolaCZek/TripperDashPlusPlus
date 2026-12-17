@@ -195,11 +195,10 @@ final class Pro {
 
     private nonisolated static func keychainWrite(_ value: String, account: String) {
         let data = Data(value.utf8)
-        // An item an earlier build stored without sync: drop it, the value is
-        // written below as a synced one (two items would be read at random).
-        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account,
-                       kSecAttrSynchronizable as String: false] as CFDictionary)
-        if SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecItemNotFound {
+        let synced = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account,
+                      kSecAttrSynchronizable as String: true] as CFDictionary
+        var status = SecItemUpdate(synced, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
             var add = query(account)
             add[kSecValueData as String] = data
             // Leg advances charge with the phone locked mid-ride.
@@ -207,7 +206,13 @@ final class Pro {
             // iCloud Keychain: the subscription is per Apple ID, so a second
             // phone on it shares the count (partial: needs iCloud Keychain on).
             add[kSecAttrSynchronizable as String] = true
-            SecItemAdd(add as CFDictionary, nil)
+            status = SecItemAdd(add as CFDictionary, nil)
+        }
+        // An item an earlier build stored without sync goes only once the synced
+        // one is safe (two items would be read at random; a failed add keeps it).
+        if status == errSecSuccess {
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account,
+                           kSecAttrSynchronizable as String: false] as CFDictionary)
         }
     }
 }

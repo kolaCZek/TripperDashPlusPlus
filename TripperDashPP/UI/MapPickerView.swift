@@ -907,6 +907,14 @@ struct MapPickerView: View {
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(.regularMaterial, in: Capsule())
             .padding(.top, 8)
+        } else if let plan = status.plannedRoute, plan.droppedStops > 0, status.planError == nil {
+            Label("Google navigates up to \(RoutePoint.navigableCap) stops: \(plan.droppedStops) of this route's stops were left out.",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote)
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.top, 8)
         } else if let err = status.planError {
             Label(err, systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote)

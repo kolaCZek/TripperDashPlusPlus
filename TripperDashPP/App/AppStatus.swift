@@ -1412,6 +1412,7 @@ final class AppStatus {
         }
 
         let plan = PlannedRoute(waypoints: [origin] + routeWaypoints)
+        if route.kind == .waypoints { plan.droppedStops = selected.count - navPoints.count }
         // Track via-points are shape, not stops → HUD presents start→finish.
         plan.isTrack = (route.kind == .track)
         plan.isFromLibrary = true
@@ -1605,10 +1606,12 @@ final class AppStatus {
             // a GPX track. `reduce` keeps named points (Kurviger's real stops;
             // parseKurviger leaves shaping points unnamed) unless Google's cap
             // is lower than their number.
+            var dropped = 0
             if resolved.count > RoutePoint.navigableCap {
                 let located = resolved.compactMap { r in r.coordinate.map { RoutePoint(coordinate: $0, name: r.name) } }
                 resolved = GPXGeometry.reduce(located, cap: RoutePoint.navigableCap, hardCap: MapProvider.current == .google)
                     .map { ResolvedWaypoint(coordinate: $0.coordinate, name: $0.name) }
+                dropped = max(0, located.count - resolved.count)
             }
             // Build a stop for each shared waypoint. A stop with coordinates
             // is used as-is; a name-only stop (Google's route share carries
@@ -1658,7 +1661,7 @@ final class AppStatus {
                Self.isSameSpot(stops[0].coordinate, fix) {
                 stops.removeFirst()
             }
-            stagePlan(to: stops, replay: replay)
+            stagePlan(to: stops, replay: replay, droppedStops: dropped)
             return true
         }
     }
@@ -1732,7 +1735,7 @@ final class AppStatus {
     /// Stage a `PlannedRoute` from the live location through the given stops
     /// and kick off leg routing. Shared by the coordinate and geocoded-name
     /// paths so both behave identically.
-    private func stagePlan(to stops: [Waypoint], replay: Bool = false) {
+    private func stagePlan(to stops: [Waypoint], replay: Bool = false, droppedStops: Int = 0) {
         let shared = ShareResolution.waypoints(stops.map { ResolvedWaypoint(coordinate: $0.coordinate, name: $0.name) })
         // A ride may have started while the shared name was geocoding.
         guard !rideActive else {
@@ -1749,6 +1752,7 @@ final class AppStatus {
             ?? stops[0].coordinate
         let origin = Waypoint.currentLocation(originCoord)
         let plan = PlannedRoute(waypoints: [origin] + stops)
+        plan.droppedStops = droppedStops
         plannedRoute = plan
         pendingSearchHint = nil
         Task { await recomputeDirtyLegs(plan.allLegIndices, in: plan) }
