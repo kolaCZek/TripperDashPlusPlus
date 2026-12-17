@@ -39,7 +39,7 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
 
     /// Guide to `destination`, on `routeToken` when given (the planned
     /// alternative), else on Google's own route from here.
-    func route(to destination: Destination, routeToken: String?, twoWheeler: Bool, isRetry: Bool = false) {
+    func route(to destination: Destination, routeToken: String?, twoWheeler: Bool) {
         guard let nav = startSession() else {
             log.error("no Navigation SDK session (terms not accepted?)")
             fail("Google navigation couldn't start. Check Google's terms under Maps in Settings, or switch to Apple.")
@@ -103,7 +103,7 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         guard status == .OK else {
             // A rejected token: once more on Google's own route from here.
             if let p = pending, p.token != nil {
-                route(to: p.destination, routeToken: nil, twoWheeler: p.twoWheeler, isRetry: true)
+                route(to: p.destination, routeToken: nil, twoWheeler: p.twoWheeler)
             } else {
                 fail("Google couldn't find a route. Check your connection or switch to Apple.")
             }

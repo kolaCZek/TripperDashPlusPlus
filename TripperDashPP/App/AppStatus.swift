@@ -1388,12 +1388,12 @@ final class AppStatus {
         // via-points HERE, at navigation time, with Douglas–Peucker. The
         // saved route's own `points` stay untouched (preview map + GPX keep
         // full precision). `.waypoints` routes are already sparse real
-        // stops — never reduced.
-        // Google bills every leg, so its cap also holds for stop lists.
+        // stops — never reduced, except in Google mode (every leg is billed):
+        // evenly sampled down to the cap.
         let google = MapProvider.current == .google
-        let navPoints = route.kind == .track || google
+        let navPoints = route.kind == .track
             ? GPXGeometry.reduce(selected, cap: RoutePoint.navigableCap, hardCap: google)
-            : selected
+            : google ? GPXGeometry.evenlySample(selected, cap: RoutePoint.navigableCap) : selected
         guard navPoints.count >= 1 else { return nil }
 
         let originCoord = locationService.lastFix?.coordinate
@@ -1602,8 +1602,9 @@ final class AppStatus {
         case .waypoints(var resolved):
             // A long Kurviger route (kurv.gr/LbLaJ: 50 points) is one
             // MKDirections call per leg and Apple throttles them: thin it like
-            // a GPX track. `reduce` always keeps named points, i.e. Kurviger's
-            // real stops (parseKurviger leaves shaping points unnamed).
+            // a GPX track. `reduce` keeps named points (Kurviger's real stops;
+            // parseKurviger leaves shaping points unnamed) unless Google's cap
+            // is lower than their number.
             if resolved.count > RoutePoint.navigableCap {
                 let located = resolved.compactMap { r in r.coordinate.map { RoutePoint(coordinate: $0, name: r.name) } }
                 resolved = GPXGeometry.reduce(located, cap: RoutePoint.navigableCap, hardCap: MapProvider.current == .google)
@@ -2044,6 +2045,7 @@ final class AppStatus {
                 if case RoutingError.onlyRoadsClosedToMotorcycles = error {
                     return "\(error.localizedDescription) Your current route is unchanged."
                 }
+                if let e = error as? GoogleAPIError { return "\(e.localizedDescription) Your current route is unchanged." }
                 return "Couldn't find a route to \(dest). Your current route is unchanged."
             }
             guard isLive(), await nav.replacePlan(plan) else {
@@ -2147,6 +2149,8 @@ final class AppStatus {
                             : activeNavigator.routeAheadCoordinates
                         dest = try await LocalSearchService.nearestFuel(to: fix.coordinate, along: route)
                         missing = "No fuel station nearby."
+                    } catch let e as GoogleAPIError {
+                        missing = e.localizedDescription
                     } catch {
                         missing = "Couldn't search for fuel stations. Check your connection."
                     }

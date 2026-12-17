@@ -458,7 +458,7 @@ enum GPXGeometry {
     ///   2. First + last point are ALWAYS retained.
     ///   3. Any point carrying a GPX `<name>` is force-kept (riders name
     ///      the stops that matter — a fuel halt, a viewpoint), so a named
-    ///      via never gets simplified away.
+    ///      via never gets simplified away (unless `hardCap`, Google mode).
     ///
     /// Returns the kept points in original order. Fresh UUIDs are NOT
     /// minted — the original RoutePoint identities are preserved.

@@ -295,6 +295,13 @@ final class RoutingService {
                 log.error("Leg \(i) recompute timed out — failing the remaining legs")
                 failed += dirty.drop(while: { $0 != i })
                 break
+            } catch GoogleAPIError.allowanceUsedUp {
+                // A leg spent the allowance. Planning: the whole plan again on
+                // Apple (one engine per plan). A ride stays on Google: say why.
+                guard MapProvider.current == .apple else { throw GoogleAPIError.allowanceUsedUp }
+                try await recompute(plan, dirtyLegIndices: plan.allLegIndices, preferences: preferences,
+                                    timeout: timeout, isStillLive: isStillLive)
+                return
             } catch RoutingError.onlyRoadsClosedToMotorcycles(let road) {
                 // Not a connectivity problem: tell the rider why.
                 log.error("Leg \(i) has no route open to motorcycles (\(road, privacy: .public))")

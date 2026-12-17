@@ -44,7 +44,7 @@ def test_allowance_of_an_earlier_period_is_not_spent():
 def test_a_failed_google_route_retries_without_the_token_then_tells_the_rider():
     g = _src("Navigation", "GoogleGuidance.swift")
     body = decl_body(g, "private func routeSet(")
-    assert "routeToken: nil, twoWheeler: p.twoWheeler, isRetry: true" in body
+    assert "routeToken: nil, twoWheeler: p.twoWheeler)" in body
     assert "fail(" in body
     nav = decl_body(g, "func navigatorDidChangeRoute(")
     assert nav.index("guard let path") < nav.index("self.awaitingFirstRoute = false")
@@ -101,10 +101,26 @@ def test_the_count_follows_the_apple_id_through_icloud_keychain():
 
 def test_google_caps_stop_lists_and_named_points_too():
     app = _src("App", "AppStatus.swift")
-    assert "route.kind == .track || google" in app and "hardCap: google" in app
+    assert "hardCap: google" in app and "GPXGeometry.evenlySample(selected, cap: RoutePoint.navigableCap)" in app
+    assert "hardCap ? evenlySample(named, cap: cap) : named" in _src("Navigation", "GPXParser.swift")
     assert "hardCap: MapProvider.current == .google" in app    # shared Kurviger route
     from tests.gpx_geometry_mirror import Pt, reduce
     pts = [Pt(50 + i * 0.001, 14.0, f"p{i}") for i in range(50)]
     assert len(reduce(pts, 10)) == 50                  # Apple: names win
     out = reduce(pts, 10, hard_cap=True)               # Google: every leg is billed
     assert len(out) == 10 and out[0] is pts[0] and out[-1] is pts[-1]
+
+
+def test_an_allowance_spent_mid_plan_moves_the_whole_plan_to_apple():
+    body = decl_body(_src("Navigation", "RoutingService.swift"), "func recompute(_ plan: PlannedRoute,")
+    c = body[body.index("catch GoogleAPIError.allowanceUsedUp"):]
+    assert "guard MapProvider.current == .apple else { throw GoogleAPIError.allowanceUsedUp }" in c
+    assert "dirtyLegIndices: plan.allLegIndices" in c
+
+
+def test_a_synced_count_never_takes_the_count_back():
+    pro = _src("App", "Pro.swift")
+    load = decl_body(pro, "private func loadSpent(")
+    assert "max(localSpent," in load and "max(yearSpent, localYear)" in load
+    write = decl_body(pro, "static func keychainWrite(")
+    assert write.index("SecItemDelete(") < write.index("SecItemUpdate(")   # the old unsynced item goes

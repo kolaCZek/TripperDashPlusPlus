@@ -154,7 +154,7 @@ enum GoogleAPIError: LocalizedError {
         switch self {
         case .noKey: "Google Maps isn't available in this build."
         case .quotaExceeded: "Google Maps is over its request limit right now. Try again later, or switch to Apple under Maps in Settings."
-        case .allowanceUsedUp: "Your Google allowance is used up. TripperDash++ uses Apple Maps until it resets (the date is under the Maps switch in Settings)."
+        case .allowanceUsedUp: "Google isn't available: the allowance is used up (or Pro has ended), so this ride can't be changed on Google. Apple Maps takes over from the next ride until it resets (the date is under the Maps switch in Settings)."
         case .http(let code): "Google Maps request failed (\(code))."
         }
     }
