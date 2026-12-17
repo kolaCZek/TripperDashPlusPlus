@@ -130,7 +130,7 @@ def test_followed_track_bakes_its_corridor_ahead_of_the_rider_like_navigation():
     # A miss bakes nothing (the mirror below models the snap itself).
     assert "guard let snappedOffset = riderOffset(near: coord) else { return }" in decl_body(cache, "func extend(")
     # The anchor list takes a polyline: navigation passes its route's.
-    assert cache.count("computeAllAnchors(for: route.polyline)") == 2
+    assert cache.count("computeAllAnchors(for: route)") == 2
     app = _src("App/AppStatus.swift")
     install = decl_body(app, "private func installFreeRideContent()")
     assert "following: track.count > 1 ? track : nil" in install

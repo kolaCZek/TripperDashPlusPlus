@@ -103,7 +103,9 @@ The importer (`GPXImporter.parse`) picks ONE geometry, by priority:
 - The FULL point set is saved at import (preview map + GPX export keep
   full precision). A `.track` is reduced to ≤40 via-points
   (`RoutePoint.navigableCap`, Douglas–Peucker) only transiently when it
-  is handed to the planner (`beginPlanningFromSavedRoute`).
+  is handed to the planner (`beginPlanningFromSavedRoute`). In Google mode
+  the cap is 10 (`navigableCap`): every leg is a route request plus a
+  navigation request.
 - Named points (`<name>` inside a `<wpt>`/`<rtept>`) are **force-kept**
   through that reduction — a rider-named fuel stop or viewpoint never gets
   simplified away.

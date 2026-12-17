@@ -73,6 +73,42 @@ struct StreamingView: View {
         }
     }
 
+    @State private var showPaywall = false
+
+    /// Apple, or Google when nothing has to be asked first, is set in the
+    /// same pass as the tap: a Task here made the segmented control slide to
+    /// the new segment, snap back to the old value and slide again.
+    private func pickMaps(_ provider: MapProvider) {
+        if provider == .apple || (Pro.shared.googleAllowed && GoogleMaps.termsAccepted) {
+            status.dashNavSettings.mapProvider = provider
+        } else {
+            Task { await chooseMaps(provider) }
+        }
+    }
+
+    private func chooseMaps(_ provider: MapProvider) async {
+        if provider == .google {
+            guard Pro.shared.isActive else { showPaywall = true; return }
+            guard !Pro.shared.exhausted, await GoogleMaps.acceptTerms() else { return }
+        }
+        status.dashNavSettings.mapProvider = provider
+    }
+
+    /// The rider's choice, so tapping Apple while the allowance is spent
+    /// sticks; during a ride, the engine it runs on.
+    private var shownMaps: MapProvider {
+        if status.activeNavigator.isNavigating { return MapProvider.current }
+        return status.dashNavSettings.mapProvider == .google && Pro.shared.isActive ? .google : .apple
+    }
+
+    private var mapsFooter: String {
+        let pro = Pro.shared
+        if pro.isActive, pro.exhausted {
+            return "This period's Google allowance is used up until \(pro.resetDate.formatted(date: .abbreviated, time: .omitted))."
+        }
+        return "Google (TripperDash++ Pro): place search, routes and turn-by-turn from Google Maps. The dash map stays OpenStreetMap. Can't be changed while navigating."
+    }
+
     /// A category row: icon and name, the current setting on the trail.
     private func categoryRow(_ title: String, icon: String, value: String) -> some View {
         LabeledContent {
@@ -144,11 +180,42 @@ struct StreamingView: View {
                 }
             }
 
+            // Apple / Google (#316). Google needs TripperDash++ Pro: without
+            // it, picking Google opens the paywall and the choice stays Apple.
+            if GoogleMaps.apiKey != nil {
+                Section {
+                    Picker("Maps", selection: Binding(
+                        get: { shownMaps },
+                        set: { pickMaps($0) }
+                    )) {
+                        ForEach(MapProvider.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(status.activeNavigator.isNavigating)
+                    if Pro.shared.isActive { AllowanceBar() }
+                } header: {
+                    Text("Maps")
+                } footer: {
+                    Text(mapsFooter)
+                }
+            }
+
             // Debug and TestFlight builds only, never the App Store: the log
             // carries destination and street names and Wi-Fi network names.
             // On the root page so testers find it first time.
             if canExportLog {
                 LogExportSection()
+            }
+
+            if GoogleMaps.apiKey != nil {
+                Section {
+                    NavigationLink {
+                        ProSettings()
+                    } label: {
+                        categoryRow("TripperDash++ Pro", icon: "star.circle",
+                                    value: Pro.shared.plan.map(ProSettings.label) ?? "")
+                    }
+                }
             }
 
             Section {
@@ -173,6 +240,7 @@ struct StreamingView: View {
         }
         .navigationTitle("Settings")
         .task { canExportLog = await LogExportSection.isAvailable() }
+        .sheet(isPresented: $showPaywall) { ProPaywall() }
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAddBike) {
             AddBikeSheet { name, ssid in
@@ -195,9 +263,24 @@ struct StreamingView: View {
 /// Settings → Map.
 private struct MapSettings: View {
     @Environment(AppStatus.self) private var status
+    #if DEBUG
+    @AppStorage("googleSimulateDrive") private var googleSimulate = false
+    #endif
 
     var body: some View {
         Form {
+            // The Apple / Google switch is on the root page (#316).
+            if MapProvider.current == .google {
+                Section("Google Maps") {
+                    // Google's terms: the rider must reach them from the app.
+                    Link("Google Maps Terms of Service", destination: URL(string: "https://maps.google.com/help/terms_maps/")!)
+                    Link("Google Privacy Policy", destination: URL(string: "https://policies.google.com/privacy")!)
+                    #if DEBUG
+                    Toggle("Simulate the drive (Debug)", isOn: $googleSimulate)
+                    #endif
+                }
+            }
+
             Section {
                 Picker("Appearance", selection: Binding(
                     get: { status.mapStyleSettings.mode },
@@ -458,7 +541,7 @@ private struct NavigationSettings: View {
             } header: {
                 Text("Live traffic")
             } footer: {
-                Text("While navigating, checks Apple Maps traffic and switches to a faster route to the same destination on its own.")
+                Text("While navigating, checks Apple Maps traffic and switches to a faster route to the same destination on its own. With Google Maps, Google handles traffic and this setting has no effect.")
             }
 
             // Route preferences (avoid highways / tolls) are deliberately not
@@ -698,7 +781,7 @@ enum WhatsNew {
     /// Minor version the text below describes. A sheet whose text is for
     /// another version never shows (`test_whats_new.py` pins this to the
     /// app's marketing version, so a new minor release must update it).
-    nonisolated static let version = "1.4"
+    nonisolated static let version = "2.0"
     private static let seenKey = "whatsNew.lastSeen"
     /// Set once in `App.init` (before this launch can save a bike or a
     /// setting), cleared when the sheet is shown, or deferred to the next
@@ -739,12 +822,14 @@ struct WhatsNewView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let items: [(icon: String, title: String, text: String)] = [
-        ("point.topleft.down.curvedto.point.bottomright.up", "Follow track",
-         "Ride a saved or imported route exactly as it is, for off-road tracks Apple Maps can't route: tap Follow track under Start navigation. The dash shows every point of it in purple, with a dashed line back to it when you're off it, and the map ahead downloads as you ride."),
-        ("location.north.line", "Smoother map on the dash",
-         "Between GPS updates the map glides toward your position and turns with you through corners, instead of jumping once a second."),
-        ("flag.checkered", "Clearer stops on the dash",
-         "Every route ends in a chequered flag, and each stop along the way is a red pin with its number."),
+        ("map", "Google Maps",
+         "With TripperDash++ Pro, pick Google under Maps in Settings: search, routes, turn-by-turn and the maps in the app come from Google Maps. The dash map stays OpenStreetMap."),
+        ("motorcycle", "Motorcycle routes",
+         "Where Google Maps offers two-wheeler routes, for example in India, routes are planned for a motorcycle. Up to three alternatives, with traffic."),
+        ("arrow.triangle.turn.up.right.diamond", "Turn-by-turn from Google",
+         "Google reroutes you when you leave the route. The dash and the voice work as before, in your language."),
+        ("point.topleft.down.to.point.bottomright.curvepath", "Long GPX tracks",
+         "With Google Maps, a track is navigated through up to 10 of its points; Follow track rides all of them. The saved track keeps every point."),
     ]
 
     var body: some View {

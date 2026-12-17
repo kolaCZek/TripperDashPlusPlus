@@ -288,7 +288,7 @@ final class ActiveNavLoop {
         // navigator's DERIVED model (`upcomingManeuver` / `lookaheadManeuver`),
         // which resolves Apple's end-of-polyline text convention in one
         // place so the bubble text can't drift a maneuver ahead of the arrow.
-        let arrivingStep: MKRoute.Step? = nav.stepBeforeNext   // text + incoming leg
+        let maneuverNode = nav.upcomingNode   // the upcoming maneuver's node (Apple step end, or Google's)
         let distNext: Double = nav.distanceToNextStep
         let distTotal: Double = nav.remainingDistance
         let etaSec: TimeInterval = nav.etaSeconds
@@ -341,7 +341,7 @@ final class ActiveNavLoop {
         // jitter around the threshold doesn't blink the look-ahead at 1 Hz
         // (it is cleared every packet now, no longer latched). Only for the
         // same step: a new step starts from the plain threshold.
-        let stepToken = Self.maneuverToken(arrivingStep)
+        let stepToken = Self.maneuverToken(maneuverNode)
         let lookaheadInRange = distNext <= settings.lookaheadThresholdMeters
             || (lookaheadShownFor == stepToken && distNext <= settings.lookaheadThresholdMeters + Self.lookaheadHysteresisMeters)
         let emitSecondary = settings.lookaheadEnabled
@@ -496,13 +496,13 @@ final class ActiveNavLoop {
         // (A wrong-way ride's maneuver is a U-turn, so it is covered too.)
         let arrowKind = nav.isRerouting ? nil : nav.upcomingManeuver
         let arrowNode: CLLocationCoordinate2D? = {
-            guard let arrowKind, let step = nav.stepBeforeNext, step.distance > 0 else { return nil }
+            guard let arrowKind, nav.upcomingStepHasLength, let node = nav.upcomingNode else { return nil }
             switch arrowKind {
             case .straight, .arrive, .arriveLeft, .arriveRight, .recalculating, .ferry, .railroad,
                  .uTurnLeft, .uTurnRight:
                 return nil
             default:
-                return Self.maneuverNode(step)
+                return node
             }
         }()
         let overlay = MapViewSource.NavOverlayState(
@@ -605,7 +605,7 @@ final class ActiveNavLoop {
         //     speak" decisions are pure (VoicePhrase / VoicePromptScheduler)
         //     and unit-tested off-device.
         emitVoice(kind: kind, distNext: distNext, isRerouting: isRerouting,
-                  isWrongWay: nav.isWrongWay, arrivingStep: arrivingStep)
+                  isWrongWay: nav.isWrongWay, maneuverNode: maneuverNode)
 
         // Route recalculated or swapped → end the average-speed section and
         // hide its panel. The average is measured along the route line, so
@@ -626,7 +626,7 @@ final class ActiveNavLoop {
             // using this tick's `sectionTracker.endPoints`.
             updateSpeedSection()
             emitCameraVoice()
-            emitHazardVoice(kind: kind, arrivingStep: arrivingStep)
+            emitHazardVoice(kind: kind, maneuverNode: maneuverNode)
         }
 
         // Keep the speed-limit sign's policy in sync with settings every
@@ -659,7 +659,7 @@ final class ActiveNavLoop {
                            distNext: Double,
                            isRerouting: Bool,
                            isWrongWay: Bool,
-                           arrivingStep: MKRoute.Step?) {
+                           maneuverNode: CLLocationCoordinate2D?) {
         guard let voice, settings.voiceEnabled else { return }
         let lang = settings.voiceLanguage
 
@@ -696,7 +696,7 @@ final class ActiveNavLoop {
         if case .arriveRight = kind { return }
 
         // Stable identity for the current maneuver so each tier fires once.
-        let token = Self.maneuverToken(arrivingStep)
+        let token = Self.maneuverToken(maneuverNode)
         guard let tier = promptScheduler.onTick(token: token, distanceMeters: distNext,
                                                 skipFar: settings.voiceFewerPrompts) else {
             return
@@ -705,9 +705,10 @@ final class ActiveNavLoop {
         // turn left"). `nextStep` runs from this maneuver to that one, so its
         // length is the gap and its end node is that maneuver's token.
         var chained: ManeuverKind? = nil
-        if let next = navigator?.lookaheadManeuver, let step = navigator?.nextStep,
+        if let next = navigator?.lookaheadManeuver, let node = navigator?.lookaheadNode,
+           let gap = navigator?.lookaheadGap,
            VoicePhrase.chainable(kind), VoicePhrase.chainable(next),
-           promptScheduler.chains(tier, nextToken: Self.maneuverToken(step), gap: step.distance) {
+           promptScheduler.chains(tier, nextToken: Self.maneuverToken(node), gap: gap) {
             chained = next
         }
         guard let phrase = VoicePhrase.maneuver(kind, tier: tier, language: lang,
@@ -777,7 +778,7 @@ final class ActiveNavLoop {
     /// Speak a road hazard ahead (any `RoadHazard.Kind`); `RoadHazardAnnouncer`
     /// decides when. `.advisory`: a turn prompt cuts it off instead of being
     /// dropped behind it, and a hazard dropped as busy is retried next tick.
-    private func emitHazardVoice(kind: ManeuverKind, arrivingStep: MKRoute.Step?) {
+    private func emitHazardVoice(kind: ManeuverKind, maneuverNode: CLLocationCoordinate2D?) {
         guard let voice, let navigator,
               settings.voiceEnabled,
               settings.roadHazardsEnabled,
@@ -787,7 +788,7 @@ final class ActiveNavLoop {
         else { return }
         // A MapKit railroad step speaks "caution, railway crossing" itself.
         var railroadNode: CLLocationCoordinate2D?
-        if case .railroad = kind { railroadNode = Self.maneuverNode(arrivingStep) }
+        if case .railroad = kind { railroadNode = maneuverNode }
         // ponytail: only the upcoming step is checked; a railroad step behind
         // another turn can still double up with the hazard callout.
         guard let hazard = hazardAnnouncer.onTick(
@@ -858,26 +859,18 @@ final class ActiveNavLoop {
         mapSource?.setSpeedSection(reading)
     }
 
-    /// Stable per-maneuver identity token from the arriving step's polyline.
-    /// Uses the endpoint coordinate (the maneuver node) quantised to ~1 m so
-    /// GPS-driven polyline re-fetches don't spuriously reset the fired-tier
-    /// set. Falls back to a sentinel when no step is known yet.
-    private static func maneuverToken(_ step: MKRoute.Step?) -> Int {
-        guard let last = maneuverNode(step) else { return -1 }
+    /// Stable per-maneuver identity token from the maneuver node,
+    /// quantised to ~1 m so GPS-driven polyline re-fetches don't spuriously
+    /// reset the fired-tier set. Falls back to a sentinel when no node is
+    /// known yet.
+    private static func maneuverToken(_ node: CLLocationCoordinate2D?) -> Int {
+        guard let last = node else { return -1 }
         let latq = Int((last.latitude * 1e5).rounded())
         let lonq = Int((last.longitude * 1e5).rounded())
         var hasher = Hasher()
         hasher.combine(latq)
         hasher.combine(lonq)
         return hasher.finalize()
-    }
-
-    /// The maneuver node: the end of the arriving step's polyline.
-    private static func maneuverNode(_ step: MKRoute.Step?) -> CLLocationCoordinate2D? {
-        guard let pl = step?.polyline, pl.pointCount > 0 else { return nil }
-        var last = CLLocationCoordinate2D()
-        pl.getCoordinates(&last, range: NSRange(location: pl.pointCount - 1, length: 1))
-        return last
     }
 
     /// "<time> to <name>" for the multi-stop roadName-TLV label — TIME

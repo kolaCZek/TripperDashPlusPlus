@@ -76,6 +76,15 @@ struct RouteProgressMap: View {
     private let drawPointCap = 400
 
     var body: some View {
+        if MapProvider.current == .google {
+            GoogleRouteThumbnail(traveled: traveled, ahead: ahead, position: position,
+                                 aheadColor: aheadColor, framesPosition: framesPosition)
+        } else {
+            appleBody
+        }
+    }
+
+    private var appleBody: some View {
         GeometryReader { geo in
             ZStack {
                 if let image {

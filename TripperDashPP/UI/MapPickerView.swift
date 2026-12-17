@@ -316,6 +316,7 @@ struct MapPickerView: View {
         } message: { _ in
             Text("Leave blank for an automatic name.")
         }
+        .modifier(AllowanceAlert())
         .confirmationDialog("Add to route", isPresented: $showLongPressDialog, titleVisibility: .visible) {
             Button("Add as stop") { commitLongPress(asDestination: false) }
             Button("Set as destination") { commitLongPress(asDestination: true) }
@@ -525,28 +526,38 @@ struct MapPickerView: View {
         }
     }
 
-    /// The pre-plan map: live interactive map + search + quick access.
+    /// The live home map: Apple, or Google in Google mode (#316). A long
+    /// press (re)selects a raw pin there; the camera deliberately stays put
+    /// (no focusRequest) so the rider can nudge to a neighbouring point
+    /// while the card is up, and the "Pin x, y" name is upgraded to a real
+    /// address in the background.
     @ViewBuilder
-    private var browsingBody: some View {
-        ZStack(alignment: .top) {
+    private var homeMap: some View {
+        if MapProvider.current == .google {
+            GoogleInteractiveMapView(
+                userCoordinate: status.locationService.lastFix?.coordinate,
+                selectedPin: selectedDestination?.coordinate,
+                focusRequest: focusRequest,
+                onTap: { selectRawPin(at: $0) },
+                onRecenterVisibilityChange: { showRecenterButton = $0 }
+            )
+        } else {
             InteractiveMapView(
                 userCoordinate: status.locationService.lastFix?.coordinate,
                 selectedPin: selectedDestination?.coordinate,
                 focusRequest: focusRequest,
                 userHeading: puckHeading,
-                onTap: { coord in
-                    // Long-pressing the map (re)selects a raw pin at that
-                    // point. The camera deliberately stays put — no
-                    // focusRequest — so the rider can nudge to a
-                    // neighbouring point while the card is up. Reverse-
-                    // geocode in the background to upgrade the "Pin x, y"
-                    // name to a real address.
-                    selectRawPin(at: coord)
-                },
-                onRecenterVisibilityChange: { visible in
-                    showRecenterButton = visible
-                }
+                onTap: { selectRawPin(at: $0) },
+                onRecenterVisibilityChange: { showRecenterButton = $0 }
             )
+        }
+    }
+
+    /// The pre-plan map: live interactive map + search + quick access.
+    @ViewBuilder
+    private var browsingBody: some View {
+        ZStack(alignment: .top) {
+            homeMap
             .ignoresSafeArea(edges: .horizontal)
             .onAppear {
                 if locationToken == nil {
@@ -717,11 +728,9 @@ struct MapPickerView: View {
     /// thread while the network round-trip is in flight.
     @MainActor
     private func upgradeTapName(_ id: UUID, _ coord: CLLocationCoordinate2D) async {
-        let geocoder = CLGeocoder()
-        let loc = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
-        guard let placemark = try? await geocoder.reverseGeocodeLocation(loc).first else { return }
-        let name = placemark.name ?? placemark.thoroughfare ?? "Dropped pin"
-        let addr = [placemark.thoroughfare, placemark.locality].compactMap { $0 }.joined(separator: ", ")
+        guard let place = await Self.placeName(coord) else { return }
+        let name = place.name ?? "Dropped pin"
+        let addr = place.address
         // Only apply if the selection is still this exact pin (the rider
         // may have tapped elsewhere or cleared the card meanwhile).
         guard selectedDestination?.id == id else { return }
@@ -734,6 +743,19 @@ struct MapPickerView: View {
     /// The multi-stop planning UI: PlanningMapView (top) + waypoint list
     /// (bottom). Lives in .picking with the stream off.
     ///
+    /// The planning map: Apple, or Google in Google mode (#316). A tap on
+    /// an alternative selects it; a long press offers to add a stop there.
+    @ViewBuilder
+    private func planningMap(_ plan: PlannedRoute) -> some View {
+        let pick: (Int, Int) -> Void = { plan.setSelectedOption(legIndex: $0, optionIndex: $1) }
+        let add: (CLLocationCoordinate2D) -> Void = { longPressCoord = $0; showLongPressDialog = true }
+        if MapProvider.current == .google {
+            GooglePlanningMapView(plan: plan, onPickAlternative: pick, onAddWaypoint: add)
+        } else {
+            PlanningMapView(plan: plan, onPickAlternative: pick, onAddWaypoint: add)
+        }
+    }
+
     /// The waypoint list is hidden for a large plan (a track staged for
     /// navigation carries up to `navigableCap` via-points, plus manual
     /// plans could in theory grow past the threshold): the map already
@@ -744,16 +766,7 @@ struct MapPickerView: View {
     private func planningBody(plan: PlannedRoute) -> some View {
         let showStops = plan.waypoints.count <= RoutePoint.editableListThreshold && !plan.isTrack
         VStack(spacing: 0) {
-            PlanningMapView(
-                plan: plan,
-                onPickAlternative: { legIndex, optionIndex in
-                    plan.setSelectedOption(legIndex: legIndex, optionIndex: optionIndex)
-                },
-                onAddWaypoint: { coord in
-                    longPressCoord = coord
-                    showLongPressDialog = true
-                }
-            )
+            planningMap(plan)
             .frame(maxHeight: .infinity)
             .overlay(alignment: .top) { planningBanner }
 
@@ -1343,13 +1356,22 @@ struct MapPickerView: View {
     /// Best-effort reverse geocode to give a long-pressed pin a real
     /// name. Failure is silent — the "Pin lat, lon" fallback stays.
     private func reverseGeocodeAndName(_ id: UUID, _ coord: CLLocationCoordinate2D, in plan: PlannedRoute) async {
-        let geocoder = CLGeocoder()
-        let loc = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
-        if let placemark = try? await geocoder.reverseGeocodeLocation(loc).first {
-            let name = placemark.name ?? placemark.thoroughfare ?? "Stop"
-            let addr = [placemark.thoroughfare, placemark.locality].compactMap { $0 }.joined(separator: ", ")
-            plan.renameWaypoint(id: id, name: name, addressLine: addr.isEmpty ? nil : addr)
+        if let place = await Self.placeName(coord) {
+            let addr = place.address
+            plan.renameWaypoint(id: id, name: place.name ?? "Stop", addressLine: addr.isEmpty ? nil : addr)
         }
+    }
+
+    /// Pin name (POI or building, else street) + "street, city": Apple's
+    /// geocoder, Google's in Google mode (#316). nil on failure.
+    private static func placeName(_ coord: CLLocationCoordinate2D) async -> (name: String?, address: String)? {
+        if MapProvider.current == .google {
+            return await GooglePlaces.placeName(coord).map { ($0.name, $0.address ?? "") }
+        }
+        let loc = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
+        guard let placemark = try? await CLGeocoder().reverseGeocodeLocation(loc).first else { return nil }
+        return (placemark.name ?? placemark.thoroughfare,
+                [placemark.thoroughfare, placemark.locality].compactMap { $0 }.joined(separator: ", "))
     }
 
     // MARK: - Navigation transitions
@@ -1358,8 +1380,8 @@ struct MapPickerView: View {
     /// renderer and kick off best-effort corridor prefetches (cameras,
     /// limits). Does NOT bake tiles — that's `prerenderRouteTiles`, run in
     /// the background so the dash link is never blocked on OSM downloads.
-    private func installRouteGeometrySync(_ route: MKRoute) {
-        status.mapViewSource.setRoutePolyline(route.polyline)
+    private func installRouteGeometrySync(_ route: MKPolyline) {
+        status.mapViewSource.setRoutePolyline(route)
         // Bake in the renderer's current palette. `currentStyle` is set by
         // the Auto resolver / manual picker before navigation starts (see
         // AppStatus), so the ride opens in the right Light/Dark style.
@@ -1410,7 +1432,7 @@ struct MapPickerView: View {
     /// of the first `RouteTileCache.firstBatchMeters`), not after the whole
     /// window and its wing rows: the fine layer is the map the dash shows
     /// below ~65 km/h, and the stitch no longer runs on the main actor.
-    private func prerenderRouteTiles(_ route: MKRoute) async {
+    private func prerenderRouteTiles(_ route: MKPolyline) async {
         // A reroute / alternative switch can land before or during this
         // 8 km bake; its own (shorter, later-started) bake then owns the
         // renderer, and installing this cache would put the OLD route's
@@ -1446,12 +1468,8 @@ struct MapPickerView: View {
     private func installFullRouteContext(plan: PlannedRoute, fromLeg: Int) {
         var full: [CLLocationCoordinate2D] = []
         for leg in plan.legs.dropFirst(fromLeg) {
-            guard let route = leg.selected?.route else { continue }
-            let poly = route.polyline
-            let n = poly.pointCount
-            let pts = poly.points()
-            for i in 0..<n {
-                let c = pts[i].coordinate
+            guard let option = leg.selected else { continue }
+            for c in option.coordinates {
                 // Skip a duplicate join point between consecutive legs
                 // (leg i ends where leg i+1 begins).
                 if let last = full.last,
@@ -1484,7 +1502,7 @@ struct MapPickerView: View {
         status.activeNavigator.onActiveRouteChanged = { [weak status] newRoute in
             guard let status else { return }
             // (1) Polyline first — pure CPU CGContext path, BG/lock safe.
-            status.mapViewSource.setRoutePolyline(newRoute.polyline)
+            status.mapViewSource.setRoutePolyline(newRoute)
             // (2) Tile re-bake — also BG/lock safe since the OSM migration
             //     (URLSession + CGContext, no MKMapSnapshotter/Metal), so
             //     it fires immediately even with the phone pocketed.
@@ -1642,7 +1660,11 @@ struct MapPickerView: View {
     /// Start navigation from a multi-stop plan. Bakes the first leg's
     /// selected option; subsequent legs re-bake via the changed hook.
     private func startNavigation(plan: PlannedRoute) {
-        guard plan.isComputed, let firstLeg = plan.legs.first?.selected?.route else { return }
+        // Google legs (#316) have coordinates, not an MKRoute.
+        guard plan.isComputed, let first = plan.legs.first?.selected,
+              let firstLeg = first.route?.polyline
+                ?? (first.google != nil ? MKPolyline(coordinates: first.coordinates, count: first.coordinates.count) : nil)
+        else { return }
         // Connect-first invariant: navigation is projection onto the dash,
         // so starting it with no link is meaningless. The UI only shows
         // "Start navigation" while `.connected`, but guard here too in case

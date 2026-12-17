@@ -24,13 +24,26 @@ def page(name: str) -> str:
 def test_root_has_bikes_categories_and_support_only():
     root = decl_body(SRC, "var body: some View")
     assert 'Text("Bikes")' in root
-    order = ("MapSettings()", "DashDisplaySettings()", "NavigationSettings()", "LogExportSection()",
-             "AboutSettings()", "SupportView()")
-    # Export log (Debug/TestFlight only) sits right above About.
+    order = ("MapSettings()", "DashDisplaySettings()", "NavigationSettings()", 'Picker("Maps"',
+             "LogExportSection()", "ProSettings()", "AboutSettings()", "SupportView()")
+    # The Apple / Google switch under the categories (#316); Export log
+    # (Debug/TestFlight only) and TripperDash++ Pro right above About.
     assert [root.index(p) for p in order] == sorted(root.index(p) for p in order), order
-    # Demo mode is the only switch left on the root page.
+    # Demo mode is the only switch left on the root page, Maps the only picker.
     assert root.count("Toggle(") == 1 and 'Toggle("Demo mode"' in root
-    assert "Picker(" not in root and "Stepper(" not in root
+    assert root.count("Picker(") == 1 and "Stepper(" not in root
+    # Google without Pro opens the paywall instead of switching.
+    choose = decl_body(SRC, "private func chooseMaps(")
+    assert "guard Pro.shared.isActive else { showPaywall = true; return }" in choose
+    assert SRC.count('Picker("Maps"') == 1, "the switch lives on the root page only"
+    # The segmented control must not flicker: Apple, and Google when nothing
+    # is to be asked first, are set synchronously in the setter; only the
+    # paywall / terms path goes through a Task.
+    assert "set: { pickMaps($0) }" in SRC
+    pick = decl_body(SRC, "private func pickMaps(")
+    assert pick.index("status.dashNavSettings.mapProvider = provider") < pick.index("Task { await chooseMaps")
+    # The allowance and its renewal date at first glance, under the switch.
+    assert root.index('Picker("Maps"') < root.index("if Pro.shared.isActive { AllowanceBar() }") < root.index("LogExportSection()")
 
 
 def test_each_setting_on_its_page():
@@ -72,3 +85,18 @@ def test_moved_controls_keep_their_side_effects():
     m = page("MapSettings")
     for setter in ("status.setMapStyleMode($0)", "status.setMapPerspective($0)", "status.setBottomRow($0)"):
         assert setter in m, setter
+
+
+def test_allowance_runs_out_with_a_notice_and_google_comes_back():
+    app = Path(__file__).resolve().parents[3] / "TripperDashPP"
+    pro = strip_comments((app / "App" / "Pro.swift").read_text("utf-8"))
+    charge = decl_body(pro, "func charge(")
+    assert "exhaustedNotice = true" in charge[charge.index("if exhausted, !wasExhausted"):]
+    picker = (app / "UI" / "MapPickerView.swift").read_text("utf-8")
+    assert ".modifier(AllowanceAlert())" in picker
+    assert '.alert("Google allowance used up"' in pro and "Pro.shared.resetDate" in pro
+    # Running out never rewrites the rider's choice: only chooseMaps (the
+    # rider) and a purchase set it, so Google returns with the new period.
+    gm = strip_comments((app / "App" / "GoogleMaps.swift").read_text("utf-8"))
+    assert "mapProvider == .google && Pro.shared.googleAllowed" in gm
+    assert "mapProvider = .apple" not in pro + gm

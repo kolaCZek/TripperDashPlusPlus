@@ -400,12 +400,12 @@ def test_voice_and_map_wiring():
                    "priority: .advisory", "if voice.speak(", "hazardAnnouncer.didSpeak(hazard)"):
         assert needle in emit, needle
     tick = loop[loop.index("if !isRerouting {"):]
-    assert tick.index("emitCameraVoice()") < tick.index("emitHazardVoice(kind: kind, arrivingStep: arrivingStep)")
+    assert tick.index("emitCameraVoice()") < tick.index("emitHazardVoice(kind: kind, maneuverNode: maneuverNode)")
     # A reroute / leg change hands the same hazards again: not re-armed.
     assert "hazardAnnouncer.reset()" not in decl_body(loop, "func setRoadHazards(")
 
     app = strip_comments(_src("App/AppStatus.swift"))
-    pf = decl_body(app, "func prefetchSpeedCameras(for route: MKRoute, extending: Bool = false)")
+    pf = decl_body(app, "func prefetchSpeedCameras(for route: MKPolyline, extending: Bool = false)")
     assert "hazardRoute = coords" in pf
     covered = pf[pf.index("if extending, speedCameraCoverage.contains"):]
     assert covered.index("installRoadHazards()") < covered.index("return")

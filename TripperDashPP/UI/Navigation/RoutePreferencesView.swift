@@ -24,7 +24,9 @@ struct RoutePreferencesView: View {
                     get: { store.settings.avoidTolls },
                     set: { store.setAvoidTolls($0) }
                 ))
-                Text("Apple's MKDirections returns the best matches Apple Maps would for a car. Czech Republic toll preference applies to D-roads where stamped vignettes are required. Changing a preference recalculates every leg of the planned route.")
+                Text(MapProvider.current == .google
+                     ? "Google Maps plans two-wheeler routes where it has them, car routes elsewhere. Avoid highways is Google's preference, not a hard filter. Changing a preference recalculates every leg of the planned route."
+                     : "Apple's MKDirections returns the best matches Apple Maps would for a car. Czech Republic toll preference applies to D-roads where stamped vignettes are required. Changing a preference recalculates every leg of the planned route.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

@@ -56,7 +56,8 @@ final class RoutingService {
                       preferences: RoutePreferences,
                       alternates: Bool = true,
                       timeout: TimeInterval? = nil,
-                      fromRider: Bool = false) async throws -> [RouteOption] {
+                      fromRider: Bool = false,
+                      provider: MapProvider? = nil) async throws -> [RouteOption] {
         log.info("Calculating leg to \(to.name, privacy: .public) (avoid highways=\(preferences.avoidHighways), tolls=\(preferences.avoidTolls))")
         // Apple's routes are car routes. Roads closed to motorcycles are a
         // HARD filter with no fallback (issue #239): never navigate where a
@@ -67,6 +68,9 @@ final class RoutingService {
         // From the rider's position they may already be ON a closed road:
         // that road doesn't count (MotorcycleBans.bannedRun ignoringLeadingRun).
         let fromRider = fromRider || (from?.isCurrentLocation ?? true)
+        if (provider ?? MapProvider.current) == .google {
+            return try await googleLeg(from: from, to: to, preferences: preferences, alternates: alternates)
+        }
         var fetched = try await directionsRoutes(from: from, to: to, preferences: preferences,
                                                  avoidHighways: preferences.avoidHighways, timeout: timeout)
         var legal = await routesOpenToMotorcycles(fetched, to: to, fromRider: fromRider)
@@ -117,6 +121,26 @@ final class RoutingService {
                         route: route,
                         violatesHighwayFilter: preferences.avoidHighways && route.hasHighways,
                         violatesTollFilter: preferences.avoidTolls && route.hasTolls)
+        }
+    }
+
+    /// Google mode: one Routes API call for the leg. No `MotorcycleBans`
+    /// filter: that list exists for Apple's car-only routing, Google has
+    /// two-wheeler routing of its own. "Avoid tolls" drops toll routes
+    /// unless that leaves none, as for Apple; Google can't flag highways,
+    /// so "avoid highways" is only Google's preference. The live fix is
+    /// the origin for a current-location start, else the waypoint (its
+    /// coordinate is the fix at planning time).
+    private func googleLeg(from: Waypoint?, to: Waypoint, preferences: RoutePreferences,
+                           alternates: Bool) async throws -> [RouteOption] {
+        let fix = (from?.isCurrentLocation ?? true) ? AppStatus.shared.locationService.lastFix?.coordinate : nil
+        guard let origin = fix ?? from?.coordinate else { throw RoutingError.legComputationFailed(legIndices: [0]) }
+        log.info("Google leg to \(to.name, privacy: .public) (avoid highways=\(preferences.avoidHighways), tolls=\(preferences.avoidTolls))")
+        let fetched = try await GoogleRoutes.compute(from: origin, to: to.coordinate, preferences: preferences)
+        let noTolls = fetched.filter { !(preferences.avoidTolls && $0.hasTolls) }
+        let chosen = noTolls.isEmpty ? Array(fetched.prefix(1)) : noTolls
+        return chosen.prefix(alternates ? 3 : 1).enumerated().map { idx, r in
+            RouteOption(index: idx, google: r, violatesTollFilter: preferences.avoidTolls && r.hasTolls)
         }
     }
 
@@ -241,6 +265,9 @@ final class RoutingService {
 
         var failed: [Int] = []
         var closedRoad: String?
+        // One engine for the whole plan: a leg's Google call can spend the
+        // allowance, which must not turn the remaining legs into Apple ones.
+        let provider = MapProvider.current
         for i in dirty {
             guard stillLive() else { return }
             let leg = plan.legs[i]
@@ -251,7 +278,7 @@ final class RoutingService {
             }
             do {
                 let opts = try await calculateLeg(from: fromWp, to: toWp, preferences: preferences,
-                                                  timeout: timeout)
+                                                  timeout: timeout, provider: provider)
                 // Re-check AFTER the await — this is the window the crash
                 // lands in. Returning without throwing is deliberate: the
                 // work was abandoned, not failed, so no error is surfaced
@@ -333,13 +360,16 @@ enum RoutingError: LocalizedError {
     }
 }
 
-/// UI-facing wrapper around `MKRoute`. Adds a stable index for the
-/// "Route 1/2/3" labelling and exposes display strings so the UI
-/// layer doesn't have to redo NumberFormatter ceremony per render.
+/// UI-facing wrapper around an `MKRoute`, or a Google route in Google
+/// mode (#316): exactly one of `route` / `google` is set. Adds a stable
+/// index for the "Route 1/2/3" labelling and exposes display strings so
+/// the UI layer doesn't have to redo NumberFormatter ceremony per render.
 struct RouteOption: Identifiable, Equatable {
     let id: UUID = UUID()
     let index: Int
-    let route: MKRoute
+    /// Apple's route; nil for a Google one (Apple navigation needs it).
+    let route: MKRoute?
+    let google: GoogleRoute?
 
     /// True when this route still uses a highway despite an active
     /// "avoid highways" filter — only ever true on the fallback route
@@ -352,11 +382,27 @@ struct RouteOption: Identifiable, Equatable {
     /// True if this option breaks any active filter (fallback route).
     var violatesFilter: Bool { violatesHighwayFilter || violatesTollFilter }
 
+    init(index: Int, route: MKRoute, violatesHighwayFilter: Bool = false, violatesTollFilter: Bool = false) {
+        self.index = index
+        self.route = route
+        self.google = nil
+        self.violatesHighwayFilter = violatesHighwayFilter
+        self.violatesTollFilter = violatesTollFilter
+    }
+
+    init(index: Int, google: GoogleRoute, violatesTollFilter: Bool = false) {
+        self.index = index
+        self.route = nil
+        self.google = google
+        self.violatesTollFilter = violatesTollFilter
+    }
+
     var label: String { "Route \(index + 1)" }
 
-    var distanceMeters: CLLocationDistance { route.distance }
-    var travelTime: TimeInterval { route.expectedTravelTime }
-    var advisoryNotices: [String] { route.advisoryNotices }
+    var distanceMeters: CLLocationDistance { route?.distance ?? google?.distance ?? 0 }
+    var travelTime: TimeInterval { route?.expectedTravelTime ?? google?.duration ?? 0 }
+    var advisoryNotices: [String] { route?.advisoryNotices ?? google?.warnings ?? [] }
+    var coordinates: [CLLocationCoordinate2D] { route?.polyline.coordinateList() ?? google?.coordinates ?? [] }
 
     /// "62 km" / "850 m"
     var distanceDisplay: String {
@@ -387,6 +433,8 @@ struct RouteOption: Identifiable, Equatable {
     /// "via D7" — best-effort summary built from the longest step's
     /// instructions. MKRoute doesn't have a real `summary` property.
     var summary: String {
+        if let google { return google.description.isEmpty ? "" : "via \(google.description)" }
+        guard let route else { return "" }
         // First step often says "Proceed to <road>" or "Take <road>" —
         // not always parseable. As a heuristic, look at the longest
         // step's instructions and pull out the first capitalised

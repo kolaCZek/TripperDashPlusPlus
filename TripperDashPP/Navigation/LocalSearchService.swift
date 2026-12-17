@@ -30,6 +30,9 @@ final class LocalSearchService: NSObject {
     /// answer (no flicker while typing); empty offline or when Photon fails.
     /// The Apple results never wait for it.
     private(set) var osmResults: [Destination] = []
+    /// Google mode (#316): Places autocomplete rows instead of the Apple
+    /// and OSM ones (no coordinate until `resolve`).
+    private(set) var googleSuggestions: [PlaceSuggestion] = []
 
     /// Free-form text the user has typed. Setting this triggers the
     /// underlying MKLocalSearchCompleter.
@@ -50,6 +53,10 @@ final class LocalSearchService: NSObject {
 
     private let completer = MKLocalSearchCompleter()
     private var osmTask: Task<Void, Never>?
+    private var googleTask: Task<Void, Never>?
+    /// Autocomplete calls up to the pick's details call are one billed
+    /// Places session; a new one starts after each pick.
+    private var googleSession = UUID().uuidString
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "LocalSearch")
 
     override init() {
@@ -72,6 +79,12 @@ final class LocalSearchService: NSObject {
             completer.queryFragment = ""
             osmTask?.cancel()
             applyOSM([])
+            googleTask?.cancel()
+            applyGoogle([])
+            return
+        }
+        if MapProvider.current == .google {
+            searchGoogle(trimmed)
             return
         }
         completer.queryFragment = trimmed
@@ -105,6 +118,27 @@ final class LocalSearchService: NSObject {
                 guard !Task.isCancelled else { return }
                 log.debug("photon failed: \(error.localizedDescription, privacy: .public)")
                 applyOSM([])
+            }
+        }
+    }
+
+    /// Google autocomplete 0.25 s after the last key, the previous request
+    /// cancelled (each one is billed inside the session).
+    private func searchGoogle(_ text: String) {
+        googleTask?.cancel()
+        let near = biasCenter, session = googleSession
+        googleTask = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            do {
+                let rows = try await GooglePlaces.autocomplete(text, near: near, session: session)
+                guard !Task.isCancelled else { return }
+                applyGoogle(rows)
+                lastError = nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                applyGoogle([])
+                lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
         }
     }
@@ -167,6 +201,12 @@ final class LocalSearchService: NSObject {
                  near: CLLocationCoordinate2D? = nil) async -> Destination? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        if MapProvider.current == .google {
+            do { return try await GooglePlaces.searchText(trimmed, near: near) } catch {
+                log.debug("google geocode failed for \(trimmed, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                return nil
+            }
+        }
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = trimmed
         if let near {
@@ -202,6 +242,7 @@ final class LocalSearchService: NSObject {
     /// qualifies.
     static func nearestFuel(to here: CLLocationCoordinate2D,
                             along route: [CLLocationCoordinate2D] = []) async throws -> Destination? {
+        if MapProvider.current == .google { return try await GooglePlaces.nearestFuel(to: here, along: route) }
         // 33 km = the 30 km horizon + 2 km circle + 500 m gate.
         let projection = RouteProjection(coords: route.map { RouteProjection.Point(latitude: $0.latitude, longitude: $0.longitude) },
                                          trimmedTo: 33_000)
@@ -251,6 +292,12 @@ final class LocalSearchService: NSObject {
             throw LocalSearchError.noResults
         }
         return Destination.from(mapItem: item)
+    }
+
+    /// Google mode: the row's place details; ends the billing session.
+    func resolve(_ suggestion: PlaceSuggestion) async throws -> Destination {
+        defer { googleSession = UUID().uuidString }
+        return try await GooglePlaces.details(suggestion.id, session: googleSession)
     }
 
     /// Reverse-geocode a tapped coordinate into an address line (best
@@ -353,6 +400,14 @@ private extension LocalSearchService {
         var tx = Transaction()
         tx.disablesAnimations = true
         withTransaction(tx) { completions = new }
+    }
+
+    /// Same crash guard as `applyCompletions`.
+    func applyGoogle(_ new: [PlaceSuggestion]) {
+        guard new != googleSuggestions else { return }
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) { googleSuggestions = new }
     }
 
     /// Same crash guard as `applyCompletions`: skip unchanged snapshots,

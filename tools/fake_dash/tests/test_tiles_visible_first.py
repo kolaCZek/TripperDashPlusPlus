@@ -66,7 +66,7 @@ def test_only_the_rider_bake_is_urgent():
 
 def test_ride_start_bakes_the_visible_route_row_first():
     cache = _src("Map/RouteTileCache.swift")
-    pre = decl_body(cache, "func prerender(\n        route: MKRoute,\n        firstBatch:")
+    pre = decl_body(cache, "func prerender(\n        route: MKPolyline,\n        firstBatch:")
     first = pre.index("allAnchors[$0].lateralRow == 0")
     assert "allAnchors[$0].routeOffsetMeters <= Self.firstBatchMeters" in pre[first:first + 200]
     b1 = pre.index("await bakeAnchors(at: first, progress: nil)")

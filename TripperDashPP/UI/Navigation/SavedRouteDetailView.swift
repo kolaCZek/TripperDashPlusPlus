@@ -121,7 +121,7 @@ struct SavedRouteDetailView: View {
                 .listRowBackground(Color.clear)
                 .disabled(editMode == .active)
             } footer: {
-                Text("Start navigation: a route on roads (Apple Maps) through these points, from your current location, with turns and arrival time.\nFollow track: this route on the dash exactly as it is, every point, no turns or rerouting. For off-road. With several bikes, connect first.")
+                Text("Start navigation: a route on roads (Apple or Google Maps, per Settings → Maps) through these points, from your current location, with turns and arrival time.\nFollow track: this route on the dash exactly as it is, every point, no turns or rerouting. For off-road. With several bikes, connect first.")
             }
 
             Section {
@@ -343,9 +343,10 @@ struct SavedRouteDetailView: View {
                 let opts = try? await routing.calculateLeg(
                     from: Waypoint(name: from.name ?? "", coordinate: from.coordinate),
                     to: Waypoint(name: to.name ?? "", coordinate: to.coordinate),
-                    preferences: prefs, timeout: 15)  // alternates on: same leg as the planner under an avoid filter
+                    preferences: prefs, timeout: 15,   // alternates on: same leg as the planner under an avoid filter
+                    provider: .apple)                  // a phone-side figure: never spends Google calls
                 guard let leg = opts?.first else { return }
-                total += leg.route.distance
+                total += leg.distanceMeters
             }
             store.setRoadDistance(id: id, meters: total, forPoints: points)
         }

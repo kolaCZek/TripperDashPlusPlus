@@ -115,7 +115,7 @@ def test_replace_plan_reseeds_fires_hook_and_keeps_the_ride():
     assert covered in body
     assert body.index(covered) < body.index("self.plan = newPlan")
     assert "routeRecalculations += 1" in body
-    assert body.index("seed(route:") < body.index("await onActiveRouteChanged?(route)")
+    assert body.index("seed(route:") < body.index("await onActiveRouteChanged?(route.polyline)")
     # Ride-level state a mid-ride swap must keep.
     for kept in ("isNavigating =", "hasBeenUnderway", "traveledCoordinates",
                  "rideStartCoordinate", "hasArrived =", "stop()"):
@@ -154,7 +154,7 @@ def test_recompute_threads_the_timeout_and_the_planner_keeps_none():
     sig = sig[: sig.index("{")]
     assert "timeout: TimeInterval? = nil," in sig
     body = decl_body(routing, "func recompute(_ plan: PlannedRoute,")
-    assert "timeout: timeout)" in body
+    assert "timeout: timeout, provider: provider)" in body
     # A timeout fails the rest at once: one wait, not one per leg.
     timed = body[body.index("} catch RoutingError.timedOut {"):]
     timed = timed[: timed.index("} catch {")]

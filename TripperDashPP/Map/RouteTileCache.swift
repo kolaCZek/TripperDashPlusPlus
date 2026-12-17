@@ -2,7 +2,7 @@
 //  RouteTileCache.swift
 //  TripperDashPP
 //
-//  Pre-fetched OSM map tiles along an MKRoute, stitched into 1280×1280
+//  Pre-fetched OSM map tiles along a route line, stitched into 1280×1280
 //  composite bitmaps so the BG render path never has to ask MapKit to
 //  draw anything. (Bitmap side = gridSide × 256; gridSide is 5, ODD on
 //  purpose — see the `gridSide` doc comment for why even sizes leave a
@@ -391,7 +391,7 @@ nonisolated final class RouteTileSnapshot: @unchecked Sendable {
     }
 }
 
-/// Container + builder for `RouteTile`s along an `MKRoute` (or a followed track).
+/// Container + builder for `RouteTile`s along a route line (or a followed track).
 @MainActor
 final class RouteTileCache {
 
@@ -832,7 +832,7 @@ final class RouteTileCache {
     /// rows. `progress` fires `0…1` over that second batch only. The
     /// rolling extender keeps the buffer ahead of the rider from then on.
     func prerender(
-        route: MKRoute,
+        route: MKPolyline,
         firstBatch: (@MainActor () -> Void)? = nil,
         progress: @MainActor @escaping (Double) -> Void
     ) async {
@@ -844,7 +844,7 @@ final class RouteTileCache {
         imageCache.removeAllObjects()
         bakedTileByIndex.removeAll(keepingCapacity: true)
         inFlight.removeAll(keepingCapacity: true)
-        allAnchors = computeAllAnchors(for: route.polyline)
+        allAnchors = computeAllAnchors(for: route)
         lastRiderRouteOffset = 0
         log.info("Route has \(self.allAnchors.count, privacy: .public) total anchors (main + wings); fast-start window = \(self.bakeAheadMeters, privacy: .public) m")
         progress(0)
@@ -882,7 +882,7 @@ final class RouteTileCache {
     /// fine/coarse sibling layers. The rolling `extend(near:)` then keeps
     /// the buffer ahead exactly as in the start-of-ride case.
     func prerender(
-        route: MKRoute,
+        route: MKPolyline,
         around coord: CLLocationCoordinate2D,
         progress: @MainActor @escaping (Double) -> Void
     ) async {
@@ -894,7 +894,7 @@ final class RouteTileCache {
         imageCache.removeAllObjects()
         bakedTileByIndex.removeAll(keepingCapacity: true)
         inFlight.removeAll(keepingCapacity: true)
-        allAnchors = computeAllAnchors(for: route.polyline)
+        allAnchors = computeAllAnchors(for: route)
         progress(0)
 
         // Snap the rider to the nearest main anchor to get a route offset;

@@ -163,7 +163,7 @@ struct PlanningMapView: UIViewRepresentable {
             var ordered: [RouteLegPolyline] = []
             for (legIndex, leg) in parent.plan.legs.enumerated() {
                 for (optionIndex, option) in leg.options.enumerated() {
-                    let coords = option.route.polyline.coordinateList()
+                    let coords = option.coordinates
                     let isSelected = optionIndex == leg.selectedOptionIndex
                     if let poly = RouteLegPolyline.make(coordinates: coords,
                                                         legIndex: legIndex,
@@ -192,7 +192,8 @@ struct PlanningMapView: UIViewRepresentable {
             var rect = MKMapRect.null
             for leg in parent.plan.legs {
                 if let sel = leg.selected {
-                    rect = rect.union(sel.route.polyline.boundingMapRect)
+                    let coords = sel.coordinates
+                    rect = rect.union(MKPolyline(coordinates: coords, count: coords.count).boundingMapRect)
                 }
             }
             if rect.isNull {
