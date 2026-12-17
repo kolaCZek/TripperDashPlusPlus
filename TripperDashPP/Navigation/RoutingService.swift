@@ -259,15 +259,30 @@ final class RoutingService {
                    preferences: RoutePreferences,
                    timeout: TimeInterval? = nil,
                    isStillLive: (@MainActor () -> Bool)? = nil) async throws {
-        let dirty = dirtyLegIndices.filter { plan.legs.indices.contains($0) }.sorted()
+        var dirty = dirtyLegIndices.filter { plan.legs.indices.contains($0) }.sorted()
         guard !dirty.isEmpty else { return }
         func stillLive() -> Bool { isStillLive?() ?? true }
 
-        var failed: [Int] = []
-        var closedRoad: String?
         // One engine for the whole plan: a leg's Google call can spend the
         // allowance, which must not turn the remaining legs into Apple ones.
-        let provider = MapProvider.current
+        // A plan that already has Apple legs stays on Apple even when Google
+        // is the engine now: its stops were not cut to Google's cap.
+        let provider: MapProvider = plan.legs.contains { $0.selected.map { $0.google == nil } ?? false }
+            ? .apple : MapProvider.current
+        // A leg of the other engine is emptied and every leg is computed again:
+        // a leg that then fails can't be started on its old engine (an empty
+        // leg keeps `isComputed` false, so Start stays off).
+        let otherEngine = plan.legs.indices.filter {
+            plan.legs[$0].selected.map { ($0.google != nil) != (provider == .google) } ?? false
+        }
+        if !otherEngine.isEmpty {
+            guard stillLive() else { return }
+            for i in otherEngine { plan.setOptions([], forLegIndex: i) }
+            dirty = Array(plan.legs.indices)
+        }
+
+        var failed: [Int] = []
+        var closedRoad: String?
         for i in dirty {
             guard stillLive() else { return }
             let leg = plan.legs[i]
@@ -295,6 +310,13 @@ final class RoutingService {
                 log.error("Leg \(i) recompute timed out — failing the remaining legs")
                 failed += dirty.drop(while: { $0 != i })
                 break
+            } catch GoogleAPIError.allowanceUsedUp {
+                // A leg spent the allowance. Planning: the whole plan again on
+                // Apple (one engine per plan). A ride stays on Google: say why.
+                guard MapProvider.current == .apple else { throw GoogleAPIError.allowanceUsedUp }
+                try await recompute(plan, dirtyLegIndices: plan.allLegIndices, preferences: preferences,
+                                    timeout: timeout, isStillLive: isStillLive)
+                return
             } catch RoutingError.onlyRoadsClosedToMotorcycles(let road) {
                 // Not a connectivity problem: tell the rider why.
                 log.error("Leg \(i) has no route open to motorcycles (\(road, privacy: .public))")

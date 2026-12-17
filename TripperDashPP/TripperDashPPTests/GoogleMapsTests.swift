@@ -151,7 +151,7 @@ struct GoogleMapsTests {
         #expect(GoogleMaps.price(for: URL(string: "https://routes.googleapis.com/directions/v2:computeRoutes")!) == 0.015)
         #expect(GoogleMaps.price(for: URL(string: "https://places.googleapis.com/v1/places:searchText")!) == 0.032)
         #expect(GoogleMaps.price(for: URL(string: "https://places.googleapis.com/v1/places:autocomplete")!) == 0.00283)
-        #expect(GoogleMaps.price(for: URL(string: "https://places.googleapis.com/v1/places/ChIJ123")!) == 0.017)
+        #expect(GoogleMaps.price(for: URL(string: "https://places.googleapis.com/v1/places/ChIJ123")!) == 0.025)
         #expect(GoogleMaps.price(for: URL(string: "https://maps.googleapis.com/maps/api/geocode/json")!) == 0.005)
     }
 

@@ -1388,10 +1388,12 @@ final class AppStatus {
         // via-points HERE, at navigation time, with Douglas–Peucker. The
         // saved route's own `points` stay untouched (preview map + GPX keep
         // full precision). `.waypoints` routes are already sparse real
-        // stops — never reduced.
+        // stops — never reduced, except in Google mode (every leg is billed):
+        // evenly sampled down to the cap.
+        let google = MapProvider.current == .google
         let navPoints = route.kind == .track
-            ? GPXGeometry.reduce(selected, cap: RoutePoint.navigableCap)
-            : selected
+            ? GPXGeometry.reduce(selected, cap: RoutePoint.navigableCap, hardCap: google)
+            : google ? GPXGeometry.evenlySample(selected, cap: RoutePoint.navigableCap) : selected
         guard navPoints.count >= 1 else { return nil }
 
         let originCoord = locationService.lastFix?.coordinate
@@ -1410,6 +1412,7 @@ final class AppStatus {
         }
 
         let plan = PlannedRoute(waypoints: [origin] + routeWaypoints)
+        if route.kind == .waypoints { plan.droppedStops = selected.count - navPoints.count }
         // Track via-points are shape, not stops → HUD presents start→finish.
         plan.isTrack = (route.kind == .track)
         plan.isFromLibrary = true
@@ -1600,12 +1603,16 @@ final class AppStatus {
         case .waypoints(var resolved):
             // A long Kurviger route (kurv.gr/LbLaJ: 50 points) is one
             // MKDirections call per leg and Apple throttles them: thin it like
-            // a GPX track. `reduce` always keeps named points, i.e. Kurviger's
-            // real stops (parseKurviger leaves shaping points unnamed).
+            // a GPX track. `reduce` keeps named points (Kurviger's real stops;
+            // parseKurviger leaves shaping points unnamed) unless Google's cap
+            // is lower than their number.
+            var dropped = 0
             if resolved.count > RoutePoint.navigableCap {
                 let located = resolved.compactMap { r in r.coordinate.map { RoutePoint(coordinate: $0, name: r.name) } }
-                resolved = GPXGeometry.reduce(located, cap: RoutePoint.navigableCap)
+                resolved = GPXGeometry.reduce(located, cap: RoutePoint.navigableCap, hardCap: MapProvider.current == .google)
                     .map { ResolvedWaypoint(coordinate: $0.coordinate, name: $0.name) }
+                // Only Google's cap cuts real points; Apple's reduce keeps every named one.
+                if MapProvider.current == .google { dropped = located.count - resolved.count }
             }
             // Build a stop for each shared waypoint. A stop with coordinates
             // is used as-is; a name-only stop (Google's route share carries
@@ -1655,7 +1662,7 @@ final class AppStatus {
                Self.isSameSpot(stops[0].coordinate, fix) {
                 stops.removeFirst()
             }
-            stagePlan(to: stops, replay: replay)
+            stagePlan(to: stops, replay: replay, droppedStops: dropped)
             return true
         }
     }
@@ -1729,7 +1736,7 @@ final class AppStatus {
     /// Stage a `PlannedRoute` from the live location through the given stops
     /// and kick off leg routing. Shared by the coordinate and geocoded-name
     /// paths so both behave identically.
-    private func stagePlan(to stops: [Waypoint], replay: Bool = false) {
+    private func stagePlan(to stops: [Waypoint], replay: Bool = false, droppedStops: Int = 0) {
         let shared = ShareResolution.waypoints(stops.map { ResolvedWaypoint(coordinate: $0.coordinate, name: $0.name) })
         // A ride may have started while the shared name was geocoding.
         guard !rideActive else {
@@ -1746,6 +1753,7 @@ final class AppStatus {
             ?? stops[0].coordinate
         let origin = Waypoint.currentLocation(originCoord)
         let plan = PlannedRoute(waypoints: [origin] + stops)
+        plan.droppedStops = droppedStops
         plannedRoute = plan
         pendingSearchHint = nil
         Task { await recomputeDirtyLegs(plan.allLegIndices, in: plan) }
@@ -2042,6 +2050,7 @@ final class AppStatus {
                 if case RoutingError.onlyRoadsClosedToMotorcycles = error {
                     return "\(error.localizedDescription) Your current route is unchanged."
                 }
+                if let e = error as? GoogleAPIError { return "\(e.localizedDescription) Your current route is unchanged." }
                 return "Couldn't find a route to \(dest). Your current route is unchanged."
             }
             guard isLive(), await nav.replacePlan(plan) else {
@@ -2145,6 +2154,8 @@ final class AppStatus {
                             : activeNavigator.routeAheadCoordinates
                         dest = try await LocalSearchService.nearestFuel(to: fix.coordinate, along: route)
                         missing = "No fuel station nearby."
+                    } catch let e as GoogleAPIError {
+                        missing = e.localizedDescription
                     } catch {
                         missing = "Couldn't search for fuel stations. Check your connection."
                     }

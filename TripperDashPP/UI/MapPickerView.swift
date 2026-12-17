@@ -907,6 +907,14 @@ struct MapPickerView: View {
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(.regularMaterial, in: Capsule())
             .padding(.top, 8)
+        } else if let plan = status.plannedRoute, plan.droppedStops > 0, status.planError == nil {
+            Label("Google navigates a limited number of stops: \(plan.droppedStops) of this route's points were left out.",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote)
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.top, 8)
         } else if let err = status.planError {
             Label(err, systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote)
@@ -1665,6 +1673,18 @@ struct MapPickerView: View {
               let firstLeg = first.route?.polyline
                 ?? (first.google != nil ? MKPolyline(coordinates: first.coordinates, count: first.coordinates.count) : nil)
         else { return }
+        // Google legs while Apple is the engine now (the allowance ran out,
+        // or Maps was switched): route again on Apple, then start. Start must
+        // not open a Google session against the rider's current choice. An
+        // Apple plan under Google just starts on Apple (no uncapped re-route).
+        if MapProvider.current == .apple, plan.legs.contains(where: { $0.selected?.google != nil }) {
+            guard status.recomputingLegs.isEmpty else { return }
+            Task {
+                await status.recomputeDirtyLegs(plan.allLegIndices, in: plan)
+                if status.plannedRoute === plan, plan.isComputed { startNavigation(plan: plan) }
+            }
+            return
+        }
         // Connect-first invariant: navigation is projection onto the dash,
         // so starting it with no link is meaningless. The UI only shows
         // "Start navigation" while `.connected`, but guard here too in case

@@ -213,7 +213,7 @@ def evenly_sample(points: list[Pt], cap: int) -> list[Pt]:
     return out
 
 
-def reduce(points: list[Pt], cap: int = NAVIGABLE_CAP) -> list[Pt]:
+def reduce(points: list[Pt], cap: int = NAVIGABLE_CAP, hard_cap: bool = False) -> list[Pt]:
     n = len(points)
     if n <= cap or cap < 2:
         return list(points)
@@ -224,7 +224,8 @@ def reduce(points: list[Pt], cap: int = NAVIGABLE_CAP) -> list[Pt]:
             forced.add(i)
 
     if len(forced) >= cap:
-        return [points[i] for i in range(n) if i in forced]
+        named = [points[i] for i in range(n) if i in forced]
+        return evenly_sample(named, cap) if hard_cap else named
 
     epsilon = 10.0
     kept = douglas_peucker(points, epsilon, forced)

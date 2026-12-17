@@ -73,6 +73,10 @@ enum GoogleMaps {
     /// bundle header is what the key's app restriction checks.
     static func request(_ url: URL, json: [String: Any]? = nil, fieldMask: String? = nil) async throws -> Data {
         guard let key = apiKey else { throw GoogleAPIError.noKey }
+        // The ride-in-progress rule in `MapProvider.current` keeps Google for
+        // a ride already started; this is what stops new calls
+        // (edit route, search, fuel) once the allowance is spent.
+        guard Pro.shared.googleAllowed else { throw GoogleAPIError.allowanceUsedUp }
         var url = url
         if json == nil { url.append(queryItems: [URLQueryItem(name: "key", value: key)]) }
         var req = URLRequest(url: url, timeoutInterval: 15)
@@ -107,7 +111,7 @@ enum GoogleMaps {
         if path.hasSuffix(":autocomplete") { return 0.00283 }
         if path.hasSuffix(":searchText") || path.hasSuffix(":searchNearby") { return 0.032 }
         if path.contains("/geocode/") { return 0.005 }
-        return 0.017   // Place Details Pro (displayName)
+        return 0.025   // Place Details Enterprise + Atmosphere: session-ending call, whatever the fields
     }
 
     /// One Navigation SDK destination (Navigation Request SKU).
@@ -143,12 +147,14 @@ enum GoogleMaps {
 enum GoogleAPIError: LocalizedError {
     case noKey
     case quotaExceeded
+    case allowanceUsedUp
     case http(Int)
 
     var errorDescription: String? {
         switch self {
         case .noKey: "Google Maps isn't available in this build."
         case .quotaExceeded: "Google Maps is over its request limit right now. Try again later, or switch to Apple under Maps in Settings."
+        case .allowanceUsedUp: "The Google allowance is used up (or Pro has ended), so Google can't be used for this any more. Apple Maps takes over as soon as no ride is on Google, until it resets (the date is under the Maps switch in Settings)."
         case .http(let code): "Google Maps request failed (\(code))."
         }
     }

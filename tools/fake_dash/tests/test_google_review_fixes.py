@@ -29,7 +29,7 @@ def test_google_reroute_syncs_the_plan_before_the_hook():
 def test_a_plan_is_computed_on_one_engine_and_an_apple_leg_ends_the_sdk_session():
     routing = _src("Navigation", "RoutingService.swift")
     body = decl_body(routing, "func recompute(_ plan: PlannedRoute,")
-    assert body.index("let provider = MapProvider.current") < body.index("for i in dirty")
+    assert body.index("let provider: MapProvider =") < body.index("for i in dirty")
     nav = _src("Navigation", "ActiveNavigator.swift")
     adv = decl_body(nav, "private func advanceToNextLeg(")
     assert "endGoogleGuidance()" in adv[adv.index("guard let route = leg.selected?.route"):]
@@ -44,7 +44,7 @@ def test_allowance_of_an_earlier_period_is_not_spent():
 def test_a_failed_google_route_retries_without_the_token_then_tells_the_rider():
     g = _src("Navigation", "GoogleGuidance.swift")
     body = decl_body(g, "private func routeSet(")
-    assert "routeToken: nil, twoWheeler: p.twoWheeler, isRetry: true" in body
+    assert "routeToken: nil, twoWheeler: p.twoWheeler)" in body
     assert "fail(" in body
     nav = decl_body(g, "func navigatorDidChangeRoute(")
     assert nav.index("guard let path") < nav.index("self.awaitingFirstRoute = false")
@@ -78,3 +78,91 @@ def test_editing_a_saved_route_never_spends_google_calls():
     d = _src("UI", "Navigation", "SavedRouteDetailView.swift")
     body = decl_body(d, "private func refreshRoadDistance(")
     assert "provider: .apple" in body
+
+
+def test_every_google_rest_call_checks_the_allowance_first():
+    # A ride on Google keeps its engine, so the gate has to sit in the one helper.
+    req = decl_body(_src("App", "GoogleMaps.swift"), "static func request(")
+    assert req.index("guard Pro.shared.googleAllowed else { throw GoogleAPIError.allowanceUsedUp }") \
+        < req.index("URLSession.shared.data")
+
+
+def test_a_retried_destination_and_place_details_are_counted_at_what_google_bills():
+    g = _src("Navigation", "GoogleGuidance.swift")
+    assert "if !isRetry" not in g and "Pro.shared.charge(GoogleMaps.navigationDestinationPrice)" in g
+    assert "return 0.025" in decl_body(_src("App", "GoogleMaps.swift"), "static func price(")
+
+
+def test_the_count_follows_the_apple_id_through_icloud_keychain():
+    pro = _src("App", "Pro.swift")
+    assert "kSecAttrSynchronizable as String: kSecAttrSynchronizableAny" in pro   # finds old unsynced items too
+    assert "add[kSecAttrSynchronizable as String] = true" in pro
+
+
+def test_google_caps_stop_lists_and_named_points_too():
+    app = _src("App", "AppStatus.swift")
+    assert "hardCap: google" in app and "GPXGeometry.evenlySample(selected, cap: RoutePoint.navigableCap)" in app
+    assert "hardCap ? evenlySample(named, cap: cap) : named" in _src("Navigation", "GPXParser.swift")
+    assert "hardCap: MapProvider.current == .google" in app    # shared Kurviger route
+    from tests.gpx_geometry_mirror import Pt, reduce
+    pts = [Pt(50 + i * 0.001, 14.0, f"p{i}") for i in range(50)]
+    assert len(reduce(pts, 10)) == 50                  # Apple: names win
+    out = reduce(pts, 10, hard_cap=True)               # Google: every leg is billed
+    assert len(out) == 10 and out[0] is pts[0] and out[-1] is pts[-1]
+
+
+def test_an_allowance_spent_mid_plan_moves_the_whole_plan_to_apple():
+    body = decl_body(_src("Navigation", "RoutingService.swift"), "func recompute(_ plan: PlannedRoute,")
+    c = body[body.index("catch GoogleAPIError.allowanceUsedUp"):]
+    assert "guard MapProvider.current == .apple else { throw GoogleAPIError.allowanceUsedUp }" in c
+    assert "dirtyLegIndices: plan.allLegIndices" in c
+
+
+def test_a_synced_count_never_takes_the_count_back():
+    pro = _src("App", "Pro.swift")
+    load = decl_body(pro, "private func loadSpent(")
+    assert "max(localSpent," in load and "max(yearSpent, localYear)" in load
+    assert load.index("localSpent = spentNow") < load.index("period = key")   # read before the key moves
+    write = decl_body(pro, "static func keychainWrite(")
+    # the synced item is written first; the old unsynced one goes only after that succeeded
+    assert write.index("SecItemAdd(") < write.index("SecItemDelete(")
+    assert "if status == errSecSuccess" in write[write.index("SecItemAdd("):write.index("SecItemDelete(")]
+
+
+def test_a_plan_never_keeps_a_leg_of_the_other_engine():
+    body = decl_body(_src("Navigation", "RoutingService.swift"), "func recompute(_ plan: PlannedRoute,")
+    assert "($0.google != nil) != (provider == .google)" in body
+    assert body.index("plan.setOptions([], forLegIndex: i)") < body.index("for i in dirty")
+    assert "dirty = Array(plan.legs.indices)" in body
+
+
+def test_the_used_up_allowance_reaches_the_rider_not_a_generic_error():
+    app = _src("App", "AppStatus.swift")
+    assert "if let e = error as? GoogleAPIError { return" in app            # redirect
+    assert "catch let e as GoogleAPIError {\n                        missing = e.localizedDescription" in app   # fuel
+    search = decl_body(_src("Navigation", "LocalSearchService.swift"), "func geocode(")
+    assert "catch GoogleAPIError.allowanceUsedUp" in search                  # Siri falls back to Apple
+    fall = search[search.index("catch GoogleAPIError.allowanceUsedUp"):]
+    assert "return" not in fall[:fall.index("} catch {")]                     # ... instead of answering nil
+
+
+def test_a_route_cut_to_googles_cap_tells_the_rider():
+    app = _src("App", "AppStatus.swift")
+    assert "plan.droppedStops = selected.count - navPoints.count" in app       # saved route
+    assert "if MapProvider.current == .google { dropped = located.count - resolved.count }" in app   # Apple: always 0
+    assert "droppedStops: dropped" in app and "plan.droppedStops = droppedStops" in app
+    picker = _src("UI", "MapPickerView.swift")
+    assert "plan.droppedStops > 0" in picker and "were left out" in picker
+
+
+def test_start_routes_google_legs_again_on_apple_and_then_starts():
+    start = decl_body(_src("UI", "MapPickerView.swift"), "private func startNavigation(")
+    assert "MapProvider.current == .apple, plan.legs.contains(where: { $0.selected?.google != nil })" in start
+    # the flag of an auto-start is spent before this runs: it must start itself after the re-route
+    assert "if status.plannedRoute === plan, plan.isComputed { startNavigation(plan: plan) }\n            }\n            return" in start
+    assert start.index("recomputeDirtyLegs(plan.allLegIndices") < start.index("bikeLink.connect()")
+
+
+def test_a_plan_with_apple_legs_stays_on_apple_when_google_is_current():
+    rs = _src("Navigation", "RoutingService.swift")
+    assert "$0.selected.map { $0.google == nil } ?? false" in rs and "? .apple : MapProvider.current" in rs
