@@ -202,7 +202,9 @@ final class LocalSearchService: NSObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         if MapProvider.current == .google {
-            do { return try await GooglePlaces.searchText(trimmed, near: near) } catch {
+            do { return try await GooglePlaces.searchText(trimmed, near: near) } catch GoogleAPIError.allowanceUsedUp {
+                log.info("allowance used up: geocoding on Apple")   // falls through to MapKit below
+            } catch {
                 log.debug("google geocode failed for \(trimmed, privacy: .public): \(error.localizedDescription, privacy: .public)")
                 return nil
             }

@@ -122,5 +122,21 @@ def test_a_synced_count_never_takes_the_count_back():
     pro = _src("App", "Pro.swift")
     load = decl_body(pro, "private func loadSpent(")
     assert "max(localSpent," in load and "max(yearSpent, localYear)" in load
+    assert load.index("localSpent = spentNow") < load.index("period = key")   # read before the key moves
     write = decl_body(pro, "static func keychainWrite(")
     assert write.index("SecItemDelete(") < write.index("SecItemUpdate(")   # the old unsynced item goes
+
+
+def test_a_plan_never_keeps_a_leg_of_the_other_engine():
+    body = decl_body(_src("Navigation", "RoutingService.swift"), "func recompute(_ plan: PlannedRoute,")
+    assert "($0.google != nil) != (provider == .google)" in body
+    assert body.index("plan.setOptions([], forLegIndex: i)") < body.index("for i in dirty")
+    assert "dirty = Array(plan.legs.indices)" in body
+
+
+def test_the_used_up_allowance_reaches_the_rider_not_a_generic_error():
+    app = _src("App", "AppStatus.swift")
+    assert "if let e = error as? GoogleAPIError { return" in app            # redirect
+    assert "catch let e as GoogleAPIError {\n                        missing = e.localizedDescription" in app   # fuel
+    search = decl_body(_src("Navigation", "LocalSearchService.swift"), "func geocode(")
+    assert "catch GoogleAPIError.allowanceUsedUp" in search                  # Siri falls back to Apple

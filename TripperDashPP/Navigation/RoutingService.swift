@@ -259,15 +259,27 @@ final class RoutingService {
                    preferences: RoutePreferences,
                    timeout: TimeInterval? = nil,
                    isStillLive: (@MainActor () -> Bool)? = nil) async throws {
-        let dirty = dirtyLegIndices.filter { plan.legs.indices.contains($0) }.sorted()
+        var dirty = dirtyLegIndices.filter { plan.legs.indices.contains($0) }.sorted()
         guard !dirty.isEmpty else { return }
         func stillLive() -> Bool { isStillLive?() ?? true }
 
-        var failed: [Int] = []
-        var closedRoad: String?
         // One engine for the whole plan: a leg's Google call can spend the
         // allowance, which must not turn the remaining legs into Apple ones.
         let provider = MapProvider.current
+        // A leg of the other engine is emptied and every leg is computed again:
+        // a leg that then fails can't be started on its old engine (an empty
+        // leg keeps `isComputed` false, so Start stays off).
+        let otherEngine = plan.legs.indices.filter {
+            plan.legs[$0].selected.map { ($0.google != nil) != (provider == .google) } ?? false
+        }
+        if !otherEngine.isEmpty {
+            guard stillLive() else { return }
+            for i in otherEngine { plan.setOptions([], forLegIndex: i) }
+            dirty = Array(plan.legs.indices)
+        }
+
+        var failed: [Int] = []
+        var closedRoad: String?
         for i in dirty {
             guard stillLive() else { return }
             let leg = plan.legs[i]
