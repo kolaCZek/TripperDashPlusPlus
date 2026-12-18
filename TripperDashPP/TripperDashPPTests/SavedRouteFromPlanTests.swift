@@ -258,7 +258,7 @@ struct EditRouteMidRideTests {
     }
 
     @Test func detourGoesIntoTheLegItLiesOnNotAnEarlierFailedOne() {
-        // Panaji → Mapusa → Margao: the first leg failed for another reason
+        // Panaji → Margao → Mapusa: the first leg failed for another reason
         // (nothing near the detour), the second crosses the Mandovi.
         let panaji = Waypoint.currentLocation(CLLocationCoordinate2D(latitude: 15.4909, longitude: 73.8278))
         let mapusa = stop("Mapusa", 15.5937, 73.8142)
@@ -270,6 +270,24 @@ struct EditRouteMidRideTests {
         #expect(plan.legForDetour(detour, among: [0]) == 0)
         #expect(plan.legForDetour(detour, among: []) == nil)
         #expect(plan.legForDetour(detour, among: [7]) == nil)   // not a leg of this plan
+    }
+
+    @Test func aRoundTripOverTheSameBridgeGetsAStopForEachCrossing() {
+        // Panaji → Mapusa → Panaji: both legs cross the Mandovi. The first
+        // detour goes into leg 0; the legs that now touch it are skipped, so
+        // the next one goes into the way back, and then nothing is left.
+        let panaji = Waypoint.currentLocation(CLLocationCoordinate2D(latitude: 15.4909, longitude: 73.8278))
+        let mapusa = stop("Mapusa", 15.5937, 73.8142)
+        let home = stop("Home", 15.4909, 73.8278)
+        let plan = PlannedRoute(waypoints: [panaji, mapusa, home])
+        let detour = CLLocationCoordinate2D(latitude: 15.50149, longitude: 73.83725)
+        #expect(plan.legForDetour(detour, among: [0, 1]) == 0)   // a tie: the lower index
+        plan.addWaypoint(Waypoint(name: "Old Mandovi bridge", coordinate: detour), at: 1)
+        // legs: Panaji→bridge, bridge→Mapusa (both touch it), Mapusa→Home
+        #expect(plan.legs.count == 3)
+        #expect(plan.legForDetour(detour, among: [0, 1, 2]) == 2)
+        plan.addWaypoint(Waypoint(name: "Old Mandovi bridge", coordinate: detour), at: 3)
+        #expect(plan.legForDetour(detour, among: Set(plan.legs.indices)) == nil)
     }
 
     @Test func replacementIsTheLiveOriginThenTheEditedStops() throws {

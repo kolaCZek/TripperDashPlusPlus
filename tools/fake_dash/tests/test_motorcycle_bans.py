@@ -332,7 +332,14 @@ def test_detour_is_added_once_by_the_planner_and_never_on_a_track():
     app = strip_comments((REPO / "TripperDashPP" / "App" / "AppStatus.swift").read_text(encoding="utf-8"))
     add = decl_body(app, "private func addDetourStop(")
     assert "!plan.isTrack" in add and "MotorcycleBans.current()?.detour(for: road)" in add
-    assert "PolylineMath.haversine($0.coordinate, detour.coordinate) < 100" in add     # once: no loop
+    pr = strip_comments((REPO / "TripperDashPP" / "Navigation" / "Models" / "PlannedRoute.swift").read_text(encoding="utf-8"))
+    leg = decl_body(pr, "func legForDetour(")
+    # a leg that already touches the detour is skipped: no loop, one stop per crossing of the bridge
+    assert "guard ap >= 100, pb >= 100 else { return nil }" in leg
+    assert "dirty.sorted().compactMap" in leg                               # a tie is the lower index, every run
+    assert "contains(where: { PolylineMath.haversine" not in add               # not a plan-wide check
+    # the `defer` already has one: the second is the one before the second pass
+    assert decl_body(app, "func recomputeDirtyLegs(").count("recomputingLegs.subtract(dirty)") == 2
     assert "plan.addWaypoint(Waypoint(name: detour.name, coordinate: detour.coordinate), at: leg + 1)" in add
     # the leg it lies on, not the first one that failed for any reason
     assert "let leg = plan.legForDetour(detour.coordinate, among: dirty)" in add

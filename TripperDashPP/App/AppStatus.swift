@@ -1473,15 +1473,16 @@ final class AppStatus {
     /// Every route of a leg ran on `road`, closed to motorcycles. If the ban
     /// list knows a legal road beside it (`MotorcycleBans.Detour`), add that
     /// point as a stop in the leg it lies on. True if one was added; false:
-    /// no detour known, a track, no leg to put it in, or the plan already
-    /// has that stop (no second try). A stop whose route then fails again
-    /// stays in the plan next to the error: it shows what was tried.
+    /// no detour known, a track, or no leg left to put it in (a leg that
+    /// already starts or ends at the detour is skipped, so each insert
+    /// shrinks the legs it can go into: no loop, and a round trip over the
+    /// same bridge gets one stop per crossing). A stop whose route then fails
+    /// again stays in the plan next to the error: it shows what was tried.
     private func addDetourStop(past road: String, to plan: PlannedRoute, dirty: Set<Int>) async -> Bool {
         guard !plan.isTrack,
               let detour = await MotorcycleBans.current()?.detour(for: road),
               plannedRoute === plan,
-              let leg = plan.legForDetour(detour.coordinate, among: dirty),
-              !plan.waypoints.contains(where: { PolylineMath.haversine($0.coordinate, detour.coordinate) < 100 })
+              let leg = plan.legForDetour(detour.coordinate, among: dirty)
         else { return false }
         // A shortcut's own plan is recognised by its stop ids: keep it its own.
         let own = ownPlanStaged
@@ -1540,6 +1541,7 @@ final class AppStatus {
                await addDetourStop(past: road, to: plan, dirty: dirty) {
                 // Every leg still without a route, not only the two new halves:
                 // a first pass that threw left the others unrouted too.
+                recomputingLegs.subtract(dirty)   // the legs of the first pass are no longer all busy
                 await recomputeDirtyLegs(Set(plan.legs.indices.filter { !plan.legs[$0].isComputed }), in: plan)
                 return
             }

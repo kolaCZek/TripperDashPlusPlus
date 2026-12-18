@@ -322,16 +322,20 @@ final class PlannedRoute {
     }
 
     /// The leg (among `dirty`, without a route yet) a detour point lies on:
-    /// the one it makes the smallest detour from. nil if none is left.
-    /// A leg that failed for another reason, far away, is never picked.
+    /// the one it makes the smallest detour from (the lower index on a tie).
+    /// A leg that already starts or ends within 100 m of the point is skipped:
+    /// it has its stop. nil if none is left. Another uncomputed leg is picked
+    /// over the right one only if its straight line passes closer.
     func legForDetour(_ point: CLLocationCoordinate2D, among dirty: Set<Int>) -> Int? {
         func extra(_ i: Int) -> Double? {
             guard legs.indices.contains(i), !legs[i].isComputed,
                   let a = waypoint(id: legs[i].fromWaypointId)?.coordinate,
                   let b = waypoint(id: legs[i].toWaypointId)?.coordinate else { return nil }
-            return PolylineMath.haversine(a, point) + PolylineMath.haversine(point, b) - PolylineMath.haversine(a, b)
+            let ap = PolylineMath.haversine(a, point), pb = PolylineMath.haversine(point, b)
+            guard ap >= 100, pb >= 100 else { return nil }
+            return ap + pb - PolylineMath.haversine(a, b)
         }
-        return dirty.compactMap { i in extra(i).map { (i, $0) } }.min { $0.1 < $1.1 }?.0
+        return dirty.sorted().compactMap { i in extra(i).map { (i, $0) } }.min { $0.1 < $1.1 }?.0
     }
 
     // MARK: - Writing back computed options
