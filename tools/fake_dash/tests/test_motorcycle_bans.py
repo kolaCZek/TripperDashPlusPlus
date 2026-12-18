@@ -286,3 +286,57 @@ def test_unnamed_road_fallback_matches_swift():
     assert 'or "Road closed to motorcycles"' in py
     assert 'static let unnamedRoad = "Road closed to motorcycles"' in swift
     assert "name != Self.unnamedRoad && leadingRoads.contains(name)" in swift
+
+
+# --- detour: a legal point beside a closed road (Atal Setu, Goa) ------------
+
+def _detour_of(doc, prefix="Atal Setu, Goa"):
+    road = next(r for r in doc["roads"] if r["name"].startswith(prefix))
+    return road, road["detour"]
+
+
+def _dist_m(p, line):
+    import math
+    lat0 = math.radians(p[0])
+    def xy(la, lo):
+        return (math.radians(lo) * 6371000 * math.cos(lat0), math.radians(la) * 6371000)
+    q = xy(*p)
+    best = 1e18
+    for i in range(0, len(line) - 2, 2):
+        (ax, ay), (bx, by) = xy(line[i], line[i + 1]), xy(line[i + 2], line[i + 3])
+        dx, dy = bx - ax, by - ay
+        t = 0 if dx == dy == 0 else max(0, min(1, ((q[0] - ax) * dx + (q[1] - ay) * dy) / (dx * dx + dy * dy)))
+        best = min(best, math.hypot(q[0] - ax - t * dx, q[1] - ay - t * dy))
+    return best
+
+
+def test_the_goa_detour_is_in_every_copy_and_not_on_the_closed_road():
+    curated = json.loads((REPO / "tools" / "motorcycle_bans" / "in.json").read_text(encoding="utf-8"))
+    site = json.loads((REPO / "website" / "site" / "data" / "motorcycle-bans" / "in.json").read_text(encoding="utf-8"))
+    croad, cdet = _detour_of(curated)
+    sroad, sdet = _detour_of(site)
+    assert cdet == sdet and cdet["name"] and croad["status"] == "banned"
+    # The stop must not read as the closed road itself: farther from every
+    # line of it than the matcher's offset (the list is what the app checks).
+    for line in sroad["lines"]:
+        assert _dist_m((cdet["lat"], cdet["lon"]), line) > build.MAX_OFFSET_M
+
+
+def test_build_carries_only_the_curated_detours():
+    src = (REPO / "tools" / "motorcycle_bans" / "build.py").read_text(encoding="utf-8")
+    assert 'detours = {r["name"]: r["detour"] for r in roads if r.get("detour")}' in src
+    assert '**({"detour": detours[name]} if name in detours else {})' in src
+
+
+def test_detour_is_added_once_by_the_planner_and_never_on_a_track():
+    app = strip_comments((REPO / "TripperDashPP" / "App" / "AppStatus.swift").read_text(encoding="utf-8"))
+    add = decl_body(app, "private func addDetourStop(")
+    assert "!plan.isTrack" in add and "MotorcycleBans.current()?.detour(for: road)" in add
+    assert "PolylineMath.haversine($0.coordinate, detour.coordinate) < 100" in add     # once: no loop
+    assert "plan.addWaypoint(Waypoint(name: detour.name, coordinate: detour.coordinate), at: leg + 1)" in add
+    rec = decl_body(app, "func recomputeDirtyLegs(")
+    assert "if case RoutingError.onlyRoadsClosedToMotorcycles(let road) = error," in rec
+    # the detour is tried BEFORE the error is shown, and a ride's own routing
+    # (RoutingService.recompute, replacePlan) never adds a stop to a running plan
+    assert rec.index("addDetourStop(past: road") < rec.index("planError = (error as?")
+    assert "addDetourStop" not in _routing()

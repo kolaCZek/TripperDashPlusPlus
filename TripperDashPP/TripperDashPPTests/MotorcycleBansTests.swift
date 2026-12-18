@@ -23,6 +23,21 @@ struct MotorcycleBansTests {
         return try! JSONSerialization.data(withJSONObject: json)
     }
 
+    @Test func detourIsFoundByRoadName() throws {
+        let json: [String: Any] = [
+            "version": 1, "country": "IN", "generated": "2026-12-02T00:00:00Z",
+            "roads": [["name": "Test Expressway", "lines": [[28.500, 77.2, 28.520, 77.2]],
+                       "detour": ["name": "Old bridge", "lat": 28.51, "lon": 77.2005]],
+                      ["name": "Other", "lines": [[28.600, 77.2, 28.620, 77.2]]]]]
+        let bans = try MotorcycleBans(json: JSONSerialization.data(withJSONObject: json))
+        #expect(bans.detour(for: "Test Expressway")?.name == "Old bridge")
+        #expect(bans.detour(for: "Test Expressway")?.coordinate.longitude == 77.2005)
+        #expect(bans.detour(for: "Other") == nil)
+        #expect(bans.detour(for: "Unknown") == nil)
+        // A list without detours (every list before this one) still loads.
+        #expect(try MotorcycleBans(json: Self.list(version: 1)).detour(for: "Test Expressway") == nil)
+    }
+
     private static func route(_ pts: [(Double, Double)]) -> [CLLocationCoordinate2D] {
         pts.map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }
     }

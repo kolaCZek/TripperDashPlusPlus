@@ -38,6 +38,20 @@ nonisolated struct MotorcycleBans: Sendable {
     private let keepAlongside: [Bool]
     private let lines: [[CLLocationCoordinate2D]]
     private let grid: SegmentGrid
+    private let detours: [String: Detour]
+
+    /// A point on a legal road beside a closed one (build.py `detour`, from
+    /// the curated list). With only closed routes on offer the planner adds
+    /// it as a stop, so the route has to take that road.
+    nonisolated struct Detour: Decodable, Sendable {
+        let name: String
+        let lat: Double
+        let lon: Double
+        var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
+    }
+
+    /// The way past `road` (a name this list returned), if one is known.
+    func detour(for road: String) -> Detour? { detours[road] }
 
     /// A route point is ON a closed road within this distance of it (the
     /// list is simplified to 5 m; frontage roads run 20–40 m beside)…
@@ -61,6 +75,7 @@ nonisolated struct MotorcycleBans: Sendable {
             /// Flat [lat, lon, lat, lon, …] per OSM way.
             let lines: [[Double]]
             let keepAlongside: Bool?
+            let detour: Detour?
         }
         let version: Int
         let roads: [Road]
@@ -73,7 +88,9 @@ nonisolated struct MotorcycleBans: Sendable {
         var names: [String] = []
         var keep: [Bool] = []
         var lines: [[CLLocationCoordinate2D]] = []
+        var detours: [String: Detour] = [:]
         for road in file.roads {
+            if let detour = road.detour { detours[road.name] = detour }
             for flat in road.lines {
                 guard flat.count >= 4, flat.count.isMultiple(of: 2) else {
                     throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Bad line in \(road.name)"))
@@ -92,6 +109,7 @@ nonisolated struct MotorcycleBans: Sendable {
         version = file.version
         roadNames = names
         keepAlongside = keep
+        self.detours = detours
         self.lines = lines
         grid = SegmentGrid(lines: lines)
     }

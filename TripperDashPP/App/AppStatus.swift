@@ -1470,6 +1470,21 @@ final class AppStatus {
         return saved
     }
 
+    /// Every route of a leg ran on `road`, closed to motorcycles. If the ban
+    /// list knows a legal road beside it (`MotorcycleBans.Detour`), add that
+    /// point as a stop in the leg that failed. The legs to route again, or
+    /// nil: no detour known, a track, no failed leg, or the plan already has
+    /// that stop (no second try).
+    private func addDetourStop(past road: String, to plan: PlannedRoute, dirty: Set<Int>) async -> Set<Int>? {
+        guard !plan.isTrack,
+              let detour = await MotorcycleBans.current()?.detour(for: road),
+              plannedRoute === plan,
+              let leg = dirty.sorted().first(where: { plan.legs.indices.contains($0) && !plan.legs[$0].isComputed }),
+              !plan.waypoints.contains(where: { PolylineMath.haversine($0.coordinate, detour.coordinate) < 100 })
+        else { return nil }
+        return plan.addWaypoint(Waypoint(name: detour.name, coordinate: detour.coordinate), at: leg + 1)
+    }
+
     /// Recompute the given dirty legs of `plan` (defaults to the live
     /// `plannedRoute`). Tracks `recomputingLegs` for the UI spinner and
     /// surfaces failures into `planError`.
@@ -1514,6 +1529,13 @@ final class AppStatus {
             planError = nil
         } catch {
             guard plannedRoute === plan else { return }
+            // Only closed roads on offer, and the list knows a way past: add
+            // it as a stop and route again (once: the stop is then in the plan).
+            if case RoutingError.onlyRoadsClosedToMotorcycles(let road) = error,
+               let again = await addDetourStop(past: road, to: plan, dirty: dirty) {
+                await recomputeDirtyLegs(again, in: plan)
+                return
+            }
             planError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             // A shortcut's navigation with no route can't start: drop its
             // request, or it would hold the wakelock and every later
