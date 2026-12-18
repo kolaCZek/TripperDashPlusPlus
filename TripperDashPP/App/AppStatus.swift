@@ -1472,17 +1472,22 @@ final class AppStatus {
 
     /// Every route of a leg ran on `road`, closed to motorcycles. If the ban
     /// list knows a legal road beside it (`MotorcycleBans.Detour`), add that
-    /// point as a stop in the leg that failed. The legs to route again, or
-    /// nil: no detour known, a track, no failed leg, or the plan already has
-    /// that stop (no second try).
-    private func addDetourStop(past road: String, to plan: PlannedRoute, dirty: Set<Int>) async -> Set<Int>? {
+    /// point as a stop in the leg it lies on. True if one was added; false:
+    /// no detour known, a track, no leg to put it in, or the plan already
+    /// has that stop (no second try). A stop whose route then fails again
+    /// stays in the plan next to the error: it shows what was tried.
+    private func addDetourStop(past road: String, to plan: PlannedRoute, dirty: Set<Int>) async -> Bool {
         guard !plan.isTrack,
               let detour = await MotorcycleBans.current()?.detour(for: road),
               plannedRoute === plan,
-              let leg = dirty.sorted().first(where: { plan.legs.indices.contains($0) && !plan.legs[$0].isComputed }),
+              let leg = plan.legForDetour(detour.coordinate, among: dirty),
               !plan.waypoints.contains(where: { PolylineMath.haversine($0.coordinate, detour.coordinate) < 100 })
-        else { return nil }
-        return plan.addWaypoint(Waypoint(name: detour.name, coordinate: detour.coordinate), at: leg + 1)
+        else { return false }
+        // A shortcut's own plan is recognised by its stop ids: keep it its own.
+        let own = ownPlanStaged
+        plan.addWaypoint(Waypoint(name: detour.name, coordinate: detour.coordinate), at: leg + 1)
+        if own { shortcutStopIds = plan.waypoints.map(\.id) }
+        return true
     }
 
     /// Recompute the given dirty legs of `plan` (defaults to the live
@@ -1532,8 +1537,10 @@ final class AppStatus {
             // Only closed roads on offer, and the list knows a way past: add
             // it as a stop and route again (once: the stop is then in the plan).
             if case RoutingError.onlyRoadsClosedToMotorcycles(let road) = error,
-               let again = await addDetourStop(past: road, to: plan, dirty: dirty) {
-                await recomputeDirtyLegs(again, in: plan)
+               await addDetourStop(past: road, to: plan, dirty: dirty) {
+                // Every leg still without a route, not only the two new halves:
+                // a first pass that threw left the others unrouted too.
+                await recomputeDirtyLegs(Set(plan.legs.indices.filter { !plan.legs[$0].isComputed }), in: plan)
                 return
             }
             planError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

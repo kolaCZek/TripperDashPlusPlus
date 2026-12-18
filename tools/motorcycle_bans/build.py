@@ -531,7 +531,7 @@ def main():
         # keep_alongside: the app must not skip a leading run on these (a
         # ride from their service road would get onto the expressway).
         # detour: a point on a legal road beside it; with only closed routes
-        # on offer the planner adds it as a stop (AppStatus.detourStop).
+        # on offer the planner adds it as a stop (AppStatus.addDetourStop).
         "roads": [{"name": name, "lines": [[round(c, 5) for p in l for c in p] for l in lines],
                    **({"keep_alongside": True} if name in keep_alongside else {}),
                    **({"detour": detours[name]} if name in detours else {})}

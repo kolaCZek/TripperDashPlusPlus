@@ -334,8 +334,15 @@ def test_detour_is_added_once_by_the_planner_and_never_on_a_track():
     assert "!plan.isTrack" in add and "MotorcycleBans.current()?.detour(for: road)" in add
     assert "PolylineMath.haversine($0.coordinate, detour.coordinate) < 100" in add     # once: no loop
     assert "plan.addWaypoint(Waypoint(name: detour.name, coordinate: detour.coordinate), at: leg + 1)" in add
+    # the leg it lies on, not the first one that failed for any reason
+    assert "let leg = plan.legForDetour(detour.coordinate, among: dirty)" in add
+    # a Shortcut recognises its own plan by the stop ids: the added stop must not orphan it
+    assert add.index("let own = ownPlanStaged") < add.index("plan.addWaypoint(")
+    assert "if own { shortcutStopIds = plan.waypoints.map(\\.id) }" in add
     rec = decl_body(app, "func recomputeDirtyLegs(")
     assert "if case RoutingError.onlyRoadsClosedToMotorcycles(let road) = error," in rec
+    # every leg still without a route is tried again, not just the two new halves
+    assert "recomputeDirtyLegs(Set(plan.legs.indices.filter { !plan.legs[$0].isComputed }), in: plan)" in rec
     # the detour is tried BEFORE the error is shown, and a ride's own routing
     # (RoutingService.recompute, replacePlan) never adds a stop to a running plan
     assert rec.index("addDetourStop(past: road") < rec.index("planError = (error as?")

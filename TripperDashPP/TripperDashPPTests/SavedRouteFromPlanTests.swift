@@ -257,6 +257,21 @@ struct EditRouteMidRideTests {
         #expect(PlannedRoute.remainingStops(of: PlannedRoute(waypoints: [home, c]), fromLegIndex: 0) == [c])
     }
 
+    @Test func detourGoesIntoTheLegItLiesOnNotAnEarlierFailedOne() {
+        // Panaji → Mapusa → Margao: the first leg failed for another reason
+        // (nothing near the detour), the second crosses the Mandovi.
+        let panaji = Waypoint.currentLocation(CLLocationCoordinate2D(latitude: 15.4909, longitude: 73.8278))
+        let mapusa = stop("Mapusa", 15.5937, 73.8142)
+        let margao = stop("Margao", 15.2832, 73.9862)
+        let plan = PlannedRoute(waypoints: [panaji, margao, mapusa])
+        let detour = CLLocationCoordinate2D(latitude: 15.50149, longitude: 73.83725)
+        // Leg 0 Panaji→Margao runs away from the bridge, leg 1 Margao→Mapusa passes it.
+        #expect(plan.legForDetour(detour, among: [0, 1]) == 1)
+        #expect(plan.legForDetour(detour, among: [0]) == 0)
+        #expect(plan.legForDetour(detour, among: []) == nil)
+        #expect(plan.legForDetour(detour, among: [7]) == nil)   // not a leg of this plan
+    }
+
     @Test func replacementIsTheLiveOriginThenTheEditedStops() throws {
         let a = stop("Mělník", 50.3505, 14.4741)
         let b = stop("Kokořín", 50.4330, 14.5780)
