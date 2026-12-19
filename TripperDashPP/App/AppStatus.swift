@@ -1466,6 +1466,27 @@ final class AppStatus {
         return saved
     }
 
+    /// Every route of a leg ran on `road`, closed to motorcycles. If the ban
+    /// list knows a legal road beside it (`MotorcycleBans.Detour`), add that
+    /// point as a stop in the leg it lies on. True if one was added; false:
+    /// no detour known, a track, or no leg left to put it in (a leg that
+    /// already starts or ends at the detour is skipped, so each insert
+    /// shrinks the legs it can go into: no loop, and a round trip over the
+    /// same bridge gets one stop per crossing). A stop whose route then fails
+    /// again stays in the plan next to the error: it shows what was tried.
+    private func addDetourStop(past road: String, to plan: PlannedRoute, dirty: Set<Int>) async -> Bool {
+        guard !plan.isTrack,
+              let detour = await MotorcycleBans.current()?.detour(for: road),
+              plannedRoute === plan,
+              let leg = plan.legForDetour(detour.coordinate, among: dirty)
+        else { return false }
+        // A shortcut's own plan is recognised by its stop ids: keep it its own.
+        let own = ownPlanStaged
+        plan.addWaypoint(Waypoint(name: detour.name, coordinate: detour.coordinate), at: leg + 1)
+        if own { shortcutStopIds = plan.waypoints.map(\.id) }
+        return true
+    }
+
     /// Recompute the given dirty legs of `plan` (defaults to the live
     /// `plannedRoute`). Tracks `recomputingLegs` for the UI spinner and
     /// surfaces failures into `planError`.
@@ -1510,6 +1531,16 @@ final class AppStatus {
             planError = nil
         } catch {
             guard plannedRoute === plan else { return }
+            // Only closed roads on offer, and the list knows a way past: add
+            // it as a stop and route again (once: the stop is then in the plan).
+            if case RoutingError.onlyRoadsClosedToMotorcycles(let road) = error,
+               await addDetourStop(past: road, to: plan, dirty: dirty) {
+                // Every leg still without a route, not only the two new halves:
+                // a first pass that threw left the others unrouted too.
+                recomputingLegs.subtract(dirty)   // the legs of the first pass are no longer all busy
+                await recomputeDirtyLegs(Set(plan.legs.indices.filter { !plan.legs[$0].isComputed }), in: plan)
+                return
+            }
             planError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             // A shortcut's navigation with no route can't start: drop its
             // request, or it would hold the wakelock and every later
