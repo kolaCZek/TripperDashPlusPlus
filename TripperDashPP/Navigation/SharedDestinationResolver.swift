@@ -257,11 +257,15 @@ enum SharedDestinationResolver {
             }
         }
 
-        // Query q=/query= (may be lat,lon or a name).
+        // Query q=/query= (may be lat,lon or a name). Google writes spaces as
+        // `+` here ("q=The+Pickle+Yard"), so decode form-style: `+` first, then
+        // the escapes, so a real "+" (sent as %2B) survives.
         if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-            for item in comps.queryItems ?? [] {
+            for item in comps.percentEncodedQueryItems ?? [] {
                 let n = item.name.lowercased()
-                if (n == "q" || n == "query" || n == "destination"), let v = item.value {
+                if (n == "q" || n == "query" || n == "destination"),
+                   let raw = item.value,
+                   let v = raw.replacingOccurrences(of: "+", with: " ").removingPercentEncoding {
                     if let c = parseLatLonPair(v) {
                         return [ResolvedWaypoint(coordinate: c, name: placeName)]
                     } else if placeName == nil, !v.isEmpty {
@@ -284,6 +288,57 @@ enum SharedDestinationResolver {
         }
         if let placeName { return [ResolvedWaypoint(name: placeName)] }
         return nil
+    }
+
+    // MARK: - Plus Codes
+
+    /// Google's place share starts its `q=` with the place's short Plus Code
+    /// ("RG6M+7GV Rann Retreat, Dhordo, …", the `+` turned into a space by
+    /// the query decoding): the code and the address after it, or nil.
+    static func splitPlusCode(_ s: String) -> (code: String, rest: String)? {
+        let alphabet = "23456789CFGHJMPQRVWX"
+        let pattern = "^([\(alphabet)]{4})[+ ]([\(alphabet)]{2,3})\\s+(\\S.*)$"
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+              let a = Range(m.range(at: 1), in: s), let b = Range(m.range(at: 2), in: s),
+              let rest = Range(m.range(at: 3), in: s) else { return nil }
+        return ("\(s[a])+\(s[b])", String(s[rest]))
+    }
+
+    /// The centre of a short Plus Code ("RG6M+7GV", 4 digits before the `+`)
+    /// in the 1° cell nearest `reference` (Open Location Code "recover
+    /// nearest"): exact as long as the reference is within ~50 km.
+    static func recoverPlusCode(_ code: String, near reference: CLLocationCoordinate2D) -> CLLocationCoordinate2D? {
+        let alphabet = Array("23456789CFGHJMPQRVWX")
+        let short = Array(code.replacingOccurrences(of: "+", with: ""))
+        guard code.firstIndex(of: "+").map({ code.distance(from: code.startIndex, to: $0) }) == 4,
+              short.count == 6 || short.count == 7 else { return nil }
+        // Encode the reference's first two pairs (20° and 1° cells) as the prefix.
+        let rLat = min(max(reference.latitude, -90), 89.999999) + 90
+        let rLon = (reference.longitude + 180).truncatingRemainder(dividingBy: 360)
+        let prefix = [alphabet[Int(rLat / 20)], alphabet[Int(rLon / 20)],
+                      alphabet[Int(rLat.truncatingRemainder(dividingBy: 20))],
+                      alphabet[Int(rLon.truncatingRemainder(dividingBy: 20))]]
+        var lat = -90.0, lon = -180.0, res = 20.0
+        let digits = prefix + short
+        for i in stride(from: 0, to: 10, by: 2) {
+            guard let y = alphabet.firstIndex(of: digits[i]), let x = alphabet.firstIndex(of: digits[i + 1]) else { return nil }
+            lat += Double(y) * res; lon += Double(x) * res
+            if i < 8 { res /= 20 }
+        }
+        var latRes = res, lonRes = res
+        if digits.count == 11 {     // grid refinement: 5 rows × 4 columns
+            guard let g = alphabet.firstIndex(of: digits[10]) else { return nil }
+            latRes /= 5; lonRes /= 4
+            lat += Double(g / 4) * latRes; lon += Double(g % 4) * lonRes
+        }
+        lat += latRes / 2; lon += lonRes / 2
+        // The cell of the prefix may be the wrong neighbour: move by 1° toward the reference.
+        if reference.latitude + 0.5 < lat, lat - 1 >= -90 { lat -= 1 }
+        else if reference.latitude - 0.5 > lat, lat + 1 <= 90 { lat += 1 }
+        if reference.longitude + 0.5 < lon { lon -= 1 }
+        else if reference.longitude - 0.5 > lon { lon += 1 }
+        return validCoord(lat: lat, lon: lon)
     }
 
     // MARK: - Kurviger
