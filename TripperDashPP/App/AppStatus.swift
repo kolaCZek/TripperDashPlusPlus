@@ -1623,7 +1623,7 @@ final class AppStatus {
                                           isCurrentLocation: false))
                     lastCoord = c
                 } else if let name = r.name, !name.isEmpty {
-                    if let dest = await LocalSearchService().geocode(name, near: lastCoord) {
+                    if let dest = await geocodeSharedStop(name, near: lastCoord) {
                         stops.append(Waypoint(name: dest.name,
                                               addressLine: dest.addressLine,
                                               coordinate: dest.coordinate,
@@ -1717,6 +1717,19 @@ final class AppStatus {
 
     /// Geocode a shared place label into a routable destination, biased to
     /// the rider's current location so an ambiguous name resolves nearby.
+    /// A shared stop's name to a place. A Google place share starting with a
+    /// Plus Code is the exact spot: the address after it only fixes the area
+    /// (a search for the address alone can land on another place).
+    private func geocodeSharedStop(_ name: String, near: CLLocationCoordinate2D?) async -> Destination? {
+        guard let (code, rest) = SharedDestinationResolver.splitPlusCode(name) else {
+            return await LocalSearchService().geocode(name, near: near)
+        }
+        guard let area = await LocalSearchService().geocode(rest, near: near) else { return nil }
+        guard let spot = SharedDestinationResolver.recoverPlusCode(code, near: area.coordinate) else { return area }
+        let title = rest.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? rest
+        return Destination(name: title, addressLine: rest, coordinate: spot)
+    }
+
     private func geocodeSharedName(_ name: String) async -> Destination? {
         let near = locationService.lastFix?.coordinate
         return await LocalSearchService().geocode(name, near: near)
