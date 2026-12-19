@@ -33,6 +33,59 @@ struct SharedDestinationResolverTests {
         }
     }
 
+    @Test func googlePlaceShareQueryDecodesPlusAsSpace() throws {
+        // Expanded maps.app.goo.gl place shares from #325: name and address
+        // only, spaces written as `+`.
+        let pickle = try #require(URL(string:
+            "https://www.google.com/maps?q=The+Pickle+Yard+(Paddle+%26+Hustle)+%E2%80%93+Pickleball+Court+Hyderabad,+Plot+no.+4&ftid=0x3bcb9be2b6b4a217:0x2926b61dfe95a43d&entry=gps"))
+        #expect(SharedDestinationResolver.parse(url: pickle, text: nil) == .waypoints([
+            ResolvedWaypoint(name: "The Pickle Yard (Paddle & Hustle) – Pickleball Court Hyderabad, Plot no. 4")]))
+        // A real "+" arrives as %2B and stays a "+".
+        let cpp = try #require(URL(string: "https://www.google.com/maps?q=C%2B%2B+Cafe,+Pune"))
+        #expect(SharedDestinationResolver.parse(url: cpp, text: nil) == .waypoints([ResolvedWaypoint(name: "C++ Cafe, Pune")]))
+        let rann = try #require(URL(string:
+            "https://maps.google.com?q=RG6M+7GV+Rann+Retreat+The+Tent+City,+Dhordo,+Gorewali,+Gujarat+370510&ftid=0x3951b7001608d79b:0x86cb7bb8d90a571"))
+        #expect(SharedDestinationResolver.parse(url: rann, text: nil) == .waypoints([
+            ResolvedWaypoint(name: "RG6M 7GV Rann Retreat The Tent City, Dhordo, Gorewali, Gujarat 370510")]))
+    }
+
+    @Test func plusCodeAtTheStartOfAGoogleShareIsSplitAndRecovered() throws {
+        let split = try #require(SharedDestinationResolver.splitPlusCode(
+            "RG6M 7GV Rann Retreat The Tent City, Dhordo, Gorewali, Gujarat 370510"))
+        #expect(split.code == "RG6M+7GV")
+        #expect(split.rest == "Rann Retreat The Tent City, Dhordo, Gorewali, Gujarat 370510")
+        #expect(SharedDestinationResolver.splitPlusCode("RG6M+7GV Dhordo")?.code == "RG6M+7GV")
+        #expect(SharedDestinationResolver.splitPlusCode("The Pickle Yard (Paddle & Hustle), Hyderabad") == nil)
+        #expect(SharedDestinationResolver.splitPlusCode("RG6M 7GV") == nil)     // no address to fix the area
+        #expect(SharedDestinationResolver.splitPlusCode("RG6M 7GV, Dhordo, Gujarat")?.rest == "Dhordo, Gujarat")
+        // Street addresses of the same shape are not codes: no letter in the first group.
+        for address in ["3625 32 St NE, Calgary, AB", "4826 23 Mile Rd, Shelby Township, MI", "3584 CH Utrecht", "2345 678 Main Rd"] {
+            #expect(SharedDestinationResolver.splitPlusCode(address) == nil)
+        }
+
+        // Expected centres from the reference Open Location Code library
+        // (recoverNearest + decode). References on both sides of a 1° line.
+        func near(_ code: String, _ lat: Double, _ lon: Double) throws -> CLLocationCoordinate2D {
+            try #require(SharedDestinationResolver.recoverPlusCode(code,
+                near: CLLocationCoordinate2D(latitude: lat, longitude: lon)))
+        }
+        // (24.2, 69.9) moves the cell 1° south, (23.81, 70.02) 1° west.
+        for (lat, lon) in [(23.7585, 69.5106), (24.2, 69.9), (23.4, 69.1), (23.81, 70.02)] {
+            let c = try near("RG6M+7GV", lat, lon)
+            #expect(abs(c.latitude - 23.8107375) < 1e-9 && abs(c.longitude - 69.533796875) < 1e-9)
+        }
+        let south = try near("3FR3+FCM", -4.7763368747287975, -68.84473029253782)
+        #expect(abs(south.latitude - -4.9087875) < 1e-9 && abs(south.longitude - -68.546453125) < 1e-9)
+        for (lat, lon) in [(-4.9, -69.02), (-5.3, -68.6)] {     // 1° east, 1° north
+            let c = try near("3FR3+FCM", lat, lon)
+            #expect(abs(c.latitude - -4.9087875) < 1e-9 && abs(c.longitude - -68.546453125) < 1e-9)
+        }
+        let far = try near("7J93+JH5", -62.84752766496285, -120.18652039227955)
+        #expect(abs(far.latitude - -62.7309875) < 1e-9 && abs(far.longitude - -120.396015625) < 1e-9)
+        #expect(SharedDestinationResolver.recoverPlusCode("7JMFRG6M+7GV",
+            near: CLLocationCoordinate2D(latitude: 23.8, longitude: 69.5)) == nil)   // full codes: not a share's shape
+    }
+
     @Test func encodedPinAndCameraOnlyFallback() throws {
         let encoded = try #require(URL(string:
             "https://www.google.com/maps/place/X/@10,76,15z/data=%213d-33.86%214d-151.2%2116s"))
