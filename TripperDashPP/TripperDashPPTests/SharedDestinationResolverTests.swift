@@ -57,6 +57,11 @@ struct SharedDestinationResolverTests {
         #expect(SharedDestinationResolver.splitPlusCode("RG6M+7GV Dhordo")?.code == "RG6M+7GV")
         #expect(SharedDestinationResolver.splitPlusCode("The Pickle Yard (Paddle & Hustle), Hyderabad") == nil)
         #expect(SharedDestinationResolver.splitPlusCode("RG6M 7GV") == nil)     // no address to fix the area
+        #expect(SharedDestinationResolver.splitPlusCode("RG6M 7GV, Dhordo, Gujarat")?.rest == "Dhordo, Gujarat")
+        // Street addresses of the same shape are not codes: no letter in the first group.
+        for address in ["3625 32 St NE, Calgary, AB", "4826 23 Mile Rd, Shelby Township, MI", "3584 CH Utrecht", "2345 678 Main Rd"] {
+            #expect(SharedDestinationResolver.splitPlusCode(address) == nil)
+        }
 
         // Expected centres from the reference Open Location Code library
         // (recoverNearest + decode). References on both sides of a 1° line.
@@ -64,12 +69,17 @@ struct SharedDestinationResolverTests {
             try #require(SharedDestinationResolver.recoverPlusCode(code,
                 near: CLLocationCoordinate2D(latitude: lat, longitude: lon)))
         }
-        for (lat, lon) in [(23.7585, 69.5106), (24.2, 69.9), (23.4, 69.1)] {
+        // (24.2, 69.9) moves the cell 1° south, (23.81, 70.02) 1° west.
+        for (lat, lon) in [(23.7585, 69.5106), (24.2, 69.9), (23.4, 69.1), (23.81, 70.02)] {
             let c = try near("RG6M+7GV", lat, lon)
             #expect(abs(c.latitude - 23.8107375) < 1e-9 && abs(c.longitude - 69.533796875) < 1e-9)
         }
         let south = try near("3FR3+FCM", -4.7763368747287975, -68.84473029253782)
         #expect(abs(south.latitude - -4.9087875) < 1e-9 && abs(south.longitude - -68.546453125) < 1e-9)
+        for (lat, lon) in [(-4.9, -69.02), (-5.3, -68.6)] {     // 1° east, 1° north
+            let c = try near("3FR3+FCM", lat, lon)
+            #expect(abs(c.latitude - -4.9087875) < 1e-9 && abs(c.longitude - -68.546453125) < 1e-9)
+        }
         let far = try near("7J93+JH5", -62.84752766496285, -120.18652039227955)
         #expect(abs(far.latitude - -62.7309875) < 1e-9 && abs(far.longitude - -120.396015625) < 1e-9)
         #expect(SharedDestinationResolver.recoverPlusCode("7JMFRG6M+7GV",

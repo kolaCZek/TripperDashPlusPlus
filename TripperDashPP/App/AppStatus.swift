@@ -1719,21 +1719,27 @@ final class AppStatus {
         }
     }
 
-    /// Geocode a shared place label into a routable destination, biased to
-    /// the rider's current location so an ambiguous name resolves nearby.
     /// A shared stop's name to a place. A Google place share starting with a
     /// Plus Code is the exact spot: the address after it only fixes the area
     /// (a search for the address alone can land on another place).
     private func geocodeSharedStop(_ name: String, near: CLLocationCoordinate2D?) async -> Destination? {
+        let search = LocalSearchService()
         guard let (code, rest) = SharedDestinationResolver.splitPlusCode(name) else {
-            return await LocalSearchService().geocode(name, near: near)
+            return await search.geocode(name, near: near)
         }
-        guard let area = await LocalSearchService().geocode(rest, near: near) else { return nil }
+        // A business Apple doesn't know: the town after the first comma still fixes the area.
+        var area = await search.geocode(rest, near: near)
+        if area == nil, let comma = rest.firstIndex(of: ",") {
+            area = await search.geocode(String(rest[rest.index(after: comma)...]), near: near)
+        }
+        guard let area else { return nil }
         guard let spot = SharedDestinationResolver.recoverPlusCode(code, near: area.coordinate) else { return area }
         let title = rest.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? rest
         return Destination(name: title, addressLine: rest, coordinate: spot)
     }
 
+    /// Geocode a shared place label into a routable destination, biased to
+    /// the rider's current location so an ambiguous name resolves nearby.
     private func geocodeSharedName(_ name: String) async -> Destination? {
         let near = locationService.lastFix?.coordinate
         return await LocalSearchService().geocode(name, near: near)

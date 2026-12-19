@@ -295,9 +295,11 @@ enum SharedDestinationResolver {
     /// Google's place share starts its `q=` with the place's short Plus Code
     /// ("RG6M+7GV Rann Retreat, Dhordo, …", the `+` turned into a space by
     /// the query decoding): the code and the address after it, or nil.
+    /// The first group must hold a letter: "3625 32 St NE, Calgary" is a street
+    /// address. shortcut: an all-digit code (about 1 in 40) is searched as text.
     static func splitPlusCode(_ s: String) -> (code: String, rest: String)? {
         let alphabet = "23456789CFGHJMPQRVWX"
-        let pattern = "^([\(alphabet)]{4})[+ ]([\(alphabet)]{2,3})\\s+(\\S.*)$"
+        let pattern = "^(?=[2-9]{0,3}[CFGHJMPQRVWX])([\(alphabet)]{4})[+ ]([\(alphabet)]{2,3})[\\s,]+(\\S.*)$"
         guard let re = try? NSRegularExpression(pattern: pattern),
               let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
               let a = Range(m.range(at: 1), in: s), let b = Range(m.range(at: 2), in: s),
@@ -338,6 +340,7 @@ enum SharedDestinationResolver {
         else if reference.latitude - 0.5 > lat, lat + 1 <= 90 { lat += 1 }
         if reference.longitude + 0.5 < lon { lon -= 1 }
         else if reference.longitude - 0.5 > lon { lon += 1 }
+        if lon > 180 { lon -= 360 } else if lon < -180 { lon += 360 }
         return validCoord(lat: lat, lon: lon)
     }
 
