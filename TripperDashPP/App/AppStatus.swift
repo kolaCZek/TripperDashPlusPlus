@@ -1536,7 +1536,9 @@ final class AppStatus {
         } catch {
             guard plannedRoute === plan else { return }
             // Only closed roads on offer, and the list knows a way past: add
-            // it as a stop and route again (once: the stop is then in the plan).
+            // it as a stop and route again. No loop: a leg that already touches
+            // the detour is never picked again (`legForDetour`), so a round trip
+            // over the bridge gets one stop per crossing and then stops.
             if case RoutingError.onlyRoadsClosedToMotorcycles(let road) = error,
                await addDetourStop(past: road, to: plan, dirty: dirty) {
                 // Every leg still without a route, not only the two new halves:
