@@ -69,8 +69,6 @@ enum SharedDestinationResolver {
     static func resolve(
         text: String?,
         url: URL?,
-        // Before urlFollower: a trailing closure binds to the LAST defaulted
-        // closure parameter, and callers' trailing closures mean the follower.
         placeLocator: ((URL) async -> URL?)? = nil,
         urlFollower: (URL) async -> URL? = Self.followRedirect
     ) async -> ShareResolution {
@@ -85,10 +83,16 @@ enum SharedDestinationResolver {
         if let u = primaryURL {
             // Short-links carry no coords — expand first. Covers Google
             // (maps.app.goo.gl) AND the new Apple short form (maps.apple/p/…).
-            if Self.isShortLink(u), let expanded = await urlFollower(u) {
-                if let r = await locatePlace(expanded, placeLocator) { return r }
-                let r = parse(url: expanded, text: text)
-                if case .empty = r {} else { return r }
+            if Self.isShortLink(u) {
+                if let expanded = await urlFollower(u) {
+                    if let r = await locatePlace(expanded, placeLocator) { return r }
+                    let r = parse(url: expanded, text: text)
+                    if case .empty = r {} else { return r }
+                } else if placeLocator == nil, (u.host ?? "").lowercased().hasSuffix("goo.gl") {
+                    // Share extension: the app retries with its own network, can
+                    // then pin a place, and still has the share text to search.
+                    return .empty
+                }
             }
             // An unexpanded kurv.gr link: the text around it is a route title,
             // not a place, so no search hint; the app retries the raw link.
@@ -110,7 +114,11 @@ enum SharedDestinationResolver {
     private static func locatePlace(_ url: URL, _ locator: ((URL) async -> URL?)?) async -> ShareResolution? {
         guard isGooglePlaceByID(url) else { return nil }
         guard let locator else { return .empty }
+        // The page must show the shared place (its id is in the rewritten URL).
+        let ftid = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+            .first { $0.name.lowercased() == "ftid" }?.value
         if let pinned = await locator(url),
+           ftid.map({ (pinned.absoluteString.removingPercentEncoding ?? "").contains("!1s" + $0) }) ?? true,
            case .waypoints(let stops) = parse(url: pinned, text: nil),
            stops.count == 1, stops[0].coordinate != nil {
             return .waypoints(stops)

@@ -725,6 +725,10 @@ class SwiftDriftGuards(unittest.TestCase):
         # The share text rides along with the raw link, and the app searches it
         # when the link gives nothing (failed expansion, no pin, ?cid= only).
         self.assertIn("Self.rawURLDeepLink(raw, text: text)", share)
+        # ...and it is the link the extension already expanded, so a failed
+        # second expansion in the app can't lose the place.
+        self.assertIn("let raw = expanded ?? url ?? SharedDestinationResolver.firstURL(in: text)", share)
+        self.assertIn("expanded = await SharedDestinationResolver.followRedirect($0)", share)
         self.assertIn('[URLQueryItem(name: "text", value: $0)]', share)
         self.assertIn('text: items.first(where: { $0.name == "text" })?.value, url: raw,', app)
         pbx = (SWIFT_APP_STATUS.parents[1] / "TripperDashPP.xcodeproj/project.pbxproj").read_text(encoding="utf-8")

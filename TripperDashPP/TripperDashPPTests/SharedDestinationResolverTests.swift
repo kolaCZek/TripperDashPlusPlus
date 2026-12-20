@@ -16,10 +16,10 @@ struct SharedDestinationResolverTests {
             let short = try #require(URL(string: "https://maps.app.goo.gl/\(code)"))
             let expanded = try #require(URL(string:
                 "https://www.google.com/maps/place/\(name)/@\(camera),17z/data=!3m1!4b1!4m6!3m5!8m2!3d\(lat)!4d\(lon)!16s"))
-            let resolution = await SharedDestinationResolver.resolve(text: nil, url: short) { requested in
+            let resolution = await SharedDestinationResolver.resolve(text: nil, url: short, urlFollower: { requested in
                 #expect(requested == short)
                 return expanded
-            }
+            })
             let deepLink = try #require(SharedDeepLink.encode(resolution))
             let decoded = SharedDeepLink.decode(deepLink)
             guard case .waypoints(let stops) = decoded else {
@@ -196,7 +196,23 @@ struct SharedDestinationResolverTests {
 
     @Test func failedExpansionPreservesSearchHint() async throws {
         let url = try #require(URL(string: "https://maps.app.goo.gl/offline"))
-        let result = await SharedDestinationResolver.resolve(text: "Cafe\n\(url)", url: url) { _ in nil }
-        #expect(result == .searchHint("Cafe"))
+        // Share extension: hands the link (and the text) to the app to retry.
+        let ext = await SharedDestinationResolver.resolve(text: "Cafe\n\(url)", url: url, urlFollower: { _ in nil })
+        #expect(ext == .empty)
+        // App: still fails to expand, so the share text is searched.
+        let app = await SharedDestinationResolver.resolve(
+            text: "Cafe\n\(url)", url: url, placeLocator: { _ in nil }, urlFollower: { _ in nil })
+        #expect(app == .searchHint("Cafe"))
+    }
+
+    @Test func googlePinFromAnotherPlaceIsIgnored() async throws {
+        // The rewritten URL names the place it shows (`!1s<ftid>`); a pin for
+        // any other place falls back to the name search.
+        let shared = try #require(URL(string: Self.rannShared))
+        let other = try #require(URL(string: Self.rannPinned.replacingOccurrences(
+            of: "0x86cb7bb8d90a571", with: "0x2926b61dfe95a43d")))
+        let app = await SharedDestinationResolver.resolve(text: nil, url: shared, placeLocator: { _ in other })
+        #expect(app == .waypoints([ResolvedWaypoint(
+            name: "RG6M 7GV Rann Retreat The Tent City, Dhordo, Gorewali, Gujarat 370510")]))
     }
 }
