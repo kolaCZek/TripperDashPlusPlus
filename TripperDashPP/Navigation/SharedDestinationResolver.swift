@@ -25,6 +25,9 @@
 
 import CoreLocation
 import Foundation
+import OSLog
+
+private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "ShareIntake")
 
 /// One resolved stop from a shared link/text.
 struct ResolvedWaypoint: Equatable, Sendable {
@@ -117,9 +120,13 @@ enum SharedDestinationResolver {
         // The page must show the shared place (its id is in the rewritten URL).
         let ftid = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
             .first { $0.name.lowercased() == "ftid" }?.value
-        if let pinned = await locator(url),
-           ftid.map({ (pinned.absoluteString.removingPercentEncoding ?? "").contains("!1s" + $0) }) ?? true,
-           case .waypoints(let stops) = parse(url: pinned, text: nil),
+        guard let pinned = await locator(url) else { return nil }
+        let page = pinned.absoluteString.removingPercentEncoding ?? pinned.absoluteString
+        guard ftid.map({ page.contains("!1s" + $0) }) ?? true else {
+            log.warning("Google pin rejected: the page shows another place id; searching the name")
+            return nil
+        }
+        if case .waypoints(let stops) = parse(url: pinned, text: nil),
            stops.count == 1, stops[0].coordinate != nil {
             return .waypoints(stops)
         }
