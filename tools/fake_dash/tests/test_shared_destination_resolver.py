@@ -744,6 +744,11 @@ class SwiftDriftGuards(unittest.TestCase):
         self.assertIn('shareProgress = "Importing the shared route…"\n                defer { shareProgress = nil }', app)
         picker = (SWIFT_APP_STATUS.parents[1] / "UI/MapPickerView.swift").read_text(encoding="utf-8")
         self.assertIn("if let progress = status.shareProgress {", picker)
+        # The GPX "Open in" import and a parked share's replay wait for a fix too.
+        self.assertIn('shareProgress = "Importing the shared route…"\n                defer { shareProgress = nil }\n                await importSharedRoute { try GPXImporter', app)
+        self.assertIn('status.shareProgress = "Finding the shared place…"\n                defer { status.shareProgress = nil }\n                await status.beginPlanningFromShared(share, replay: true)', picker)
+        # Observed (an @ObservationIgnored one would never show) and announced to VoiceOver.
+        self.assertIn("    var shareProgress: String? {\n        didSet { if let shareProgress { UIAccessibility.post(notification: .announcement", app)
 
     def test_deeplink_roundtrip_contract(self):
         # encode + decode both present, scheme constant matches Info.plist
