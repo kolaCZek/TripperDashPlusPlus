@@ -85,7 +85,7 @@
       <p class="rel-intro">In the TestFlight beta, not on the App Store yet. <a href="https://testflight.apple.com/join/QxnDKhMT">Join the beta</a>.</p>
       <article class="ver" aria-labelledby="v1-4-0">
         <h3 id="v1-4-0">1.4.0</h3>
-        <p class="when">TestFlight builds 1–2, 17–19 Dec 2026</p>
+        <p class="when">TestFlight builds 1–3, 17–20 Dec 2026</p>
       <h4>🗺️ Map</h4>
       <ul>
         <li><strong>Smoother map on the dash.</strong> Between GPS updates (about one a second) the map now glides toward your position on every frame instead of jumping once a second, and turns with you as you go round a corner. The drawn position trails the GPS by about a second (around 28 m at 100 km/h). Turn instructions, distances and arrival times still come straight from the GPS. Thanks to md-shah for the suggestion.</li>
@@ -96,7 +96,7 @@
         <li><strong>Clearer stops on the dash.</strong> A navigation now ends in a chequered flag on the dash too, and each stop along the way is a red pin with its number (1, 2, 3…) instead of a blue pin that blended into the blue route.</li>
         <li><strong>A way past a closed bridge.</strong> When you plan a route (not a GPX track, and not a change made during a ride) and Apple Maps offers only routes over a road closed to motorcycles, the app now adds a legal road beside it as a stop (one for each crossing) and plans again, instead of giving up. Atal Setu in Goa first: the old Mandovi bridge shows up as a stop in the planner, and Apple Maps then routes over it where it can. Other roads follow where a legal road beside them is known. Roads without one, and a route that still fails after the stop, show the error.</li>
         <li><strong>Fixed:</strong> an imported GPX track recorded in several pieces (GPS lost, a pause) showed a length that included a straight line across each gap. Only the recorded pieces count now, and exporting the route keeps the pieces, so importing it again shows the same length. Routes imported before keep their old figure until imported again.</li>
-        <li><strong>Fixed:</strong> a place shared from Google Maps led to a different place, or to none: its name reached the search with a “+” in place of every space. A shared place whose link starts with its Plus Code is now put on that exact spot. Thanks to sainihaal2347 for the report.</li>
+        <li><strong>Fixed:</strong> a place shared from Google Maps led to a different place, or to none: the link carries only the place’s name and address, which the app searched for. The app now reads the place’s exact pin from its Google Maps page, which takes a few seconds after the app opens; during a ride, or if that fails, it still searches the name. Thanks to sainihaal2347 for the report.</li>
       </ul>
       </article>
     </section>
