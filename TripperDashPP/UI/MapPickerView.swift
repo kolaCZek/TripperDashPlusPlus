@@ -208,6 +208,7 @@ struct MapPickerView: View {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .accessibilityElement(children: .combine)
                     .padding(.horizontal, 16)
+                    .allowsHitTesting(false)   // status only: the map under it stays usable
                 }
                 // Every mode: a widget tap can come in while browsing or riding.
                 // Below the planner's own banner (`planningBanner`).
