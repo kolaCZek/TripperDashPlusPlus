@@ -1840,9 +1840,16 @@ final class AppStatus {
                 ? items.first(where: { $0.name == "url" })?.value.flatMap { URL(string: $0) }
                 : url
             if let shared, SharedDestinationResolver.isCalimoto(shared) {
+                shareProgress = "Importing the shared route…"
+                defer { shareProgress = nil }
                 await importSharedRoute { try await CalimotoImporter.importRoute(from: shared) }
                 return
             }
+            // A Google place can take ~5 s (its web page), plus the fix and
+            // geocode waits: say so instead of a map where nothing happens.
+            // shortcut: a second share mid-lookup clears it early; a counter if that matters.
+            if isShare { shareProgress = "Finding the shared place…" }
+            defer { shareProgress = nil }
             let resolution: ShareResolution
             if isPassthrough, let raw = shared {
                 // Extension couldn't resolve the short-link under its
@@ -2250,6 +2257,8 @@ final class AppStatus {
 
     /// A widget tap's refusal or failure, shown for 6 s over the map.
     var widgetNotice: String?
+    /// What a share is doing while the app resolves it, shown over the map.
+    var shareProgress: String?
     @ObservationIgnored private var widgetNoticeClear: Task<Void, Never>?
 
     /// "Stop ride": the same teardown as the dash's exit button or the
