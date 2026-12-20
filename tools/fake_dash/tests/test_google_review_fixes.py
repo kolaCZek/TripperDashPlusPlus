@@ -87,7 +87,7 @@ def test_every_google_rest_call_checks_the_allowance_first():
         < req.index("URLSession.shared.data")
 
 
-def test_a_retried_destination_and_place_details_are_counted_at_what_google_bills():
+def test_a_retried_destination_and_place_details_are_counted_per_request():
     g = _src("Navigation", "GoogleGuidance.swift")
     assert "if !isRetry" not in g and "Pro.shared.charge(GoogleMaps.navigationDestinationPrice)" in g
     assert "return 0.025" in decl_body(_src("App", "GoogleMaps.swift"), "static func price(")
@@ -107,7 +107,7 @@ def test_google_caps_stop_lists_and_named_points_too():
     from tests.gpx_geometry_mirror import Pt, reduce
     pts = [Pt(50 + i * 0.001, 14.0, f"p{i}") for i in range(50)]
     assert len(reduce(pts, 10)) == 50                  # Apple: names win
-    out = reduce(pts, 10, hard_cap=True)               # Google: every leg is billed
+    out = reduce(pts, 10, hard_cap=True)               # Google: every leg is a request
     assert len(out) == 10 and out[0] is pts[0] and out[-1] is pts[-1]
 
 
@@ -159,8 +159,17 @@ def test_start_routes_google_legs_again_on_apple_and_then_starts():
     start = decl_body(_src("UI", "MapPickerView.swift"), "private func startNavigation(")
     assert "MapProvider.current == .apple, plan.legs.contains(where: { $0.selected?.google != nil })" in start
     # the flag of an auto-start is spent before this runs: it must start itself after the re-route
-    assert "if status.plannedRoute === plan, plan.isComputed { startNavigation(plan: plan) }\n            }\n            return" in start
+    assert "if status.plannedRoute === plan, plan.isComputed { pendingAutoStart = true; tryAutoStartNavigation() }\n            }\n            return" in start
     assert start.index("recomputeDirtyLegs(plan.allLegIndices") < start.index("bikeLink.connect()")
+
+
+def test_auto_start_waits_for_a_running_recompute():
+    # Cleared before startNavigation, whose re-route guard would swallow it mid-recompute.
+    picker = _src("UI", "MapPickerView.swift")
+    auto = decl_body(picker, "private func tryAutoStartNavigation(")
+    assert auto.index("status.recomputingLegs.isEmpty else { return }") < auto.index("pendingAutoStart = false")
+    retry = picker.split(".onChange(of: status.recomputingLegs.isEmpty) { _, idle in", 1)[1]
+    assert retry.lstrip().startswith("if idle { tryAutoStartNavigation() }")
 
 
 def test_a_plan_with_apple_legs_stays_on_apple_when_google_is_current():

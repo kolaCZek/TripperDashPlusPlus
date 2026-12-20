@@ -137,7 +137,7 @@ final class Pro {
     private func loadSpent() {
         let key = currentKey
         // A synced copy can be older than what this device already counted:
-        // never go back (a lost update would be more Google spend).
+        // never go back (a lost update would let more Google requests through).
         let localSpent = spentNow, localYear = yearSpentNow
         let stored = Self.keychainRead(account: Self.monthAccount)?.split(separator: "|")
         period = key

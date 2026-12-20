@@ -474,7 +474,7 @@ enum GPXGeometry {
         // If the forced set alone already meets/exceeds the cap, just
         // take the forced points (endpoints + names) in order — we can't
         // honour the cap AND keep every named point, and names win.
-        // `hardCap` (Google: every leg is billed) trims evenly instead.
+        // `hardCap` (Google: every leg is a request) trims evenly instead.
         if forced.count >= cap {
             let named = points.enumerated()
                 .filter { forced.contains($0.offset) }

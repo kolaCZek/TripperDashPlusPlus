@@ -1388,7 +1388,7 @@ final class AppStatus {
         // via-points HERE, at navigation time, with Douglas–Peucker. The
         // saved route's own `points` stay untouched (preview map + GPX keep
         // full precision). `.waypoints` routes are already sparse real
-        // stops — never reduced, except in Google mode (every leg is billed):
+        // stops — never reduced, except in Google mode (every leg is a Google request):
         // evenly sampled down to the cap.
         let google = MapProvider.current == .google
         let navPoints = route.kind == .track

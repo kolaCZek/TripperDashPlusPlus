@@ -25,7 +25,7 @@ enum GooglePlaces {
     // MARK: - Requests
 
     /// Autocomplete rows for `text`. Every call with the same `session`,
-    /// plus the `details` call that ends it, is billed as one session.
+    /// plus the `details` call that ends it, counts as one session.
     static func autocomplete(_ text: String, near: CLLocationCoordinate2D?,
                              session: String) async throws -> [PlaceSuggestion] {
         var body: [String: Any] = ["input": text, "sessionToken": session]

@@ -123,7 +123,7 @@ final class LocalSearchService: NSObject {
     }
 
     /// Google autocomplete 0.25 s after the last key, the previous request
-    /// cancelled (each one is billed inside the session).
+    /// cancelled (each one counts inside the session).
     private func searchGoogle(_ text: String) {
         googleTask?.cancel()
         let near = biasCenter, session = googleSession

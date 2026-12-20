@@ -377,6 +377,10 @@ struct MapPickerView: View {
             // that was waiting on the route — fire it now.
             tryAutoStartNavigation()
         }
+        .onChange(of: status.recomputingLegs.isEmpty) { _, idle in
+            // A recompute (e.g. the Start re-route onto Apple) held the auto-start.
+            if idle { tryAutoStartNavigation() }
+        }
         .onChange(of: isPlanning) { _, planning in
             // Rider tore down the plan (cleared destination) while waiting
             // to connect → cancel the armed auto-start so a later manual
@@ -527,7 +531,8 @@ struct MapPickerView: View {
         guard !showPlanSaveAlert, !showDiscardPlanDialog else { return }
         guard mode == .picking,
               let plan = status.plannedRoute,
-              plan.isComputed else { return }
+              plan.isComputed,
+              status.recomputingLegs.isEmpty else { return }   // held: retried when the recompute ends
         pendingAutoStart = false
         startNavigation(plan: plan)
     }
@@ -925,7 +930,7 @@ struct MapPickerView: View {
             .background(.regularMaterial, in: Capsule())
             .padding(.top, 8)
         } else if let plan = status.plannedRoute, plan.droppedStops > 0, status.planError == nil {
-            Label("Google navigates a limited number of stops: \(plan.droppedStops) of this route's points were left out.",
+            Label("\(plan.droppedStops) of this route's points were left out to fit Google's stop limit.",
                   systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote)
                 .foregroundStyle(.orange)
@@ -1698,7 +1703,8 @@ struct MapPickerView: View {
             guard status.recomputingLegs.isEmpty else { return }
             Task {
                 await status.recomputeDirtyLegs(plan.allLegIndices, in: plan)
-                if status.plannedRoute === plan, plan.isComputed { startNavigation(plan: plan) }
+                // Through the auto-start checks: not under Save route / Discard plan.
+                if status.plannedRoute === plan, plan.isComputed { pendingAutoStart = true; tryAutoStartNavigation() }
             }
             return
         }
