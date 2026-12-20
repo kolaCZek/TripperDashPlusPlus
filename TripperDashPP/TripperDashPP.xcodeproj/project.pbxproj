@@ -74,6 +74,7 @@
 		A4E71CA42FE3128D00CFD473 /* RtpPacketizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4E71C9F2FE3128D00CFD473 /* RtpPacketizer.swift */; };
 		A4E71CA52FE3128D00CFD473 /* H264Encoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4E71C9E2FE3128D00CFD473 /* H264Encoder.swift */; };
 		A4F000000000000000000001 /* NavigationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000000 /* NavigationStore.swift */; };
+		A46009E1ACE0000000000002 /* GooglePlaceLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A46009E1ACE0000000000001 /* GooglePlaceLocator.swift */; };
 		A4F000000000000000000011 /* LocalSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000010 /* LocalSearchService.swift */; };
 		6A0E0000000000000000A00A /* GooglePlaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0E0000000000000000A009 /* GooglePlaces.swift */; };
 		6A0E0000000000000000A00E /* GoogleRoutes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0E0000000000000000A00D /* GoogleRoutes.swift */; };
@@ -267,6 +268,7 @@
 		A4E71C9F2FE3128D00CFD473 /* RtpPacketizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RtpPacketizer.swift; sourceTree = "<group>"; };
 		A4E71CA02FE3128D00CFD473 /* RtpStreamer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RtpStreamer.swift; sourceTree = "<group>"; };
 		A4F000000000000000000000 /* NavigationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationStore.swift; sourceTree = "<group>"; };
+		A46009E1ACE0000000000001 /* GooglePlaceLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GooglePlaceLocator.swift; sourceTree = "<group>"; };
 		A4F000000000000000000010 /* LocalSearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalSearchService.swift; sourceTree = "<group>"; };
 		6A0E0000000000000000A009 /* GooglePlaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GooglePlaces.swift; sourceTree = "<group>"; };
 		6A0E0000000000000000A00D /* GoogleRoutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleRoutes.swift; sourceTree = "<group>"; };
@@ -581,6 +583,7 @@
 			children = (
 				A4F0FFFF000000000000A002 /* Models */,
 				A4F000000000000000000000 /* NavigationStore.swift */,
+				A46009E1ACE0000000000001 /* GooglePlaceLocator.swift */,
 				A4F000000000000000000010 /* LocalSearchService.swift */,
 				6A0E0000000000000000A009 /* GooglePlaces.swift */,
 				6A0E0000000000000000A00D /* GoogleRoutes.swift */,
@@ -898,6 +901,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A4F000000000000000000001 /* NavigationStore.swift in Sources */,
+				A46009E1ACE0000000000002 /* GooglePlaceLocator.swift in Sources */,
 				A4F000000000000000000011 /* LocalSearchService.swift in Sources */,
 				6A0E0000000000000000A00A /* GooglePlaces.swift in Sources */,
 				6A0E0000000000000000A00E /* GoogleRoutes.swift in Sources */,

@@ -56,7 +56,12 @@ final class ShareViewController: UIViewController {
             return
         }
 
-        let resolution = await SharedDestinationResolver.resolve(text: text, url: url)
+        // Keep the expansion: the app then doesn't depend on expanding it again.
+        var expanded: URL?
+        let resolution = await SharedDestinationResolver.resolve(text: text, url: url, urlFollower: {
+            expanded = await SharedDestinationResolver.followRedirect($0)
+            return expanded
+        })
 
         // Prefer the fully-resolved deep link. But if the extension couldn't
         // resolve anything (e.g. a short-link redirect that fails under the
@@ -68,8 +73,8 @@ final class ShareViewController: UIViewController {
         let deepLink: URL
         if let encoded = SharedDeepLink.encode(resolution) {
             deepLink = encoded
-        } else if let raw = url ?? SharedDestinationResolver.firstURL(in: text),
-                  let passthrough = Self.rawURLDeepLink(raw) {
+        } else if let raw = expanded ?? url ?? SharedDestinationResolver.firstURL(in: text),
+                  let passthrough = Self.rawURLDeepLink(raw, text: text) {
             log.info("extension could not resolve; passing raw URL to app: \(raw.absoluteString, privacy: .private)")
             deepLink = passthrough
         } else {
@@ -86,11 +91,16 @@ final class ShareViewController: UIViewController {
 
     /// Wrap a raw shared maps URL in `tripperdash://open?url=<encoded>` so
     /// the main app can resolve it itself when the extension couldn't.
-    private static func rawURLDeepLink(_ raw: URL) -> URL? {
+    /// The share text rides along: if the app can't pin or expand the link,
+    /// it still has the name to search.
+    private static func rawURLDeepLink(_ raw: URL, text: String?) -> URL? {
         var comps = URLComponents()
         comps.scheme = SharedDeepLink.scheme
         comps.host = "open"
+        // A Kurviger share's text is a route title, not a place to search.
+        let routeTitle = (raw.host ?? "").lowercased().contains("kurv")
         comps.queryItems = [URLQueryItem(name: "url", value: raw.absoluteString)]
+            + (routeTitle ? [] : text.map { [URLQueryItem(name: "text", value: $0)] } ?? [])
         return comps.url
     }
 

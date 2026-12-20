@@ -25,6 +25,9 @@
 
 import CoreLocation
 import Foundation
+import OSLog
+
+private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "ShareIntake")
 
 /// One resolved stop from a shared link/text.
 struct ResolvedWaypoint: Equatable, Sendable {
@@ -63,10 +66,13 @@ enum SharedDestinationResolver {
 
     /// Resolve a shared payload. `urlFollower` expands a short-link to its
     /// redirect target (injected so tests stay offline); defaults to a
-    /// real bounded HEAD/GET follow.
+    /// real bounded HEAD/GET follow. `placeLocator` finds the pin of a
+    /// Google place shared by name only (the app passes
+    /// `GooglePlaceLocator.locate`; the share extension has none).
     static func resolve(
         text: String?,
         url: URL?,
+        placeLocator: ((URL) async -> URL?)? = nil,
         urlFollower: (URL) async -> URL? = Self.followRedirect
     ) async -> ShareResolution {
         // Prefer an explicit URL; otherwise scrape the first URL out of the
@@ -80,19 +86,61 @@ enum SharedDestinationResolver {
         if let u = primaryURL {
             // Short-links carry no coords — expand first. Covers Google
             // (maps.app.goo.gl) AND the new Apple short form (maps.apple/p/…).
-            if Self.isShortLink(u), let expanded = await urlFollower(u) {
-                let r = parse(url: expanded, text: text)
-                if case .empty = r {} else { return r }
+            if Self.isShortLink(u) {
+                if let expanded = await urlFollower(u) {
+                    if let r = await locatePlace(expanded, placeLocator) { return r }
+                    let r = parse(url: expanded, text: text)
+                    if case .empty = r {} else { return r }
+                } else if placeLocator == nil, (u.host ?? "").lowercased().hasSuffix("goo.gl") {
+                    // Share extension: the app retries with its own network, can
+                    // then pin a place, and still has the share text to search.
+                    return .empty
+                }
             }
             // An unexpanded kurv.gr link: the text around it is a route title,
             // not a place, so no search hint; the app retries the raw link.
             if (u.host ?? "").lowercased() == "kurv.gr" { return .empty }
+            if let r = await locatePlace(u, placeLocator) { return r }
             let r = parse(url: u, text: text)
             if case .empty = r {} else { return r }
         }
 
         // No URL, or URL yielded nothing → fall back to the text itself.
         return parse(url: nil, text: text)
+    }
+
+    /// A Google place shared by name (`?q=Name&ftid=…`) or by id (`?cid=…`)
+    /// carries no coordinates, and searching the name with Apple often finds
+    /// a different place. Google's own page knows the pin: the app loads it
+    /// (`locator`). The share extension can't, so it returns `.empty` and the
+    /// raw link goes to the app. If the locator fails, nil: search the name.
+    private static func locatePlace(_ url: URL, _ locator: ((URL) async -> URL?)?) async -> ShareResolution? {
+        guard isGooglePlaceByID(url) else { return nil }
+        guard let locator else { return .empty }
+        // The page must show the shared place (its id is in the rewritten URL).
+        let ftid = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+            .first { $0.name.lowercased() == "ftid" }?.value
+        guard let pinned = await locator(url) else { return nil }
+        let page = pinned.absoluteString.removingPercentEncoding ?? pinned.absoluteString
+        guard ftid.map({ page.contains("!1s" + $0) }) ?? true else {
+            log.warning("Google pin rejected: the page shows another place id; searching the name")
+            return nil
+        }
+        if case .waypoints(let stops) = parse(url: pinned, text: nil),
+           stops.count == 1, stops[0].coordinate != nil {
+            return .waypoints(stops)
+        }
+        return nil
+    }
+
+    static func isGooglePlaceByID(_ url: URL) -> Bool {
+        guard (url.host ?? "").lowercased().contains("google."),
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              items.contains(where: { ["ftid", "cid"].contains($0.name.lowercased()) && !($0.value ?? "").isEmpty })
+        else { return false }
+        // A link that already has coordinates (or is a route) needs no lookup.
+        guard let stops = parseGoogleMaps(url) else { return true }
+        return stops.count == 1 && stops[0].coordinate == nil
     }
 
     // MARK: - Pure parser
