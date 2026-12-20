@@ -717,8 +717,16 @@ class SwiftDriftGuards(unittest.TestCase):
         # Both app resolve calls pass the locator; the share extension has no
         # web view to run it and hands the raw link over instead.
         app = SWIFT_APP_STATUS.read_text(encoding="utf-8")
-        self.assertEqual(app.count("placeLocator: { await GooglePlaceLocator.locate($0) })"), 2)
-        self.assertNotIn("placeLocator", SWIFT_SHARE.read_text(encoding="utf-8"))
+        self.assertEqual(app.count("placeLocator: { await self.googlePlacePin($0) })"), 2)
+        # Not during a ride: a full web map next to the dash stream.
+        self.assertIn("if rideActive { return nil }\n        return await GooglePlaceLocator.locate(url)", app)
+        share = SWIFT_SHARE.read_text(encoding="utf-8")
+        self.assertNotIn("placeLocator", share)
+        # The share text rides along with the raw link, and the app searches it
+        # when the link gives nothing (failed expansion, no pin, ?cid= only).
+        self.assertIn("Self.rawURLDeepLink(raw, text: text)", share)
+        self.assertIn('[URLQueryItem(name: "text", value: $0)]', share)
+        self.assertIn('text: items.first(where: { $0.name == "text" })?.value, url: raw,', app)
         pbx = (SWIFT_APP_STATUS.parents[1] / "TripperDashPP.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
         self.assertIn("GooglePlaceLocator.swift in Sources */,", pbx)
 

@@ -14,7 +14,7 @@ private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "Shar
 /// working, the Places API (the Google provider) is the paid fallback.
 @MainActor
 enum GooglePlaceLocator {
-    static func locate(_ url: URL, timeout: Duration = .seconds(12)) async -> URL? {
+    static func locate(_ url: URL, timeout: Duration = .seconds(10)) async -> URL? {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         // Skip Google's cookie consent page (shown in the EU), as GeoShare does.
@@ -30,11 +30,16 @@ enum GooglePlaceLocator {
         web.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
             + "(KHTML, like Gecko) Version/18.0 Safari/605.1.15"
         web.isUserInteractionEnabled = false
+        web.accessibilityElementsHidden = true
         // In the window, behind the app's own view: WebKit holds back the
         // scripts of a web view that isn't in one.
-        let window = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        window?.insertSubview(web, at: 0)
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        if let window = windows.first(where: \.isKeyWindow) ?? windows.first {
+            window.insertSubview(web, at: 0)
+        } else {
+            log.warning("Google place lookup without a window: the page may not run")
+        }
         defer {
             web.stopLoading()
             web.removeFromSuperview()
@@ -42,7 +47,7 @@ enum GooglePlaceLocator {
         web.load(URLRequest(url: url))
         let start = ContinuousClock.now
         while ContinuousClock.now - start < timeout {
-            try? await Task.sleep(for: .milliseconds(250))
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return nil }
             if let now = web.url,
                SharedDestinationResolver.parseBangCoord(now.absoluteString.removingPercentEncoding
                                                          ?? now.absoluteString) != nil {
@@ -50,7 +55,13 @@ enum GooglePlaceLocator {
                 return now
             }
         }
-        log.warning("Google place not pinned within \(timeout.description, privacy: .public)")
+        // Where the page got stuck (consent, /sorry/ captcha, a search list),
+        // never the place name or a map position.
+        let host = web.url?.host ?? "nothing"
+        let path = (web.url?.pathComponents ?? []).dropFirst().prefix(2)
+            .map { $0.hasPrefix("@") ? "@" : $0 }.joined(separator: "/")
+        let at = "\(host)/\(path)"
+        log.warning("Google place not pinned within \(timeout.description, privacy: .public), page at \(at, privacy: .public)")
         return nil
     }
 }
