@@ -97,8 +97,10 @@ final class ShareViewController: UIViewController {
         var comps = URLComponents()
         comps.scheme = SharedDeepLink.scheme
         comps.host = "open"
+        // A Kurviger share's text is a route title, not a place to search.
+        let routeTitle = (raw.host ?? "").lowercased().contains("kurv")
         comps.queryItems = [URLQueryItem(name: "url", value: raw.absoluteString)]
-            + (text.map { [URLQueryItem(name: "text", value: $0)] } ?? [])
+            + (routeTitle ? [] : text.map { [URLQueryItem(name: "text", value: $0)] } ?? [])
         return comps.url
     }
 

@@ -730,6 +730,8 @@ class SwiftDriftGuards(unittest.TestCase):
         self.assertIn("let raw = expanded ?? url ?? SharedDestinationResolver.firstURL(in: text)", share)
         self.assertIn("expanded = await SharedDestinationResolver.followRedirect($0)", share)
         self.assertIn('[URLQueryItem(name: "text", value: $0)]', share)
+        # ...except a Kurviger route title, which must not become a place search.
+        self.assertIn('(routeTitle ? [] : text.map {', share)
         self.assertIn('text: items.first(where: { $0.name == "text" })?.value, url: raw,', app)
         pbx = (SWIFT_APP_STATUS.parents[1] / "TripperDashPP.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
         self.assertIn("GooglePlaceLocator.swift in Sources */,", pbx)

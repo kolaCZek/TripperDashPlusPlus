@@ -148,6 +148,19 @@ struct SharedDestinationResolverTests {
         #expect(app == .waypoints([Self.rannPin]))
     }
 
+    @Test func pickleYardIsPinnedOnGooglesPinNotTheMapCentre() async throws {
+        // The second #325 link and what Google's page rewrote it to (checked
+        // in a browser): the map centre @…,78.5389715 is ~270 m off the pin.
+        let shared = try #require(URL(string:
+            "https://maps.google.com/?q=The+Pickle+Yard+(Paddle+%26+Hustle)+%E2%80%93+Pickleball+Court+Hyderabad,+Plot+no.+4,+Road+No.+3,+near+Jain+Mandhir,+Lalwani+Nagar,+East+Anandbagh,+Ananatha+Saraswathi+Nagar,+Malkajgiri,+Hyderabad,+Telangana+500047&ftid=0x3bcb9be2b6b4a217:0x2926b61dfe95a43d&entry=gps"))
+        let pinned = try #require(URL(string:
+            "https://www.google.com/maps/place/The+Pickle+Yard+(Paddle+%26+Hustle)+%E2%80%93+Pickleball+Court+Hyderabad/@17.4605762,78.5389715,17z/data=!3m1!4b1!4m6!3m5!1s0x3bcb9be2b6b4a217:0x2926b61dfe95a43d!8m2!3d17.4605762!4d78.5415464!16s%2Fg%2F11ytq11s35?entry=ttu"))
+        let app = await SharedDestinationResolver.resolve(text: nil, url: shared, placeLocator: { _ in pinned })
+        #expect(app == .waypoints([ResolvedWaypoint(
+            coordinate: CLLocationCoordinate2D(latitude: 17.4605762, longitude: 78.5415464),
+            name: "The Pickle Yard (Paddle & Hustle) – Pickleball Court Hyderabad")]))
+    }
+
     @Test func googlePlaceByIdIsPinnedByTheApp() async throws {
         let cid = try #require(URL(string: "https://maps.google.com/?cid=607062065950008689"))
         let pinned = try #require(URL(string: Self.rannPinned))

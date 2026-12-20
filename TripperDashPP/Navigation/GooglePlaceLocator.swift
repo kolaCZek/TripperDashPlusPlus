@@ -17,6 +17,8 @@ enum GooglePlaceLocator {
     static func locate(_ url: URL, timeout: Duration = .seconds(10)) async -> URL? {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        // Desktop signals to the page's scripts too (platform, touch), not only the UA header.
+        config.defaultWebpagePreferences.preferredContentMode = .desktop
         // Skip Google's cookie consent page (shown in the EU), as GeoShare does.
         for (name, value) in [("CONSENT", "PENDING+987"),
                               ("SOCS", "CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmRlIAEaBgiAo_CmBg")] {
@@ -31,6 +33,9 @@ enum GooglePlaceLocator {
             + "(KHTML, like Gecko) Version/18.0 Safari/605.1.15"
         web.isUserInteractionEnabled = false
         web.accessibilityElementsHidden = true
+        // Behind the app's view, but a sheet's background strip shows the window:
+        // near-invisible (WebKit judges visibility by window, not opacity).
+        web.alpha = 0.01
         // In the window, behind the app's own view: WebKit holds back the
         // scripts of a web view that isn't in one.
         let windows = UIApplication.shared.connectedScenes
