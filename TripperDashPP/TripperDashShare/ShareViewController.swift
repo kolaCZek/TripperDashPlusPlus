@@ -56,7 +56,12 @@ final class ShareViewController: UIViewController {
             return
         }
 
-        let resolution = await SharedDestinationResolver.resolve(text: text, url: url)
+        // Keep the expansion: the app then doesn't depend on expanding it again.
+        var expanded: URL?
+        let resolution = await SharedDestinationResolver.resolve(text: text, url: url, urlFollower: {
+            expanded = await SharedDestinationResolver.followRedirect($0)
+            return expanded
+        })
 
         // Prefer the fully-resolved deep link. But if the extension couldn't
         // resolve anything (e.g. a short-link redirect that fails under the
@@ -68,7 +73,7 @@ final class ShareViewController: UIViewController {
         let deepLink: URL
         if let encoded = SharedDeepLink.encode(resolution) {
             deepLink = encoded
-        } else if let raw = url ?? SharedDestinationResolver.firstURL(in: text),
+        } else if let raw = expanded ?? url ?? SharedDestinationResolver.firstURL(in: text),
                   let passthrough = Self.rawURLDeepLink(raw, text: text) {
             log.info("extension could not resolve; passing raw URL to app: \(raw.absoluteString, privacy: .private)")
             deepLink = passthrough
