@@ -119,7 +119,7 @@ class WidgetWiringTests(unittest.TestCase):
         self.assertIn("startFreeRideFromShortcut(decision)", body)
         # The notice is drawn outside the planner, in every mode.
         picker = strip_comments((ROOT / "UI/MapPickerView.swift").read_text())
-        self.assertIn("if let notice = status.widgetNotice", decl_body(picker, "var body: some View"))
+        self.assertIn("if let notice = status.widgetNotice", decl_body(picker, "private var screen: some View"))   # body's first half
 
 
 if __name__ == "__main__":

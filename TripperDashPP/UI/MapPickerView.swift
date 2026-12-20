@@ -175,7 +175,8 @@ struct MapPickerView: View {
         status.plannedRoute?.isComputed == true && status.recomputingLegs.isEmpty
     }
 
-    var body: some View {
+    // `body` in two parts: as one expression it ran into the type checker's time limit.
+    private var screen: some View {
         VStack(spacing: 0) {
             StatusBanner(state: status.connectionState,
                          ssid: status.bikeSsid,
@@ -341,6 +342,10 @@ struct MapPickerView: View {
             Button("Set as destination") { commitLongPress(asDestination: true) }
             Button("Cancel", role: .cancel) { longPressCoord = nil }
         }
+    }
+
+    var body: some View {
+        screen
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
             case .background, .inactive:
