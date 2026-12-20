@@ -713,6 +713,15 @@ class SwiftDriftGuards(unittest.TestCase):
         self.assertIn("isSupportedMapsURL", share)
         self.assertIn("showUnsupported", share)
 
+    def test_google_place_pin_lookup_only_in_the_app(self):
+        # Both app resolve calls pass the locator; the share extension has no
+        # web view to run it and hands the raw link over instead.
+        app = SWIFT_APP_STATUS.read_text(encoding="utf-8")
+        self.assertEqual(app.count("placeLocator: { await GooglePlaceLocator.locate($0) })"), 2)
+        self.assertNotIn("placeLocator", SWIFT_SHARE.read_text(encoding="utf-8"))
+        pbx = (SWIFT_APP_STATUS.parents[1] / "TripperDashPP.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
+        self.assertIn("GooglePlaceLocator.swift in Sources */,", pbx)
+
     def test_deeplink_roundtrip_contract(self):
         # encode + decode both present, scheme constant matches Info.plist
         self.assertIn('static let scheme = "tripperdash"', self.deeplink)
