@@ -113,8 +113,8 @@ def test_google_caps_stop_lists_and_named_points_too():
 
 def test_an_allowance_spent_mid_plan_moves_the_whole_plan_to_apple():
     body = decl_body(_src("Navigation", "RoutingService.swift"), "func recompute(_ plan: PlannedRoute,")
-    c = body[body.index("catch GoogleAPIError.allowanceUsedUp"):]
-    assert "guard MapProvider.current == .apple else { throw GoogleAPIError.allowanceUsedUp }" in c
+    c = body[body.index("catch let e as GoogleAPIError where e.handsOverToApple"):]
+    assert "guard MapProvider.current == .apple else { throw e }" in c
     assert "dirtyLegIndices: plan.allLegIndices" in c
 
 
@@ -141,8 +141,8 @@ def test_the_used_up_allowance_reaches_the_rider_not_a_generic_error():
     assert "if let e = error as? GoogleAPIError { return" in app            # redirect
     assert "catch let e as GoogleAPIError {\n                        missing = e.localizedDescription" in app   # fuel
     search = decl_body(_src("Navigation", "LocalSearchService.swift"), "func geocode(")
-    assert "catch GoogleAPIError.allowanceUsedUp" in search                  # Siri falls back to Apple
-    fall = search[search.index("catch GoogleAPIError.allowanceUsedUp"):]
+    assert "catch let e as GoogleAPIError where e.handsOverToApple" in search   # Siri falls back to Apple
+    fall = search[search.index("catch let e as GoogleAPIError where e.handsOverToApple"):]
     assert "return" not in fall[:fall.index("} catch {")]                     # ... instead of answering nil
 
 

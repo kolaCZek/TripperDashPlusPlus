@@ -58,7 +58,6 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         } else if let waypoint = GMSNavigationWaypoint(location: destination.coordinate, title: destination.name) {
             nav.setDestinations([waypoint], completionHandler: done)
         }
-        Pro.shared.charge(GoogleMaps.navigationDestinationCredits)   // a retry is a new request
         log.info("setDestinations to \(destination.name, privacy: .public) token=\(routeToken != nil, privacy: .public) twoWheeler=\(twoWheeler, privacy: .public)")
     }
 
@@ -99,6 +98,15 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
 
     private func routeSet(_ status: GMSRouteStatus, _ message: String) {
         log.info("route status=\(status.rawValue, privacy: .public) \(message, privacy: .public)")
+        // Google's own refusal (its quota, or the key): nothing to retry on
+        // Google, the ride carries on with Apple.
+        guard status != .quotaExceeded, status != .apiKeyNotAuthorized else {
+            GoogleMaps.pause()
+            let nav = navigator
+            Task { await nav?.handOverToApple() }
+            return
+        }
+        Pro.shared.charge(GoogleMaps.navigationDestinationCredits)   // a retry is a new request
         guard status != .canceled else { return }   // a newer request replaced it
         guard status == .OK else {
             // A rejected token: once more on Google's own route from here.

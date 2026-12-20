@@ -135,6 +135,11 @@ final class LocalSearchService: NSObject {
                 guard !Task.isCancelled else { return }
                 applyGoogle(rows)
                 lastError = nil
+            } catch GoogleAPIError.unavailable {
+                guard !Task.isCancelled else { return }
+                applyGoogle([])
+                completer.queryFragment = text   // Google refused: these keys on Apple
+                searchOSM(text)
             } catch {
                 guard !Task.isCancelled else { return }
                 applyGoogle([])
@@ -202,8 +207,8 @@ final class LocalSearchService: NSObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         if MapProvider.current == .google {
-            do { return try await GooglePlaces.searchText(trimmed, near: near) } catch GoogleAPIError.allowanceUsedUp {
-                log.info("allowance used up: geocoding on Apple")   // falls through to MapKit below
+            do { return try await GooglePlaces.searchText(trimmed, near: near) } catch let e as GoogleAPIError where e.handsOverToApple {
+                log.info("Google off: geocoding on Apple")   // falls through to MapKit below
             } catch {
                 log.debug("google geocode failed for \(trimmed, privacy: .public): \(error.localizedDescription, privacy: .public)")
                 return nil
@@ -244,7 +249,10 @@ final class LocalSearchService: NSObject {
     /// qualifies.
     static func nearestFuel(to here: CLLocationCoordinate2D,
                             along route: [CLLocationCoordinate2D] = []) async throws -> Destination? {
-        if MapProvider.current == .google { return try await GooglePlaces.nearestFuel(to: here, along: route) }
+        if MapProvider.current == .google {
+            do { return try await GooglePlaces.nearestFuel(to: here, along: route) }
+            catch GoogleAPIError.unavailable where MapProvider.current == .apple {}   // Google refused: Apple below
+        }
         // 33 km = the 30 km horizon + 2 km circle + 500 m gate.
         let projection = RouteProjection(coords: route.map { RouteProjection.Point(latitude: $0.latitude, longitude: $0.longitude) },
                                          trimmedTo: 33_000)
