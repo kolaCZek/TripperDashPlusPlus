@@ -51,7 +51,15 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         let done = { @Sendable [weak self] (route: (any NavigationRouteDescription)?, error: (any Error)?) in
             let status = route?.routeStatus ?? .internalError
             let message = error?.localizedDescription ?? ""
-            MainActor.assumeIsolated { self?.routeSet(status, message) }   // main queue per the SDK
+            MainActor.assumeIsolated {   // main queue per the SDK
+                // Counted here, not in routeSet: a guidance stopped before the
+                // answer still sent the request. A retry is a new request;
+                // Google's own refusal is not counted.
+                if status != .quotaExceeded, status != .apiKeyNotAuthorized {
+                    Pro.shared.charge(GoogleMaps.navigationDestinationCredits)
+                }
+                self?.routeSet(status, message)
+            }
         }
         if let routeToken {
             nav.setDestinationsWithToken(routeToken, completionHandler: done)
@@ -106,7 +114,6 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
             Task { await nav?.handOverToApple() }
             return
         }
-        Pro.shared.charge(GoogleMaps.navigationDestinationCredits)   // a retry is a new request
         guard status != .canceled else { return }   // a newer request replaced it
         guard status == .OK else {
             // A rejected token: once more on Google's own route from here.

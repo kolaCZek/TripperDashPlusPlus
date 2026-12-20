@@ -138,6 +138,7 @@ final class LocalSearchService: NSObject {
             } catch GoogleAPIError.unavailable {
                 guard !Task.isCancelled else { return }
                 applyGoogle([])
+                lastError = nil
                 completer.queryFragment = text   // Google refused: these keys on Apple
                 searchOSM(text)
             } catch {
@@ -251,7 +252,7 @@ final class LocalSearchService: NSObject {
                             along route: [CLLocationCoordinate2D] = []) async throws -> Destination? {
         if MapProvider.current == .google {
             do { return try await GooglePlaces.nearestFuel(to: here, along: route) }
-            catch GoogleAPIError.unavailable where MapProvider.current == .apple {}   // Google refused: Apple below
+            catch let e as GoogleAPIError where e.handsOverToApple && MapProvider.current == .apple {}   // Google off: Apple below
         }
         // 33 km = the 30 km horizon + 2 km circle + 500 m gate.
         let projection = RouteProjection(coords: route.map { RouteProjection.Point(latitude: $0.latitude, longitude: $0.longitude) },
@@ -307,7 +308,11 @@ final class LocalSearchService: NSObject {
     /// Google mode: the row's place details; ends the billing session.
     func resolve(_ suggestion: PlaceSuggestion) async throws -> Destination {
         defer { googleSession = UUID().uuidString }
-        return try await GooglePlaces.details(suggestion.id, session: googleSession)
+        do { return try await GooglePlaces.details(suggestion.id, session: googleSession) } catch GoogleAPIError.unavailable {
+            applyGoogle([])   // Google refused: its rows are dead, the same text again on Apple
+            applyQuery()
+            throw GoogleAPIError.unavailable
+        }
     }
 
     /// Reverse-geocode a tapped coordinate into an address line (best

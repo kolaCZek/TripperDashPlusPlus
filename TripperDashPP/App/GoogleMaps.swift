@@ -23,8 +23,10 @@ nonisolated enum MapProvider: String, Codable, CaseIterable, Identifiable, Senda
     var label: String { self == .apple ? "Apple" : "Google" }
 
     /// The one gate: Google needs this build's key, TripperDash++ Pro,
-    /// allowance left and Google itself answering (`GoogleMaps.paused`). A ride keeps the engine it started on, so running
-    /// out of either mid-ride never mixes engines.
+    /// allowance left and Google itself answering (`GoogleMaps.paused`).
+    /// A ride keeps the engine it started on, so none of these running out
+    /// mid-ride mixes engines; only a ride Google refuses to guide moves to
+    /// Apple (`ActiveNavigator.handOverToApple`).
     @MainActor static var current: MapProvider {
         guard GoogleMaps.apiKey != nil else { return .apple }
         let nav = AppStatus.shared.activeNavigator
@@ -100,6 +102,12 @@ enum GoogleMaps {
             // 429: a quota in the Cloud project; 403: billing off or the key refused.
             guard code != 429, code != 403 else { pause(); throw GoogleAPIError.unavailable }
             throw GoogleAPIError.http(code)
+        }
+        // Geocoding refuses with a 200 and the reason in the body.
+        if json == nil, let s = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["status"] as? String,
+           s == "OVER_QUERY_LIMIT" || s == "REQUEST_DENIED" {
+            pause()
+            throw GoogleAPIError.unavailable
         }
         Pro.shared.charge(credits(for: url))
         return data
