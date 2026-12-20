@@ -736,6 +736,15 @@ class SwiftDriftGuards(unittest.TestCase):
         pbx = (SWIFT_APP_STATUS.parents[1] / "TripperDashPP.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
         self.assertIn("GooglePlaceLocator.swift in Sources */,", pbx)
 
+    def test_share_shows_progress_while_resolving(self):
+        # The app opens on the map and the route appears seconds later (a
+        # Google place's web page takes ~5 s): the rider must see it's working.
+        app = SWIFT_APP_STATUS.read_text(encoding="utf-8")
+        self.assertIn('if isShare { shareProgress = "Finding the shared place…" }\n            defer { shareProgress = nil }', app)
+        self.assertIn('shareProgress = "Importing the shared route…"\n                defer { shareProgress = nil }', app)
+        picker = (SWIFT_APP_STATUS.parents[1] / "UI/MapPickerView.swift").read_text(encoding="utf-8")
+        self.assertIn("if let progress = status.shareProgress {", picker)
+
     def test_deeplink_roundtrip_contract(self):
         # encode + decode both present, scheme constant matches Info.plist
         self.assertIn('static let scheme = "tripperdash"', self.deeplink)

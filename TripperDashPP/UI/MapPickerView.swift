@@ -199,6 +199,19 @@ struct MapPickerView: View {
 
                 // Every mode: a widget tap can come in while browsing or riding.
                 // Below the planner's own banner (`planningBanner`).
+                if let progress = status.shareProgress {
+                    VStack {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(progress).font(.footnote)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.regularMaterial, in: Capsule())
+                        .accessibilityElement(children: .combine)
+                        .padding(.top, 48)
+                        Spacer()
+                    }
+                }
                 if let notice = status.widgetNotice {
                     VStack {
                         Label(notice, systemImage: "exclamationmark.triangle.fill")
