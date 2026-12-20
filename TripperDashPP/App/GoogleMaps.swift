@@ -105,7 +105,7 @@ enum GoogleMaps {
         }
         // Geocoding refuses with a 200 and the reason in the body.
         if json == nil, let s = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["status"] as? String,
-           s == "OVER_QUERY_LIMIT" || s == "REQUEST_DENIED" {
+           ["OVER_QUERY_LIMIT", "OVER_DAILY_LIMIT", "REQUEST_DENIED"].contains(s) {
             pause()
             throw GoogleAPIError.unavailable
         }

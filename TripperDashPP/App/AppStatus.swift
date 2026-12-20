@@ -1446,9 +1446,11 @@ final class AppStatus {
         if let origin = plan.waypoints.first(where: \.isCurrentLocation) {
             let coord = locationService.lastFix?.coordinate ?? origin.coordinate
             here = coord
-            if MapProvider.current == .google {
-                hereName = await GooglePlaces.placeName(coord)?.name
-            } else {
+            if MapProvider.current == .google, let google = await GooglePlaces.placeName(coord) {
+                hereName = google.name
+            } else if MapProvider.current == .google, !GoogleMaps.paused {
+                hereName = nil
+            } else {   // Apple, or Google refused
                 let placemark = try? await CLGeocoder().reverseGeocodeLocation(
                     CLLocation(latitude: coord.latitude, longitude: coord.longitude)).first
                 hereName = placemark?.name ?? placemark?.locality

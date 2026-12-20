@@ -23,7 +23,7 @@ def test_a_refused_rest_call_pauses_google_and_the_gate_reads_it():
     assert gate.index("nav.isGoogleGuided") < gate.index("GoogleMaps.paused")   # a ride on Google keeps it
     assert "case .unavailable, .allowanceUsedUp: true" in g
     # Geocoding refuses with a 200: read before it is counted
-    body = req[req.index('s == "OVER_QUERY_LIMIT" || s == "REQUEST_DENIED"'):]
+    body = req[req.index('["OVER_QUERY_LIMIT", "OVER_DAILY_LIMIT", "REQUEST_DENIED"].contains(s)'):]
     assert body.index("pause()") < body.index("Pro.shared.charge(")
 
 
@@ -61,6 +61,17 @@ def test_a_refused_ride_goes_on_with_apple_not_a_line_without_turns():
     assert nav.index("let leg = currentLegIndex") < nav.index("await AppStatus.shared.routingService")
     assert nav.index("!isGoogleGuided else") < nav.index("replacePlan(apple)")
     assert "showNotice(" in nav[nav.index("replacePlan(apple)"):]
+    # a Google "rerouting" left set would make replacePlan refuse the Apple plan
+    assert nav.index("isRerouting = false") < nav.index("replacePlan(apple)")
     rp = decl_body(an, "func replacePlan(")
     apple = rp[rp.index("if let route = option.route {"):rp.index("} else if let google = option.google {")]
     assert apple.index("endGoogleGuidance()") < apple.index("seed(route:")
+
+
+def test_a_refused_reverse_geocode_names_the_place_on_apple():
+    picker = decl_body(_src("UI", "MapPickerView.swift"), "private static func placeName(")
+    assert "if google != nil || !GoogleMaps.paused { return google }" in picker
+    assert picker.index("GoogleMaps.paused") < picker.index("CLGeocoder()")
+    save = decl_body(_src("App", "AppStatus.swift"), "func draftPlanSave(")
+    assert "} else if MapProvider.current == .google, !GoogleMaps.paused {" in save
+    assert save.index("!GoogleMaps.paused") < save.index("CLGeocoder()")
