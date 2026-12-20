@@ -284,7 +284,7 @@ def test_swift_planner_toolbar_has_save_button():
     assert ".disabled(saved || savingPlan)" in body, "no double save while geocoding"
     # The name prompt (root view): the alert's own Cancel saves nothing;
     # Save commits the typed name with the stops snapshotted at draft time.
-    root = strip_comments(decl_body(PICKER.read_text(), "var body: some View"))
+    root = strip_comments(decl_body(PICKER.read_text(), "private var screen: some View"))   # body's first half
     alert = root[root.index('.alert("Save route"'):]
     alert = alert[:alert.index(".confirmationDialog(")]
     assert 'TextField("Route name", text: $planSaveName)' in alert

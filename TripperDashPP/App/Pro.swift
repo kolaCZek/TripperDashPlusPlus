@@ -4,7 +4,7 @@
 //
 //  TripperDash++ Pro (#316): an auto-renewable subscription whose only
 //  perk is the Google Maps engine, plus a fair-use allowance per rider.
-//  The app counts the list price of every Google call it makes and falls
+//  The app counts credits for every Google call it makes and falls
 //  back to Apple Maps when the period's allowance is spent. No server: the
 //  count lives in the Keychain, so a reinstall doesn't reset it. The
 //  monthly plan's period is the one Apple signed (it starts at the renewal
@@ -31,15 +31,14 @@ final class Pro {
         /// allowance is the smallest.
         case beta
 
-        /// Allowance in USD of Google list prices per period, one for both
-        /// plans (the yearly plan must not get fewer rides). Change with
-        /// the prices.
-        nonisolated static let paidAllowance = 1.70
+        /// Allowance in credits (`GoogleMaps.credits(for:)`) per period, one
+        /// for both plans (the yearly plan must not get fewer rides).
+        nonisolated static let paidAllowance = 2500.0
 
         nonisolated var allowance: Double {
             switch self {
             case .monthly, .yearly: Self.paidAllowance
-            case .beta: 0.45
+            case .beta: 900
             }
         }
 
@@ -55,7 +54,7 @@ final class Pro {
     private(set) var expiration: Date?
     /// Start of the current signed period (the transaction's purchase date).
     private(set) var anchor: Date?
-    /// USD of Google calls in the current period.
+    /// Credits of Google calls in the current period.
     private(set) var spent: Double = 0
     private var yearSpent: Double = 0
     private var yearPeriod = ""
@@ -115,15 +114,15 @@ final class Pro {
         log.info("Pro plan=\(self.plan?.rawValue ?? "none", privacy: .public) spent=\(self.spent, privacy: .public)")
     }
 
-    /// One Google call's list price, counted against the allowance.
-    func charge(_ usd: Double) {
-        guard usd > 0 else { return }
+    /// One Google call's credits, counted against the allowance.
+    func charge(_ credits: Double) {
+        guard credits > 0 else { return }
         loadSpent()
         let wasExhausted = exhausted
-        spent += usd
+        spent += credits
         Self.keychainWrite("\(period)|\(spent)", account: Self.monthAccount)
         if plan == .yearly {
-            yearSpent = yearSpentNow + usd
+            yearSpent = yearSpentNow + credits
             yearPeriod = Self.yearKey(anchor)
             Self.keychainWrite("\(yearPeriod)|\(yearSpent)", account: Self.yearAccount)
         }
@@ -136,12 +135,17 @@ final class Pro {
     /// The stored count, reset when a new period (or plan cadence) starts.
     private func loadSpent() {
         let key = currentKey
+        // A synced copy can be older than what this device already counted:
+        // never go back (a lost update would let more Google requests through).
+        let localSpent = spentNow, localYear = yearSpentNow
         let stored = Self.keychainRead(account: Self.monthAccount)?.split(separator: "|")
         period = key
-        spent = stored?.first.map(String.init) == key ? Double(stored?.last ?? "") ?? 0 : 0
+        spent = max(localSpent, stored?.first.map(String.init) == key ? Double(stored?.last ?? "") ?? 0 : 0)
         let year = Self.keychainRead(account: Self.yearAccount)?.split(separator: "|")
         yearPeriod = year?.first.map(String.init) ?? ""
         yearSpent = Double(year?.last ?? "") ?? 0
+        if yearPeriod == Self.yearKey(anchor) { yearSpent = max(yearSpent, localYear) }
+        else if localYear > 0 { yearPeriod = Self.yearKey(anchor); yearSpent = localYear }
     }
 
     // MARK: - Periods (pure, tested)
@@ -174,8 +178,10 @@ final class Pro {
     private nonisolated static let monthAccount = "googleAllowance"
     private nonisolated static let yearAccount = "googleAllowanceYear"
 
+    /// Any = also finds an item an earlier build stored without sync.
     private nonisolated static func query(_ account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account]
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account,
+         kSecAttrSynchronizable as String: kSecAttrSynchronizableAny]
     }
 
     private nonisolated static func keychainRead(account: String) -> String? {
@@ -188,12 +194,24 @@ final class Pro {
 
     private nonisolated static func keychainWrite(_ value: String, account: String) {
         let data = Data(value.utf8)
-        if SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecItemNotFound {
+        let synced = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account,
+                      kSecAttrSynchronizable as String: true] as CFDictionary
+        var status = SecItemUpdate(synced, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
             var add = query(account)
             add[kSecValueData as String] = data
             // Leg advances charge with the phone locked mid-ride.
             add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-            SecItemAdd(add as CFDictionary, nil)
+            // iCloud Keychain: the subscription is per Apple ID, so a second
+            // phone on it shares the count (partial: needs iCloud Keychain on).
+            add[kSecAttrSynchronizable as String] = true
+            status = SecItemAdd(add as CFDictionary, nil)
+        }
+        // An item an earlier build stored without sync goes only once the synced
+        // one is safe (two items would be read at random; a failed add keeps it).
+        if status == errSecSuccess {
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account,
+                           kSecAttrSynchronizable as String: false] as CFDictionary)
         }
     }
 }
@@ -223,9 +241,9 @@ private struct FairUseText: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Fair use").font(.headline)
             Text("Google charges me for every search, route and navigation. As a single developer of a free app I can't pay that out of my own pocket, so each subscription includes a Google allowance:")
-            Text("• About 19 rides a month to one destination, or about 8 with three stops. A GPX track counts like a ride with up to 10 stops.")
+            Text("• About 12 rides a month to one destination, or about 4 with three stops. A GPX track counts like a ride with up to 10 stops.")
             if testFlight { Text("• TestFlight: about 5 rides a week.") }
-            Text("When it runs out, TripperDash++ tells you and uses Apple Maps until the allowance resets (the date is under the Maps switch in Settings), then switches back to Google by itself. A ride already on Google finishes on Google.")
+            Text("When it runs out, TripperDash++ tells you and uses Apple Maps until the allowance resets (the date is under the Maps switch in Settings), then switches back to Google by itself. A ride already on Google finishes on Google, but can't be changed once the allowance is used up.")
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)

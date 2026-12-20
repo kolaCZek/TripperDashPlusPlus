@@ -73,6 +73,10 @@ enum GoogleMaps {
     /// bundle header is what the key's app restriction checks.
     static func request(_ url: URL, json: [String: Any]? = nil, fieldMask: String? = nil) async throws -> Data {
         guard let key = apiKey else { throw GoogleAPIError.noKey }
+        // The ride-in-progress rule in `MapProvider.current` keeps Google for
+        // a ride already started; this is what stops new calls
+        // (edit route, search, fuel) once the allowance is spent.
+        guard Pro.shared.googleAllowed else { throw GoogleAPIError.allowanceUsedUp }
         var url = url
         if json == nil { url.append(queryItems: [URLQueryItem(name: "key", value: key)]) }
         var req = URLRequest(url: url, timeoutInterval: 15)
@@ -89,29 +93,29 @@ enum GoogleMaps {
         // One line per billable call (path only, never the key): the
         // exported log is how we count the calls a ride makes.
         log.info("google \(url.host() ?? "", privacy: .public)\(url.path(), privacy: .public) → \(code, privacy: .public)")
-        guard code == 200 else {   // Google bills successful calls only
+        guard code == 200 else {   // only successful calls count
             if code != 429 { log.error("google error: \(String(decoding: data.prefix(300), as: UTF8.self), privacy: .public)") }
             throw code == 429 ? GoogleAPIError.quotaExceeded : GoogleAPIError.http(code)
         }
-        Pro.shared.charge(price(for: url))
+        Pro.shared.charge(credits(for: url))
         return data
     }
 
-    /// List price in USD of one call (Google's first paid tier), counted
-    /// against the Pro allowance. Routes are Enterprise (two-wheeler, tolls).
-    /// shortcut: autocomplete is charged per request although a session
-    /// that ends in a pick is free; refine if the allowance feels tight.
-    nonisolated static func price(for url: URL) -> Double {
+    /// Credits one call takes from the Pro allowance, by its kind (routes
+    /// are the two-wheeler, toll-aware kind).
+    /// shortcut: autocomplete is counted per request although a session
+    /// that ends in a pick takes none; refine if the allowance feels tight.
+    nonisolated static func credits(for url: URL) -> Double {
         let path = url.path()
-        if path.hasSuffix(":computeRoutes") { return 0.015 }
-        if path.hasSuffix(":autocomplete") { return 0.00283 }
-        if path.hasSuffix(":searchText") || path.hasSuffix(":searchNearby") { return 0.032 }
-        if path.contains("/geocode/") { return 0.005 }
-        return 0.017   // Place Details Pro (displayName)
+        if path.hasSuffix(":computeRoutes") { return 30 }
+        if path.hasSuffix(":autocomplete") { return 6 }
+        if path.hasSuffix(":searchText") || path.hasSuffix(":searchNearby") { return 64 }
+        if path.contains("/geocode/") { return 10 }
+        return 50   // a place's details: ends the search session, whatever the fields
     }
 
-    /// One Navigation SDK destination (Navigation Request SKU).
-    static let navigationDestinationPrice = 0.025
+    /// One Navigation SDK destination.
+    static let navigationDestinationCredits = 50.0
 
     static var termsAccepted: Bool { GMSNavigationServices.areTermsAndConditionsAccepted() }
 
@@ -143,12 +147,14 @@ enum GoogleMaps {
 enum GoogleAPIError: LocalizedError {
     case noKey
     case quotaExceeded
+    case allowanceUsedUp
     case http(Int)
 
     var errorDescription: String? {
         switch self {
         case .noKey: "Google Maps isn't available in this build."
         case .quotaExceeded: "Google Maps is over its request limit right now. Try again later, or switch to Apple under Maps in Settings."
+        case .allowanceUsedUp: "The Google allowance is used up (or Pro has ended), so Google can't be used for this any more. Apple Maps takes over as soon as no ride is on Google, until it resets (the date is under the Maps switch in Settings)."
         case .http(let code): "Google Maps request failed (\(code))."
         }
     }

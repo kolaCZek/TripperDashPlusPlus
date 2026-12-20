@@ -54,7 +54,7 @@ final class LocalSearchService: NSObject {
     private let completer = MKLocalSearchCompleter()
     private var osmTask: Task<Void, Never>?
     private var googleTask: Task<Void, Never>?
-    /// Autocomplete calls up to the pick's details call are one billed
+    /// Autocomplete calls up to the pick's details call are one
     /// Places session; a new one starts after each pick.
     private var googleSession = UUID().uuidString
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "LocalSearch")
@@ -123,7 +123,7 @@ final class LocalSearchService: NSObject {
     }
 
     /// Google autocomplete 0.25 s after the last key, the previous request
-    /// cancelled (each one is billed inside the session).
+    /// cancelled (each one counts inside the session).
     private func searchGoogle(_ text: String) {
         googleTask?.cancel()
         let near = biasCenter, session = googleSession
@@ -202,7 +202,9 @@ final class LocalSearchService: NSObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         if MapProvider.current == .google {
-            do { return try await GooglePlaces.searchText(trimmed, near: near) } catch {
+            do { return try await GooglePlaces.searchText(trimmed, near: near) } catch GoogleAPIError.allowanceUsedUp {
+                log.info("allowance used up: geocoding on Apple")   // falls through to MapKit below
+            } catch {
                 log.debug("google geocode failed for \(trimmed, privacy: .public): \(error.localizedDescription, privacy: .public)")
                 return nil
             }

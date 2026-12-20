@@ -169,7 +169,14 @@ struct MapPickerView: View {
         return nil
     }
 
-    var body: some View {
+    /// The plan is computed and no recompute is running: the auto-start's
+    /// route trigger. Outside `body`, which is at the type checker's limit.
+    private var autoStartRouteReady: Bool {
+        status.plannedRoute?.isComputed == true && status.recomputingLegs.isEmpty
+    }
+
+    // `body` in two parts: as one expression it ran into the type checker's time limit.
+    private var screen: some View {
         VStack(spacing: 0) {
             StatusBanner(state: status.connectionState,
                          ssid: status.bikeSsid,
@@ -335,6 +342,10 @@ struct MapPickerView: View {
             Button("Set as destination") { commitLongPress(asDestination: true) }
             Button("Cancel", role: .cancel) { longPressCoord = nil }
         }
+    }
+
+    var body: some View {
+        screen
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
             case .background, .inactive:
@@ -371,10 +382,10 @@ struct MapPickerView: View {
             // rider is back on the picker.
             if newState == .running { rideStatsDismissed = false }
         }
-        .onChange(of: status.plannedRoute?.isComputed) { _, _ in
-            // The plan just finished (re)computing. If the rider armed
-            // auto-start and we're already connected, this is the trigger
-            // that was waiting on the route — fire it now.
+        .onChange(of: autoStartRouteReady) { _, _ in
+            // The plan just finished (re)computing, or a recompute that held
+            // the auto-start (e.g. the Start re-route onto Apple) ended. If the
+            // rider armed auto-start and we're connected, fire it now.
             tryAutoStartNavigation()
         }
         .onChange(of: isPlanning) { _, planning in
@@ -527,7 +538,8 @@ struct MapPickerView: View {
         guard !showPlanSaveAlert, !showDiscardPlanDialog else { return }
         guard mode == .picking,
               let plan = status.plannedRoute,
-              plan.isComputed else { return }
+              plan.isComputed,
+              status.recomputingLegs.isEmpty else { return }   // held: retried when the recompute ends
         pendingAutoStart = false
         startNavigation(plan: plan)
     }
@@ -924,6 +936,14 @@ struct MapPickerView: View {
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(.regularMaterial, in: Capsule())
             .padding(.top, 8)
+        } else if let plan = status.plannedRoute, plan.droppedStops > 0, status.planError == nil {
+            Label("\(plan.droppedStops) of this route's points were left out to fit Google's stop limit.",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote)
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.top, 8)
         } else if let err = status.planError {
             Label(err, systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote)
@@ -1682,6 +1702,19 @@ struct MapPickerView: View {
               let firstLeg = first.route?.polyline
                 ?? (first.google != nil ? MKPolyline(coordinates: first.coordinates, count: first.coordinates.count) : nil)
         else { return }
+        // Google legs while Apple is the engine now (the allowance ran out,
+        // or Maps was switched): route again on Apple, then start. Start must
+        // not open a Google session against the rider's current choice. An
+        // Apple plan under Google just starts on Apple (no uncapped re-route).
+        if MapProvider.current == .apple, plan.legs.contains(where: { $0.selected?.google != nil }) {
+            guard status.recomputingLegs.isEmpty else { return }
+            Task {
+                await status.recomputeDirtyLegs(plan.allLegIndices, in: plan)
+                // Through the auto-start checks: not under Save route / Discard plan.
+                if status.plannedRoute === plan, plan.isComputed { pendingAutoStart = true; tryAutoStartNavigation() }
+            }
+            return
+        }
         // Connect-first invariant: navigation is projection onto the dash,
         // so starting it with no link is meaningless. The UI only shows
         // "Start navigation" while `.connected`, but guard here too in case

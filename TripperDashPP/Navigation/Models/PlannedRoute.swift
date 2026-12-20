@@ -94,6 +94,9 @@ final class PlannedRoute {
     /// leading stops are gone and unnamed points carry invented names
     /// ("Stop 2", "Route end") — the copy would be worse than the original.
     var isFromLibrary: Bool = false
+    /// Stops of a saved or shared route that Google's leg cap left out; the
+    /// planner says so (Apple keeps them all).
+    var droppedStops = 0
 
     /// The Saved routes entry this plan was started from: the plan screen
     /// offers "Follow track" for it (the route as it is, no routing).
