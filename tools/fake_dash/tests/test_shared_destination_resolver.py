@@ -744,6 +744,10 @@ class SwiftDriftGuards(unittest.TestCase):
         self.assertIn('shareProgress = "Importing the shared route…"\n                defer { shareProgress = nil }', app)
         picker = (SWIFT_APP_STATUS.parents[1] / "UI/MapPickerView.swift").read_text(encoding="utf-8")
         self.assertIn("if let progress = status.shareProgress {", picker)
+        # Mid-screen: at the top (build 4) it covered the favorites card under the search bar.
+        # A direct child of the full-size ZStack (centred), not inside a top-pinned VStack.
+        lead_in = picker.split("if let progress = status.shareProgress {", 1)[0].rsplit("\n\n", 1)[1]
+        self.assertNotIn("VStack", lead_in)
         # The GPX "Open in" import and a parked share's replay wait for a fix too.
         self.assertIn('shareProgress = "Importing the shared route…"\n                defer { shareProgress = nil }\n                await importSharedRoute { try GPXImporter', app)
         self.assertIn('status.shareProgress = "Finding the shared place…"\n                defer { status.shareProgress = nil }\n                await status.beginPlanningFromShared(share, replay: true)', picker)
