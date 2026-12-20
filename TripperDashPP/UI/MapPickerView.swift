@@ -197,23 +197,21 @@ struct MapPickerView: View {
                     }
                 }
 
-                // Every mode: a widget tap can come in while browsing or riding.
-                // Below the planner's own banner (`planningBanner`).
-                if let progress = status.shareProgress {
-                    VStack {
+                VStack(spacing: 8) {
+                    // A share being resolved (seconds for a Google place), stacked over any notice.
+                    if let progress = status.shareProgress {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text(progress).font(.footnote)
+                            Text(progress).font(.footnote).multilineTextAlignment(.center)
                         }
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(.regularMaterial, in: Capsule())
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .accessibilityElement(children: .combine)
-                        .padding(.top, 48)
-                        Spacer()
+                        .padding(.horizontal, 16)
                     }
-                }
-                if let notice = status.widgetNotice {
-                    VStack {
+                    // Every mode: a widget tap can come in while browsing or riding.
+                    // Below the planner's own banner (`planningBanner`).
+                    if let notice = status.widgetNotice {
                         Label(notice, systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote)
                             .foregroundStyle(.red)
@@ -221,10 +219,10 @@ struct MapPickerView: View {
                             .multilineTextAlignment(.center)
                             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .padding(.horizontal, 16)
-                            .padding(.top, 48)
-                        Spacer()
                     }
+                    Spacer()
                 }
+                .padding(.top, 48)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -448,7 +446,11 @@ struct MapPickerView: View {
         // rider is building now; it waits until that plan is gone.
         if !isPlanning, let share = status.pendingShare {
             status.pendingShare = nil
-            Task { await status.beginPlanningFromShared(share, replay: true) }
+            Task {
+                status.shareProgress = "Finding the shared place…"
+                defer { status.shareProgress = nil }
+                await status.beginPlanningFromShared(share, replay: true)
+            }
         } else if let hint = status.pendingSearchHint, !hint.isEmpty {
             sharedSearchSeed = hint
             showSearch = true
