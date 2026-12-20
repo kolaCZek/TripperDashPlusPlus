@@ -22,14 +22,17 @@ nonisolated enum MapProvider: String, Codable, CaseIterable, Identifiable, Senda
     var id: String { rawValue }
     var label: String { self == .apple ? "Apple" : "Google" }
 
-    /// The one gate: Google needs this build's key, TripperDash++ Pro and
-    /// allowance left. A ride keeps the engine it started on, so running
-    /// out of either mid-ride never mixes engines.
+    /// The one gate: Google needs this build's key, TripperDash++ Pro,
+    /// allowance left and Google itself answering (`GoogleMaps.paused`).
+    /// A ride keeps the engine it started on, so none of these running out
+    /// mid-ride mixes engines; only a ride Google refuses to guide moves to
+    /// Apple (`ActiveNavigator.handOverToApple`).
     @MainActor static var current: MapProvider {
         guard GoogleMaps.apiKey != nil else { return .apple }
         let nav = AppStatus.shared.activeNavigator
         if nav.isNavigating { return nav.isGoogleGuided ? .google : .apple }
-        return AppStatus.shared.dashNavSettings.mapProvider == .google && Pro.shared.googleAllowed ? .google : .apple
+        return AppStatus.shared.dashNavSettings.mapProvider == .google && Pro.shared.googleAllowed
+            && !GoogleMaps.paused ? .google : .apple
     }
 }
 
@@ -77,6 +80,7 @@ enum GoogleMaps {
         // a ride already started; this is what stops new calls
         // (edit route, search, fuel) once the allowance is spent.
         guard Pro.shared.googleAllowed else { throw GoogleAPIError.allowanceUsedUp }
+        guard !paused else { throw GoogleAPIError.unavailable }
         var url = url
         if json == nil { url.append(queryItems: [URLQueryItem(name: "key", value: key)]) }
         var req = URLRequest(url: url, timeoutInterval: 15)
@@ -94,11 +98,32 @@ enum GoogleMaps {
         // exported log is how we count the calls a ride makes.
         log.info("google \(url.host() ?? "", privacy: .public)\(url.path(), privacy: .public) → \(code, privacy: .public)")
         guard code == 200 else {   // only successful calls count
-            if code != 429 { log.error("google error: \(String(decoding: data.prefix(300), as: UTF8.self), privacy: .public)") }
-            throw code == 429 ? GoogleAPIError.quotaExceeded : GoogleAPIError.http(code)
+            log.error("google error: \(String(decoding: data.prefix(300), as: UTF8.self), privacy: .public)")
+            // 429: a quota in the Cloud project; 403: billing off or the key refused.
+            guard code != 429, code != 403 else { pause(); throw GoogleAPIError.unavailable }
+            throw GoogleAPIError.http(code)
+        }
+        // Geocoding refuses with a 200 and the reason in the body.
+        if json == nil, let s = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["status"] as? String,
+           ["OVER_QUERY_LIMIT", "OVER_DAILY_LIMIT", "REQUEST_DENIED"].contains(s) {
+            pause()
+            throw GoogleAPIError.unavailable
         }
         Pro.shared.charge(credits(for: url))
         return data
+    }
+
+    /// Set when Google itself refuses (a quota, billing or the key): Apple
+    /// takes over until then, and then Google is tried again. Memory only.
+    private(set) static var pausedUntil: Date?
+    static var paused: Bool { pausedUntil.map { $0 > .now } ?? false }
+
+    /// Google refused on its side: Apple from now on, for half an hour
+    /// (a per-minute quota is long over by then; a daily one refuses again).
+    static func pause() {
+        if !paused { AppStatus.shared.showNotice(GoogleAPIError.unavailable.localizedDescription) }
+        pausedUntil = .now + 30 * 60
+        log.error("Google refused: Apple for the next 30 min")
     }
 
     /// Credits one call takes from the Pro allowance, by its kind (routes
@@ -146,14 +171,22 @@ enum GoogleMaps {
 
 enum GoogleAPIError: LocalizedError {
     case noKey
-    case quotaExceeded
+    case unavailable
     case allowanceUsedUp
     case http(Int)
+
+    /// Google is off for now, so Apple takes the request over.
+    nonisolated var handsOverToApple: Bool {
+        switch self {
+        case .unavailable, .allowanceUsedUp: true
+        default: false
+        }
+    }
 
     var errorDescription: String? {
         switch self {
         case .noKey: "Google Maps isn't available in this build."
-        case .quotaExceeded: "Google Maps is over its request limit right now. Try again later, or switch to Apple under Maps in Settings."
+        case .unavailable: "Google Maps isn't available right now. Apple Maps takes over as soon as no ride is on Google, for about half an hour."
         case .allowanceUsedUp: "The Google allowance is used up (or Pro has ended), so Google can't be used for this any more. Apple Maps takes over as soon as no ride is on Google, until it resets (the date is under the Maps switch in Settings)."
         case .http(let code): "Google Maps request failed (\(code))."
         }

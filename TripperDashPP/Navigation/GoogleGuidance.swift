@@ -51,14 +51,21 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         let done = { @Sendable [weak self] (route: (any NavigationRouteDescription)?, error: (any Error)?) in
             let status = route?.routeStatus ?? .internalError
             let message = error?.localizedDescription ?? ""
-            MainActor.assumeIsolated { self?.routeSet(status, message) }   // main queue per the SDK
+            MainActor.assumeIsolated {   // main queue per the SDK
+                // Counted here, not in routeSet: a guidance stopped before the
+                // answer still sent the request. A retry is a new request;
+                // Google's own refusal is not counted.
+                if status != .quotaExceeded, status != .apiKeyNotAuthorized {
+                    Pro.shared.charge(GoogleMaps.navigationDestinationCredits)
+                }
+                self?.routeSet(status, message)
+            }
         }
         if let routeToken {
             nav.setDestinationsWithToken(routeToken, completionHandler: done)
         } else if let waypoint = GMSNavigationWaypoint(location: destination.coordinate, title: destination.name) {
             nav.setDestinations([waypoint], completionHandler: done)
         }
-        Pro.shared.charge(GoogleMaps.navigationDestinationCredits)   // a retry is a new request
         log.info("setDestinations to \(destination.name, privacy: .public) token=\(routeToken != nil, privacy: .public) twoWheeler=\(twoWheeler, privacy: .public)")
     }
 
@@ -99,6 +106,14 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
 
     private func routeSet(_ status: GMSRouteStatus, _ message: String) {
         log.info("route status=\(status.rawValue, privacy: .public) \(message, privacy: .public)")
+        // Google's own refusal (its quota, or the key): nothing to retry on
+        // Google, the ride carries on with Apple.
+        guard status != .quotaExceeded, status != .apiKeyNotAuthorized else {
+            GoogleMaps.pause()
+            let nav = navigator
+            Task { await nav?.handOverToApple() }
+            return
+        }
         guard status != .canceled else { return }   // a newer request replaced it
         guard status == .OK else {
             // A rejected token: once more on Google's own route from here.

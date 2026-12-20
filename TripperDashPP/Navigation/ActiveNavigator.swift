@@ -852,6 +852,36 @@ final class ActiveNavigator {
         refreshAlternatives()
     }
 
+    /// Google refused this ride's guidance (its quota or the key): the rest
+    /// of the ride is routed on Apple, from here, instead of riding a line
+    /// with no turns. `MapProvider.current` is Apple once guidance ends.
+    func handOverToApple() async {
+        guard isNavigating, isGoogleGuided, let plan, plan.legs.indices.contains(currentLegIndex) else { return }
+        let legStart = plan.waypoint(id: plan.legs[currentLegIndex].fromWaypointId)?.coordinate
+        guard let here = AppStatus.shared.locationService.lastFix?.coordinate ?? legStart,
+              let wps = PlannedRoute.replacementWaypoints(
+                currentLocation: here, stops: PlannedRoute.remainingStops(of: plan, fromLegIndex: currentLegIndex))
+        else { return }
+        log.info("Google refused guidance: the ride goes on with Apple")
+        let leg = currentLegIndex
+        endGoogleGuidance()
+        isRerouting = false
+        let apple = PlannedRoute(waypoints: wps)
+        do {
+            try await AppStatus.shared.routingService.recompute(
+                apple, dirtyLegIndices: apple.allLegIndices,
+                preferences: AppStatus.shared.navigationStore.routePreferences,
+                timeout: Self.routeRequestTimeout, isStillLive: { [weak self] in self?.plan === plan })
+        } catch {
+            log.error("Apple route after Google refused: \(error.localizedDescription, privacy: .public)")
+        }
+        // The rider stopped, changed or skipped meanwhile (a skip may have started Google again).
+        guard self.plan === plan, currentLegIndex == leg, !isGoogleGuided else { return }
+        if !(await replacePlan(apple)) {
+            AppStatus.shared.showNotice("Google Maps isn't available and Apple Maps couldn't find a route. Stop and start the ride again.")
+        }
+    }
+
     private func endGoogleGuidance() {
         googleGuidance?.stop()
         googleGuidance = nil
@@ -1645,6 +1675,7 @@ final class ActiveNavigator {
         routeRecalculations += 1
         setProgressBaseline(plan: newPlan, fromLegIndex: 0, alreadyCovered: covered)
         if let route = option.route {
+            endGoogleGuidance()   // a plan never mixes engines
             seed(route: route, destination: destWp.asDestination)
             await onActiveRouteChanged?(route.polyline)
         } else if let google = option.google {

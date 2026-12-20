@@ -1403,7 +1403,8 @@ struct MapPickerView: View {
     /// geocoder, Google's in Google mode (#316). nil on failure.
     private static func placeName(_ coord: CLLocationCoordinate2D) async -> (name: String?, address: String)? {
         if MapProvider.current == .google {
-            return await GooglePlaces.placeName(coord).map { ($0.name, $0.address ?? "") }
+            let google = await GooglePlaces.placeName(coord).map { ($0.name, $0.address ?? "") }
+            if google != nil || !GoogleMaps.paused { return google }   // Google refused: Apple below
         }
         let loc = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
         guard let placemark = try? await CLGeocoder().reverseGeocodeLocation(loc).first else { return nil }
