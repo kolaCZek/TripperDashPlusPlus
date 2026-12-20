@@ -713,6 +713,47 @@ class SwiftDriftGuards(unittest.TestCase):
         self.assertIn("isSupportedMapsURL", share)
         self.assertIn("showUnsupported", share)
 
+    def test_google_place_pin_lookup_only_in_the_app(self):
+        # Both app resolve calls pass the locator; the share extension has no
+        # web view to run it and hands the raw link over instead.
+        app = SWIFT_APP_STATUS.read_text(encoding="utf-8")
+        self.assertEqual(app.count("placeLocator: { await self.googlePlacePin($0) })"), 2)
+        # Not during a ride: a full web map next to the dash stream.
+        self.assertIn("if rideActive { return nil }\n        return await GooglePlaceLocator.locate(url)", app)
+        share = SWIFT_SHARE.read_text(encoding="utf-8")
+        self.assertNotIn("placeLocator", share)
+        # The share text rides along with the raw link, and the app searches it
+        # when the link gives nothing (failed expansion, no pin, ?cid= only).
+        self.assertIn("Self.rawURLDeepLink(raw, text: text)", share)
+        # ...and it is the link the extension already expanded, so a failed
+        # second expansion in the app can't lose the place.
+        self.assertIn("let raw = expanded ?? url ?? SharedDestinationResolver.firstURL(in: text)", share)
+        self.assertIn("expanded = await SharedDestinationResolver.followRedirect($0)", share)
+        self.assertIn('[URLQueryItem(name: "text", value: $0)]', share)
+        # ...except a Kurviger route title, which must not become a place search.
+        self.assertIn('(routeTitle ? [] : text.map {', share)
+        self.assertIn('text: items.first(where: { $0.name == "text" })?.value, url: raw,', app)
+        pbx = (SWIFT_APP_STATUS.parents[1] / "TripperDashPP.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
+        self.assertIn("GooglePlaceLocator.swift in Sources */,", pbx)
+
+    def test_share_shows_progress_while_resolving(self):
+        # The app opens on the map and the route appears seconds later (a
+        # Google place's web page takes ~5 s): the rider must see it's working.
+        app = SWIFT_APP_STATUS.read_text(encoding="utf-8")
+        self.assertIn('if isShare { shareProgress = "Finding the shared place…" }\n            defer { shareProgress = nil }', app)
+        self.assertIn('shareProgress = "Importing the shared route…"\n                defer { shareProgress = nil }', app)
+        picker = (SWIFT_APP_STATUS.parents[1] / "UI/MapPickerView.swift").read_text(encoding="utf-8")
+        self.assertIn("if let progress = status.shareProgress {", picker)
+        # Mid-screen: at the top (build 4) it covered the favorites card under the search bar.
+        # A direct child of the full-size ZStack (centred), not inside a top-pinned VStack.
+        lead_in = picker.split("if let progress = status.shareProgress {", 1)[0].rsplit("\n\n", 1)[1]
+        self.assertNotIn("VStack", lead_in)
+        # The GPX "Open in" import and a parked share's replay wait for a fix too.
+        self.assertIn('shareProgress = "Importing the shared route…"\n                defer { shareProgress = nil }\n                await importSharedRoute { try GPXImporter', app)
+        self.assertIn('status.shareProgress = "Finding the shared place…"\n                defer { status.shareProgress = nil }\n                await status.beginPlanningFromShared(share, replay: true)', picker)
+        # Observed (an @ObservationIgnored one would never show) and announced to VoiceOver.
+        self.assertIn("    var shareProgress: String? {\n        didSet { if let shareProgress { UIAccessibility.post(notification: .announcement", app)
+
     def test_deeplink_roundtrip_contract(self):
         # encode + decode both present, scheme constant matches Info.plist
         self.assertIn('static let scheme = "tripperdash"', self.deeplink)

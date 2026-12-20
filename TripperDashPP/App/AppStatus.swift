@@ -1473,6 +1473,27 @@ final class AppStatus {
         return saved
     }
 
+    /// Every route of a leg ran on `road`, closed to motorcycles. If the ban
+    /// list knows a legal road beside it (`MotorcycleBans.Detour`), add that
+    /// point as a stop in the leg it lies on. True if one was added; false:
+    /// no detour known, a track, or no leg left to put it in (a leg that
+    /// already starts or ends at the detour is skipped, so each insert
+    /// shrinks the legs it can go into: no loop, and a round trip over the
+    /// same bridge gets one stop per crossing). A stop whose route then fails
+    /// again stays in the plan next to the error: it shows what was tried.
+    private func addDetourStop(past road: String, to plan: PlannedRoute, dirty: Set<Int>) async -> Bool {
+        guard !plan.isTrack,
+              let detour = await MotorcycleBans.current()?.detour(for: road),
+              plannedRoute === plan,
+              let leg = plan.legForDetour(detour.coordinate, among: dirty)
+        else { return false }
+        // A shortcut's own plan is recognised by its stop ids: keep it its own.
+        let own = ownPlanStaged
+        plan.addWaypoint(Waypoint(name: detour.name, coordinate: detour.coordinate), at: leg + 1)
+        if own { shortcutStopIds = plan.waypoints.map(\.id) }
+        return true
+    }
+
     /// Recompute the given dirty legs of `plan` (defaults to the live
     /// `plannedRoute`). Tracks `recomputingLegs` for the UI spinner and
     /// surfaces failures into `planError`.
@@ -1517,6 +1538,18 @@ final class AppStatus {
             planError = nil
         } catch {
             guard plannedRoute === plan else { return }
+            // Only closed roads on offer, and the list knows a way past: add
+            // it as a stop and route again. No loop: a leg that already touches
+            // the detour is never picked again (`legForDetour`), so a round trip
+            // over the bridge gets one stop per crossing and then stops.
+            if case RoutingError.onlyRoadsClosedToMotorcycles(let road) = error,
+               await addDetourStop(past: road, to: plan, dirty: dirty) {
+                // Every leg still without a route, not only the two new halves:
+                // a first pass that threw left the others unrouted too.
+                recomputingLegs.subtract(dirty)   // the legs of the first pass are no longer all busy
+                await recomputeDirtyLegs(Set(plan.legs.indices.filter { !plan.legs[$0].isComputed }), in: plan)
+                return
+            }
             planError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             // A shortcut's navigation with no route can't start: drop its
             // request, or it would hold the wakelock and every later
@@ -1634,7 +1667,7 @@ final class AppStatus {
                                           isCurrentLocation: false))
                     lastCoord = c
                 } else if let name = r.name, !name.isEmpty {
-                    if let dest = await LocalSearchService().geocode(name, near: lastCoord) {
+                    if let dest = await geocodeSharedStop(name, near: lastCoord) {
                         stops.append(Waypoint(name: dest.name,
                                               addressLine: dest.addressLine,
                                               coordinate: dest.coordinate,
@@ -1726,6 +1759,25 @@ final class AppStatus {
         }
     }
 
+    /// A shared stop's name to a place. A Google place share starting with a
+    /// Plus Code is the exact spot: the address after it only fixes the area
+    /// (a search for the address alone can land on another place).
+    private func geocodeSharedStop(_ name: String, near: CLLocationCoordinate2D?) async -> Destination? {
+        let search = LocalSearchService()
+        guard let (code, rest) = SharedDestinationResolver.splitPlusCode(name) else {
+            return await search.geocode(name, near: near)
+        }
+        // A business Apple doesn't know: the town after the first comma still fixes the area.
+        var area = await search.geocode(rest, near: near)
+        if area == nil, let comma = rest.firstIndex(of: ",") {
+            area = await search.geocode(String(rest[rest.index(after: comma)...]), near: near)
+        }
+        guard let area else { return nil }
+        guard let spot = SharedDestinationResolver.recoverPlusCode(code, near: area.coordinate) else { return area }
+        let title = rest.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? rest
+        return Destination(name: title, addressLine: rest, coordinate: spot)
+    }
+
     /// Geocode a shared place label into a routable destination, biased to
     /// the rider's current location so an ambiguous name resolves nearby.
     private func geocodeSharedName(_ name: String) async -> Destination? {
@@ -1783,6 +1835,8 @@ final class AppStatus {
         // A GPX file from another app ("Open in", the .gpx document type).
         if url.isFileURL {
             Task {
+                shareProgress = "Importing the shared route…"
+                defer { shareProgress = nil }
                 await importSharedRoute { try GPXImporter.importRoute(from: url) }
                 // "Open in" copies into Documents/Inbox (not in place): ours to drop.
                 if url.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: url) }
@@ -1797,25 +1851,35 @@ final class AppStatus {
             // coordinates: its full track is fetched and imported like a GPX.
             let isPassthrough = url.scheme?.lowercased() == "tripperdash"
                 && (url.host ?? "").lowercased() == "open"
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let shared: URL? = isPassthrough
-                ? URLComponents(url: url, resolvingAgainstBaseURL: false)?
-                    .queryItems?.first(where: { $0.name == "url" })?.value.flatMap { URL(string: $0) }
+                ? items.first(where: { $0.name == "url" })?.value.flatMap { URL(string: $0) }
                 : url
             if let shared, SharedDestinationResolver.isCalimoto(shared) {
+                shareProgress = "Importing the shared route…"
+                defer { shareProgress = nil }
                 await importSharedRoute { try await CalimotoImporter.importRoute(from: shared) }
                 return
             }
+            // A Google place can take ~5 s (its web page), plus the fix and
+            // geocode waits: say so instead of a map where nothing happens.
+            // shortcut: a second share mid-lookup clears it early; a counter if that matters.
+            if isShare { shareProgress = "Finding the shared place…" }
+            defer { shareProgress = nil }
             let resolution: ShareResolution
             if isPassthrough, let raw = shared {
                 // Extension couldn't resolve the short-link under its
                 // network sandbox and passed the raw maps URL through —
                 // resolve it here (normal network, full redirect follow).
                 shareLog.info("passthrough resolve raw=\(raw.absoluteString, privacy: .private)")
-                resolution = await SharedDestinationResolver.resolve(text: nil, url: raw)
+                resolution = await SharedDestinationResolver.resolve(
+                    text: items.first(where: { $0.name == "text" })?.value, url: raw,
+                    placeLocator: { await self.googlePlacePin($0) })
             } else if url.scheme?.lowercased() == "tripperdash" {
                 resolution = SharedDeepLink.decode(url)
             } else {
-                resolution = await SharedDestinationResolver.resolve(text: nil, url: url)
+                resolution = await SharedDestinationResolver.resolve(
+                    text: nil, url: url, placeLocator: { await self.googlePlacePin($0) })
             }
             shareLog.info("resolution=\(String(describing: resolution), privacy: .private)")
             let staged = await beginPlanningFromShared(resolution)
@@ -1827,6 +1891,13 @@ final class AppStatus {
         }
     }
 
+
+    /// Google's web page for a place shared by name; not during a ride (a full
+    /// web map next to the dash stream), where the name is searched instead.
+    private func googlePlacePin(_ url: URL) async -> URL? {
+        if rideActive { return nil }
+        return await GooglePlaceLocator.locate(url)
+    }
 
     // MARK: - Shortcuts / Siri (RideIntents.swift)
 
@@ -2209,6 +2280,10 @@ final class AppStatus {
         }
     }
 
+    /// What a share is doing while the app resolves it, shown over the map.
+    var shareProgress: String? {
+        didSet { if let shareProgress { UIAccessibility.post(notification: .announcement, argument: shareProgress) } }
+    }
     /// A widget tap's refusal or failure, shown for 6 s over the map.
     var widgetNotice: String?
     @ObservationIgnored private var widgetNoticeClear: Task<Void, Never>?

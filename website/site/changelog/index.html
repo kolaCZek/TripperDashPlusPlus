@@ -63,7 +63,7 @@
       <p class="rel-intro">Finished and merged for the next version, but not in any build yet.</p>
       <article class="ver" aria-labelledby="v2-0-0">
         <h3 id="v2-0-0">2.0.0</h3>
-        <p class="when">After 1.4.0</p>
+        <p class="when">Next version</p>
       <h4>✨ New</h4>
       <ul>
         <li><strong>Google Maps with TripperDash++ Pro.</strong> A new subscription, monthly or yearly, whose only perk is the Google Maps engine: pick <em>Google</em> under <em>Maps</em> in Settings and search, routes, turn-by-turn and every map in the app come from Google Maps. Apple Maps and everything else stay free. Google charges for every search, route and navigation, so Pro includes a fair-use allowance (about 12 rides a month to one destination; a GPX track counts like a ride with up to 10 stops); when it runs out, the app tells you, uses Apple Maps until the allowance resets (the date is under the Maps switch in Settings) and then switches back to Google by itself (unless you picked Apple yourself); a ride already on Google finishes on Google but can’t be changed once the allowance is used up. The allowance used and when it resets are under the Maps switch in Settings. The first time, the app shows Google’s terms to accept. The switch can’t be changed during a ride.</li>
@@ -78,9 +78,14 @@
         <li><strong>Long GPX tracks with Google Maps</strong> are navigated through up to 10 of their points (40 with Apple Maps), because Google charges for every leg. The saved track keeps every point, and <em>Follow track</em> rides all of them.</li>
       </ul>
       </article>
+      
+    </section>
+    <section class="rel" aria-labelledby="in-testing">
+      <h2 id="in-testing">In testing</h2>
+      <p class="rel-intro">In the TestFlight beta, not on the App Store yet. <a href="https://testflight.apple.com/join/QxnDKhMT">Join the beta</a>.</p>
       <article class="ver" aria-labelledby="v1-4-0">
         <h3 id="v1-4-0">1.4.0</h3>
-        <p class="when">Next version</p>
+        <p class="when">TestFlight builds 1–5, 17–20 Dec 2026</p>
       <h4>🗺️ Map</h4>
       <ul>
         <li><strong>Smoother map on the dash.</strong> Between GPS updates (about one a second) the map now glides toward your position on every frame instead of jumping once a second, and turns with you as you go round a corner. The drawn position trails the GPS by about a second (around 28 m at 100 km/h). Turn instructions, distances and arrival times still come straight from the GPS. Thanks to md-shah for the suggestion.</li>
@@ -89,16 +94,19 @@
       <ul>
         <li><strong>Follow track.</strong> A saved or imported route can now be ridden exactly as it is, for off-road tracks Apple Maps can't route: tap <em>Follow track</em> (purple, under <em>Start navigation</em>). The dash shows the whole route in purple with a flag at its end, every point of it, and no turns or arrival time. When you're more than 100 m off it, a dashed line with the distance points to the nearest place on the route. The map along the route is downloaded as you ride, a few kilometres ahead of you, as in navigation, from wherever you join it.</li>
         <li><strong>Clearer stops on the dash.</strong> A navigation now ends in a chequered flag on the dash too, and each stop along the way is a red pin with its number (1, 2, 3…) instead of a blue pin that blended into the blue route.</li>
+        <li><strong>A way past a closed bridge.</strong> When you plan a route (not a GPX track, and not a change made during a ride) and Apple Maps offers only routes over a road closed to motorcycles, the app now adds a legal road beside it as a stop (one for each crossing) and plans again, instead of giving up. Atal Setu in Goa first: the old Mandovi bridge shows up as a stop in the planner, and Apple Maps then routes over it where it can. Other roads follow where a legal road beside them is known. Roads without one, and a route that still fails after the stop, show the error.</li>
         <li><strong>Fixed:</strong> an imported GPX track recorded in several pieces (GPS lost, a pause) showed a length that included a straight line across each gap. Only the recorded pieces count now, and exporting the route keeps the pieces, so importing it again shows the same length. Routes imported before keep their old figure until imported again.</li>
+        <li><strong>Fixed:</strong> a place shared from Google Maps led to a different place, or to none: the link carries only the place’s name and address, which the app searched for. The app now reads the place’s exact pin from its Google Maps page, which takes a few seconds after the app opens; during a ride, or if that fails, it still searches the name. Thanks to sainihaal2347 for the report.</li>
+        <li><strong>Sharing no longer looks stuck.</strong> While the app works out a place or route you shared to it (a Google Maps place can take a few seconds), “Finding the shared place…” shows in the middle of the map until the route is calculated; opening a GPX file shows “Importing the shared route…”.</li>
       </ul>
       </article>
     </section>
-    <section class="rel" aria-labelledby="in-testing">
-      <h2 id="in-testing">In testing</h2>
-      <p class="rel-intro">In the TestFlight beta, not on the App Store yet. <a href="https://testflight.apple.com/join/QxnDKhMT">Join the beta</a>.</p>
+    <section class="rel" aria-labelledby="released">
+      <h2 id="released">Released</h2>
+      <p class="rel-intro">Live on the App Store.</p>
       <article class="ver" aria-labelledby="v1-3-0">
         <h3 id="v1-3-0">1.3.0</h3>
-        <p class="when">TestFlight 12 Dec 2026 (build 1)</p>
+        <p class="when">TestFlight 12 Dec 2026 · App Store 17 Dec 2026</p>
       <h4>✨ New</h4>
       <ul>
         <li><strong>Road hazards.</strong> Speed bumps, railway level crossings, fords, warning signs (falling rocks, slippery road, animals and a few more), toll booths and border crossings on your route, from OpenStreetMap: a warning triangle (a blue sign for toll booths and borders) on the dash map and, with voice guidance on, a spoken warning about 200 m before a speed bump and 400 m before the others. A row of speed bumps is announced once, and in town only one bump every 500 m is spoken. Turn them off, or pick which kinds you want, in Settings → Navigation → Alerts. In free ride, the railway crossings, fords, toll booths and borders around you are shown on the map. OpenStreetMap coverage varies, so a missing triangle doesn’t mean the road is clear.</li>
@@ -112,10 +120,6 @@
         <li><strong>Alternative-route labels off the junction.</strong> The “+5 min” label of an alternative route now sits on that route’s grey line just past the fork, instead of covering the junction where you have to decide, and it disappears once you’ve passed the fork. Thanks to md-shah for pointing it out.</li>
       </ul>
       </article>
-    </section>
-    <section class="rel" aria-labelledby="released">
-      <h2 id="released">Released</h2>
-      <p class="rel-intro">Live on the App Store.</p>
       <article class="ver" aria-labelledby="v1-2-0">
         <h3 id="v1-2-0">1.2.0</h3>
         <p class="when">TestFlight 5 Dec 2026 · App Store 12 Dec 2026</p>
