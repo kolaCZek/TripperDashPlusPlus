@@ -197,21 +197,22 @@ struct MapPickerView: View {
                     }
                 }
 
-                VStack(spacing: 8) {
-                    // A share being resolved (seconds for a Google place), stacked over any notice.
-                    if let progress = status.shareProgress {
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text(progress).font(.footnote).multilineTextAlignment(.center)
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .accessibilityElement(children: .combine)
-                        .padding(.horizontal, 16)
+                // A share being resolved (seconds for a Google place): mid-screen, clear of
+                // the search bar, favorites card and the widget notice at the top.
+                if let progress = status.shareProgress {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(progress).font(.footnote).multilineTextAlignment(.center)
                     }
-                    // Every mode: a widget tap can come in while browsing or riding.
-                    // Below the planner's own banner (`planningBanner`).
-                    if let notice = status.widgetNotice {
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityElement(children: .combine)
+                    .padding(.horizontal, 16)
+                }
+                // Every mode: a widget tap can come in while browsing or riding.
+                // Below the planner's own banner (`planningBanner`).
+                if let notice = status.widgetNotice {
+                    VStack {
                         Label(notice, systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote)
                             .foregroundStyle(.red)
@@ -219,10 +220,10 @@ struct MapPickerView: View {
                             .multilineTextAlignment(.center)
                             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .padding(.horizontal, 16)
+                            .padding(.top, 48)
+                        Spacer()
                     }
-                    Spacer()
                 }
-                .padding(.top, 48)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
