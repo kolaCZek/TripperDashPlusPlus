@@ -168,7 +168,8 @@ def test_auto_start_waits_for_a_running_recompute():
     picker = _src("UI", "MapPickerView.swift")
     auto = decl_body(picker, "private func tryAutoStartNavigation(")
     assert auto.index("status.recomputingLegs.isEmpty else { return }") < auto.index("pendingAutoStart = false")
-    retry = picker.split(".onChange(of: status.plannedRoute?.isComputed == true && status.recomputingLegs.isEmpty) { _, _ in", 1)[1]
+    assert "status.plannedRoute?.isComputed == true && status.recomputingLegs.isEmpty" in decl_body(picker, "private var autoStartRouteReady")
+    retry = picker.split(".onChange(of: autoStartRouteReady) { _, _ in", 1)[1]
     assert retry.lstrip().startswith("tryAutoStartNavigation()")
 
 

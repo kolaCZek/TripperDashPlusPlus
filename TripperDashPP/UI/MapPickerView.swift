@@ -169,6 +169,12 @@ struct MapPickerView: View {
         return nil
     }
 
+    /// The plan is computed and no recompute is running: the auto-start's
+    /// route trigger. Outside `body`, which is at the type checker's limit.
+    private var autoStartRouteReady: Bool {
+        status.plannedRoute?.isComputed == true && status.recomputingLegs.isEmpty
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             StatusBanner(state: status.connectionState,
@@ -371,7 +377,7 @@ struct MapPickerView: View {
             // rider is back on the picker.
             if newState == .running { rideStatsDismissed = false }
         }
-        .onChange(of: status.plannedRoute?.isComputed == true && status.recomputingLegs.isEmpty) { _, _ in
+        .onChange(of: autoStartRouteReady) { _, _ in
             // The plan just finished (re)computing, or a recompute that held
             // the auto-start (e.g. the Start re-route onto Apple) ended. If the
             // rider armed auto-start and we're connected, fire it now.
