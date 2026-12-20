@@ -69,8 +69,10 @@ enum SharedDestinationResolver {
     static func resolve(
         text: String?,
         url: URL?,
-        urlFollower: (URL) async -> URL? = Self.followRedirect,
-        placeLocator: ((URL) async -> URL?)? = nil
+        // Before urlFollower: a trailing closure binds to the LAST defaulted
+        // closure parameter, and callers' trailing closures mean the follower.
+        placeLocator: ((URL) async -> URL?)? = nil,
+        urlFollower: (URL) async -> URL? = Self.followRedirect
     ) async -> ShareResolution {
         // Prefer an explicit URL; otherwise scrape the first URL out of the
         // shared text (Google often shares "Name\nhttps://maps.app.goo.gl/…").

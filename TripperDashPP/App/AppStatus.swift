@@ -1835,9 +1835,9 @@ final class AppStatus {
             // coordinates: its full track is fetched and imported like a GPX.
             let isPassthrough = url.scheme?.lowercased() == "tripperdash"
                 && (url.host ?? "").lowercased() == "open"
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let shared: URL? = isPassthrough
-                ? URLComponents(url: url, resolvingAgainstBaseURL: false)?
-                    .queryItems?.first(where: { $0.name == "url" })?.value.flatMap { URL(string: $0) }
+                ? items.first(where: { $0.name == "url" })?.value.flatMap { URL(string: $0) }
                 : url
             if let shared, SharedDestinationResolver.isCalimoto(shared) {
                 await importSharedRoute { try await CalimotoImporter.importRoute(from: shared) }
@@ -1850,12 +1850,13 @@ final class AppStatus {
                 // resolve it here (normal network, full redirect follow).
                 shareLog.info("passthrough resolve raw=\(raw.absoluteString, privacy: .private)")
                 resolution = await SharedDestinationResolver.resolve(
-                    text: nil, url: raw, placeLocator: { await GooglePlaceLocator.locate($0) })
+                    text: items.first(where: { $0.name == "text" })?.value, url: raw,
+                    placeLocator: { await self.googlePlacePin($0) })
             } else if url.scheme?.lowercased() == "tripperdash" {
                 resolution = SharedDeepLink.decode(url)
             } else {
                 resolution = await SharedDestinationResolver.resolve(
-                    text: nil, url: url, placeLocator: { await GooglePlaceLocator.locate($0) })
+                    text: nil, url: url, placeLocator: { await self.googlePlacePin($0) })
             }
             shareLog.info("resolution=\(String(describing: resolution), privacy: .private)")
             let staged = await beginPlanningFromShared(resolution)
@@ -1867,6 +1868,13 @@ final class AppStatus {
         }
     }
 
+
+    /// Google's web page for a place shared by name; not during a ride (a full
+    /// web map next to the dash stream), where the name is searched instead.
+    private func googlePlacePin(_ url: URL) async -> URL? {
+        if rideActive { return nil }
+        return await GooglePlaceLocator.locate(url)
+    }
 
     // MARK: - Shortcuts / Siri (RideIntents.swift)
 

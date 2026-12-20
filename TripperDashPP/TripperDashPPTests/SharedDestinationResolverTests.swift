@@ -142,8 +142,8 @@ struct SharedDestinationResolverTests {
         // App: the pin Google's page shows, not a name search.
         var asked: [URL] = []
         let app = await SharedDestinationResolver.resolve(
-            text: nil, url: short, urlFollower: { _ in shared },
-            placeLocator: { asked.append($0); return pinned })
+            text: nil, url: short,
+            placeLocator: { asked.append($0); return pinned }, urlFollower: { _ in shared })
         #expect(asked == [shared])
         #expect(app == .waypoints([Self.rannPin]))
     }
@@ -160,6 +160,21 @@ struct SharedDestinationResolverTests {
         let app = await SharedDestinationResolver.resolve(text: nil, url: shared, placeLocator: { _ in nil })
         #expect(app == .waypoints([ResolvedWaypoint(
             name: "RG6M 7GV Rann Retreat The Tent City, Dhordo, Gorewali, Gujarat 370510")]))
+    }
+
+    @Test func googlePlaceKeepsTheShareTextWhenNothingElseWorks() async throws {
+        // The extension hands the app the raw link plus the share text. If the
+        // app can't expand the link, or the page gives no pin for a link with
+        // no name in it (?cid=), the text is still searched, as in build 2.
+        let short = try #require(URL(string: "https://maps.app.goo.gl/c9JVyBzMsbUo2eUH8"))
+        let cid = try #require(URL(string: "https://maps.google.com/?cid=607062065950008689"))
+        let text = "Rann Retreat The Tent City\n\(short.absoluteString)"
+        let noExpansion = await SharedDestinationResolver.resolve(
+            text: text, url: short, placeLocator: { _ in nil }, urlFollower: { _ in nil })
+        #expect(noExpansion == .searchHint("Rann Retreat The Tent City"))
+        let noPin = await SharedDestinationResolver.resolve(
+            text: text, url: short, placeLocator: { _ in nil }, urlFollower: { _ in cid })
+        #expect(noPin == .searchHint("Rann Retreat The Tent City"))
     }
 
     @Test func onlyGooglePlacesWithoutCoordinatesAreLookedUp() throws {
