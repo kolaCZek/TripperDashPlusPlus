@@ -93,29 +93,29 @@ enum GoogleMaps {
         // One line per billable call (path only, never the key): the
         // exported log is how we count the calls a ride makes.
         log.info("google \(url.host() ?? "", privacy: .public)\(url.path(), privacy: .public) → \(code, privacy: .public)")
-        guard code == 200 else {   // Google bills successful calls only
+        guard code == 200 else {   // only successful calls count
             if code != 429 { log.error("google error: \(String(decoding: data.prefix(300), as: UTF8.self), privacy: .public)") }
             throw code == 429 ? GoogleAPIError.quotaExceeded : GoogleAPIError.http(code)
         }
-        Pro.shared.charge(price(for: url))
+        Pro.shared.charge(credits(for: url))
         return data
     }
 
-    /// List price in USD of one call (Google's first paid tier), counted
-    /// against the Pro allowance. Routes are Enterprise (two-wheeler, tolls).
-    /// shortcut: autocomplete is charged per request although a session
-    /// that ends in a pick is free; refine if the allowance feels tight.
-    nonisolated static func price(for url: URL) -> Double {
+    /// Credits one call takes from the Pro allowance, by its kind (routes
+    /// are the two-wheeler, toll-aware kind).
+    /// shortcut: autocomplete is counted per request although a session
+    /// that ends in a pick takes none; refine if the allowance feels tight.
+    nonisolated static func credits(for url: URL) -> Double {
         let path = url.path()
-        if path.hasSuffix(":computeRoutes") { return 0.015 }
-        if path.hasSuffix(":autocomplete") { return 0.00283 }
-        if path.hasSuffix(":searchText") || path.hasSuffix(":searchNearby") { return 0.032 }
-        if path.contains("/geocode/") { return 0.005 }
-        return 0.025   // Place Details Enterprise + Atmosphere: session-ending call, whatever the fields
+        if path.hasSuffix(":computeRoutes") { return 30 }
+        if path.hasSuffix(":autocomplete") { return 6 }
+        if path.hasSuffix(":searchText") || path.hasSuffix(":searchNearby") { return 64 }
+        if path.contains("/geocode/") { return 10 }
+        return 50   // a place's details: ends the search session, whatever the fields
     }
 
-    /// One Navigation SDK destination (Navigation Request SKU).
-    static let navigationDestinationPrice = 0.025
+    /// One Navigation SDK destination.
+    static let navigationDestinationCredits = 50.0
 
     static var termsAccepted: Bool { GMSNavigationServices.areTermsAndConditionsAccepted() }
 

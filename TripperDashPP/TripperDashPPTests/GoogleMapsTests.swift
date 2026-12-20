@@ -147,12 +147,13 @@ struct GoogleMapsTests {
         #expect(Pro.Plan.yearly.weekly == false && Pro.Plan.beta.weekly)
     }
 
-    @Test func pricesGoogleCalls() {
-        #expect(GoogleMaps.price(for: URL(string: "https://routes.googleapis.com/directions/v2:computeRoutes")!) == 0.015)
-        #expect(GoogleMaps.price(for: URL(string: "https://places.googleapis.com/v1/places:searchText")!) == 0.032)
-        #expect(GoogleMaps.price(for: URL(string: "https://places.googleapis.com/v1/places:autocomplete")!) == 0.00283)
-        #expect(GoogleMaps.price(for: URL(string: "https://places.googleapis.com/v1/places/ChIJ123")!) == 0.025)
-        #expect(GoogleMaps.price(for: URL(string: "https://maps.googleapis.com/maps/api/geocode/json")!) == 0.005)
+    @Test func countsGoogleCallsInCredits() {
+        #expect(GoogleMaps.credits(for: URL(string: "https://routes.googleapis.com/directions/v2:computeRoutes")!) == 30)
+        #expect(GoogleMaps.credits(for: URL(string: "https://places.googleapis.com/v1/places:searchText")!) == 64)
+        #expect(GoogleMaps.credits(for: URL(string: "https://places.googleapis.com/v1/places:autocomplete")!) == 6)
+        #expect(GoogleMaps.credits(for: URL(string: "https://places.googleapis.com/v1/places/ChIJ123")!) == 50)
+        #expect(GoogleMaps.credits(for: URL(string: "https://maps.googleapis.com/maps/api/geocode/json")!) == 10)
+        #expect(GoogleMaps.navigationDestinationCredits == 50)
     }
 
     @Test func googleStepKeepsItsNodesWhileTheStepAndRouteStay() {

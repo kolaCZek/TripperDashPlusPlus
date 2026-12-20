@@ -89,8 +89,8 @@ def test_every_google_rest_call_checks_the_allowance_first():
 
 def test_a_retried_destination_and_place_details_are_counted_per_request():
     g = _src("Navigation", "GoogleGuidance.swift")
-    assert "if !isRetry" not in g and "Pro.shared.charge(GoogleMaps.navigationDestinationPrice)" in g
-    assert "return 0.025" in decl_body(_src("App", "GoogleMaps.swift"), "static func price(")
+    assert "if !isRetry" not in g and "Pro.shared.charge(GoogleMaps.navigationDestinationCredits)" in g
+    assert "return 50" in decl_body(_src("App", "GoogleMaps.swift"), "static func credits(")
 
 
 def test_the_count_follows_the_apple_id_through_icloud_keychain():
@@ -168,8 +168,8 @@ def test_auto_start_waits_for_a_running_recompute():
     picker = _src("UI", "MapPickerView.swift")
     auto = decl_body(picker, "private func tryAutoStartNavigation(")
     assert auto.index("status.recomputingLegs.isEmpty else { return }") < auto.index("pendingAutoStart = false")
-    retry = picker.split(".onChange(of: status.recomputingLegs.isEmpty) { _, idle in", 1)[1]
-    assert retry.lstrip().startswith("if idle { tryAutoStartNavigation() }")
+    retry = picker.split(".onChange(of: status.plannedRoute?.isComputed == true && status.recomputingLegs.isEmpty) { _, _ in", 1)[1]
+    assert retry.lstrip().startswith("tryAutoStartNavigation()")
 
 
 def test_a_plan_with_apple_legs_stays_on_apple_when_google_is_current():

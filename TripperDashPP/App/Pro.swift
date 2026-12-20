@@ -4,7 +4,7 @@
 //
 //  TripperDash++ Pro (#316): an auto-renewable subscription whose only
 //  perk is the Google Maps engine, plus a fair-use allowance per rider.
-//  The app counts the list price of every Google call it makes and falls
+//  The app counts credits for every Google call it makes and falls
 //  back to Apple Maps when the period's allowance is spent. No server: the
 //  count lives in the Keychain, so a reinstall doesn't reset it. The
 //  monthly plan's period is the one Apple signed (it starts at the renewal
@@ -31,15 +31,14 @@ final class Pro {
         /// allowance is the smallest.
         case beta
 
-        /// Allowance in USD of Google list prices per period, one for both
-        /// plans (the yearly plan must not get fewer rides). Change with
-        /// the prices.
-        nonisolated static let paidAllowance = 1.25
+        /// Allowance in credits (`GoogleMaps.credits(for:)`) per period, one
+        /// for both plans (the yearly plan must not get fewer rides).
+        nonisolated static let paidAllowance = 2500.0
 
         nonisolated var allowance: Double {
             switch self {
             case .monthly, .yearly: Self.paidAllowance
-            case .beta: 0.45
+            case .beta: 900
             }
         }
 
@@ -55,7 +54,7 @@ final class Pro {
     private(set) var expiration: Date?
     /// Start of the current signed period (the transaction's purchase date).
     private(set) var anchor: Date?
-    /// USD of Google calls in the current period.
+    /// Credits of Google calls in the current period.
     private(set) var spent: Double = 0
     private var yearSpent: Double = 0
     private var yearPeriod = ""
@@ -115,15 +114,15 @@ final class Pro {
         log.info("Pro plan=\(self.plan?.rawValue ?? "none", privacy: .public) spent=\(self.spent, privacy: .public)")
     }
 
-    /// One Google call's list price, counted against the allowance.
-    func charge(_ usd: Double) {
-        guard usd > 0 else { return }
+    /// One Google call's credits, counted against the allowance.
+    func charge(_ credits: Double) {
+        guard credits > 0 else { return }
         loadSpent()
         let wasExhausted = exhausted
-        spent += usd
+        spent += credits
         Self.keychainWrite("\(period)|\(spent)", account: Self.monthAccount)
         if plan == .yearly {
-            yearSpent = yearSpentNow + usd
+            yearSpent = yearSpentNow + credits
             yearPeriod = Self.yearKey(anchor)
             Self.keychainWrite("\(yearPeriod)|\(yearSpent)", account: Self.yearAccount)
         }

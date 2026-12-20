@@ -371,15 +371,11 @@ struct MapPickerView: View {
             // rider is back on the picker.
             if newState == .running { rideStatsDismissed = false }
         }
-        .onChange(of: status.plannedRoute?.isComputed) { _, _ in
-            // The plan just finished (re)computing. If the rider armed
-            // auto-start and we're already connected, this is the trigger
-            // that was waiting on the route — fire it now.
+        .onChange(of: status.plannedRoute?.isComputed == true && status.recomputingLegs.isEmpty) { _, _ in
+            // The plan just finished (re)computing, or a recompute that held
+            // the auto-start (e.g. the Start re-route onto Apple) ended. If the
+            // rider armed auto-start and we're connected, fire it now.
             tryAutoStartNavigation()
-        }
-        .onChange(of: status.recomputingLegs.isEmpty) { _, idle in
-            // A recompute (e.g. the Start re-route onto Apple) held the auto-start.
-            if idle { tryAutoStartNavigation() }
         }
         .onChange(of: isPlanning) { _, planning in
             // Rider tore down the plan (cleared destination) while waiting

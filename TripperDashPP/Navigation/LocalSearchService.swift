@@ -54,7 +54,7 @@ final class LocalSearchService: NSObject {
     private let completer = MKLocalSearchCompleter()
     private var osmTask: Task<Void, Never>?
     private var googleTask: Task<Void, Never>?
-    /// Autocomplete calls up to the pick's details call are one billed
+    /// Autocomplete calls up to the pick's details call are one
     /// Places session; a new one starts after each pick.
     private var googleSession = UUID().uuidString
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "LocalSearch")
