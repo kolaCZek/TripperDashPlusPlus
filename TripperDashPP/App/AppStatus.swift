@@ -1827,6 +1827,8 @@ final class AppStatus {
         // A GPX file from another app ("Open in", the .gpx document type).
         if url.isFileURL {
             Task {
+                shareProgress = "Importing the shared route…"
+                defer { shareProgress = nil }
                 await importSharedRoute { try GPXImporter.importRoute(from: url) }
                 // "Open in" copies into Documents/Inbox (not in place): ours to drop.
                 if url.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: url) }
@@ -1846,9 +1848,16 @@ final class AppStatus {
                 ? items.first(where: { $0.name == "url" })?.value.flatMap { URL(string: $0) }
                 : url
             if let shared, SharedDestinationResolver.isCalimoto(shared) {
+                shareProgress = "Importing the shared route…"
+                defer { shareProgress = nil }
                 await importSharedRoute { try await CalimotoImporter.importRoute(from: shared) }
                 return
             }
+            // A Google place can take ~5 s (its web page), plus the fix and
+            // geocode waits: say so instead of a map where nothing happens.
+            // shortcut: a second share mid-lookup clears it early; a counter if that matters.
+            if isShare { shareProgress = "Finding the shared place…" }
+            defer { shareProgress = nil }
             let resolution: ShareResolution
             if isPassthrough, let raw = shared {
                 // Extension couldn't resolve the short-link under its
@@ -2260,6 +2269,10 @@ final class AppStatus {
         }
     }
 
+    /// What a share is doing while the app resolves it, shown over the map.
+    var shareProgress: String? {
+        didSet { if let shareProgress { UIAccessibility.post(notification: .announcement, argument: shareProgress) } }
+    }
     /// A widget tap's refusal or failure, shown for 6 s over the map.
     var widgetNotice: String?
     @ObservationIgnored private var widgetNoticeClear: Task<Void, Never>?

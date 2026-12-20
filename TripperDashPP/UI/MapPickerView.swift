@@ -197,6 +197,19 @@ struct MapPickerView: View {
                     }
                 }
 
+                // A share being resolved (seconds for a Google place): mid-screen, clear of
+                // the search bar, favorites card and the widget notice at the top.
+                if let progress = status.shareProgress {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(progress).font(.footnote).multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityElement(children: .combine)
+                    .padding(.horizontal, 16)
+                    .allowsHitTesting(false)   // status only: the map under it stays usable
+                }
                 // Every mode: a widget tap can come in while browsing or riding.
                 // Below the planner's own banner (`planningBanner`).
                 if let notice = status.widgetNotice {
@@ -436,7 +449,11 @@ struct MapPickerView: View {
         // rider is building now; it waits until that plan is gone.
         if !isPlanning, let share = status.pendingShare {
             status.pendingShare = nil
-            Task { await status.beginPlanningFromShared(share, replay: true) }
+            Task {
+                status.shareProgress = "Finding the shared place…"
+                defer { status.shareProgress = nil }
+                await status.beginPlanningFromShared(share, replay: true)
+            }
         } else if let hint = status.pendingSearchHint, !hint.isEmpty {
             sharedSearchSeed = hint
             showSearch = true
