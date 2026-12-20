@@ -1849,11 +1849,13 @@ final class AppStatus {
                 // network sandbox and passed the raw maps URL through —
                 // resolve it here (normal network, full redirect follow).
                 shareLog.info("passthrough resolve raw=\(raw.absoluteString, privacy: .private)")
-                resolution = await SharedDestinationResolver.resolve(text: nil, url: raw)
+                resolution = await SharedDestinationResolver.resolve(
+                    text: nil, url: raw, placeLocator: { await GooglePlaceLocator.locate($0) })
             } else if url.scheme?.lowercased() == "tripperdash" {
                 resolution = SharedDeepLink.decode(url)
             } else {
-                resolution = await SharedDestinationResolver.resolve(text: nil, url: url)
+                resolution = await SharedDestinationResolver.resolve(
+                    text: nil, url: url, placeLocator: { await GooglePlaceLocator.locate($0) })
             }
             shareLog.info("resolution=\(String(describing: resolution), privacy: .private)")
             let staged = await beginPlanningFromShared(resolution)

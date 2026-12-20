@@ -124,6 +124,61 @@ struct SharedDestinationResolverTests {
         #expect(SharedDestinationResolver.parse(url: url, text: nil) == .waypoints(expected))
     }
 
+    // A Google place shared by name or id (#325, TestFlight 1.4.0 build 2):
+    // no coordinates in the link, so the app takes the pin from Google's page.
+    static let rannShared = "https://maps.google.com/?q=RG6M+7GV+Rann+Retreat+The+Tent+City,+Dhordo,+Gorewali,+Gujarat+370510&ftid=0x3951b7001608d79b:0x86cb7bb8d90a571&entry=gps"
+    // What Google's page rewrote that link to (checked in a browser).
+    static let rannPinned = "https://www.google.com/maps/place/Rann+Retreat+The+Tent+City/@23.8107315,69.5337914,17z/data=!3m1!4b1!4m9!3m8!1s0x3951b7001608d79b:0x86cb7bb8d90a571!5m2!4m1!1i2!8m2!3d23.8107315!4d69.5337914!16s%2Fg%2F11_2249tpn?entry=ttu"
+    static let rannPin = ResolvedWaypoint(coordinate: CLLocationCoordinate2D(latitude: 23.8107315, longitude: 69.5337914),
+                                          name: "Rann Retreat The Tent City")
+
+    @Test func googlePlaceByNameIsPinnedByTheAppNotTheExtension() async throws {
+        let short = try #require(URL(string: "https://maps.app.goo.gl/c9JVyBzMsbUo2eUH8"))
+        let shared = try #require(URL(string: Self.rannShared))
+        let pinned = try #require(URL(string: Self.rannPinned))
+        // Share extension (no locator): the raw link goes to the app.
+        let ext = await SharedDestinationResolver.resolve(text: nil, url: short, urlFollower: { _ in shared })
+        #expect(ext == .empty)
+        // App: the pin Google's page shows, not a name search.
+        var asked: [URL] = []
+        let app = await SharedDestinationResolver.resolve(
+            text: nil, url: short, urlFollower: { _ in shared },
+            placeLocator: { asked.append($0); return pinned })
+        #expect(asked == [shared])
+        #expect(app == .waypoints([Self.rannPin]))
+    }
+
+    @Test func googlePlaceByIdIsPinnedByTheApp() async throws {
+        let cid = try #require(URL(string: "https://maps.google.com/?cid=607062065950008689"))
+        let pinned = try #require(URL(string: Self.rannPinned))
+        let app = await SharedDestinationResolver.resolve(text: nil, url: cid, placeLocator: { _ in pinned })
+        #expect(app == .waypoints([Self.rannPin]))
+    }
+
+    @Test func googlePlaceFallsBackToTheNameWhenThePageGivesNoPin() async throws {
+        let shared = try #require(URL(string: Self.rannShared))
+        let app = await SharedDestinationResolver.resolve(text: nil, url: shared, placeLocator: { _ in nil })
+        #expect(app == .waypoints([ResolvedWaypoint(
+            name: "RG6M 7GV Rann Retreat The Tent City, Dhordo, Gorewali, Gujarat 370510")]))
+    }
+
+    @Test func onlyGooglePlacesWithoutCoordinatesAreLookedUp() throws {
+        let lookedUp = [
+            Self.rannShared,
+            "https://maps.google.com/?cid=607062065950008689",
+            "https://www.google.com/maps?q=The+Pickle+Yard&ftid=0x3bcb9be2b6b4a217:0x2926b61dfe95a43d",
+        ]
+        let notLookedUp = [
+            Self.rannPinned,                                                    // has the pin
+            "https://www.google.com/maps?q=10.0100135,76.365764&ftid=0x1:0x2",  // coordinates in q
+            "https://www.google.com/maps?saddr=50.23,14.17&daddr=Prague&ftid=0x1:0x2",  // a route
+            "https://www.google.com/maps?q=Cafe",                               // no place id
+            "https://maps.apple.com/place?coordinate=50,14&name=X&cid=1",       // not Google
+        ]
+        for s in lookedUp { #expect(SharedDestinationResolver.isGooglePlaceByID(try #require(URL(string: s))), "\(s)") }
+        for s in notLookedUp { #expect(!SharedDestinationResolver.isGooglePlaceByID(try #require(URL(string: s))), "\(s)") }
+    }
+
     @Test func failedExpansionPreservesSearchHint() async throws {
         let url = try #require(URL(string: "https://maps.app.goo.gl/offline"))
         let result = await SharedDestinationResolver.resolve(text: "Cafe\n\(url)", url: url) { _ in nil }

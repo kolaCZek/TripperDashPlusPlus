@@ -73,6 +73,7 @@
 		A4E71CA42FE3128D00CFD473 /* RtpPacketizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4E71C9F2FE3128D00CFD473 /* RtpPacketizer.swift */; };
 		A4E71CA52FE3128D00CFD473 /* H264Encoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4E71C9E2FE3128D00CFD473 /* H264Encoder.swift */; };
 		A4F000000000000000000001 /* NavigationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000000 /* NavigationStore.swift */; };
+		A46009E1ACE0000000000002 /* GooglePlaceLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A46009E1ACE0000000000001 /* GooglePlaceLocator.swift */; };
 		A4F000000000000000000011 /* LocalSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000010 /* LocalSearchService.swift */; };
 		A4F000000000000000000021 /* RoutingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000020 /* RoutingService.swift */; };
 		B4E5000000000000000239A1 /* MotorcycleBans.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4E5000000000000000239A0 /* MotorcycleBans.swift */; };
@@ -258,6 +259,7 @@
 		A4E71C9F2FE3128D00CFD473 /* RtpPacketizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RtpPacketizer.swift; sourceTree = "<group>"; };
 		A4E71CA02FE3128D00CFD473 /* RtpStreamer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RtpStreamer.swift; sourceTree = "<group>"; };
 		A4F000000000000000000000 /* NavigationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationStore.swift; sourceTree = "<group>"; };
+		A46009E1ACE0000000000001 /* GooglePlaceLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GooglePlaceLocator.swift; sourceTree = "<group>"; };
 		A4F000000000000000000010 /* LocalSearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalSearchService.swift; sourceTree = "<group>"; };
 		A4F000000000000000000020 /* RoutingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutingService.swift; sourceTree = "<group>"; };
 		B4E5000000000000000239A0 /* MotorcycleBans.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotorcycleBans.swift; sourceTree = "<group>"; };
@@ -559,6 +561,7 @@
 			children = (
 				A4F0FFFF000000000000A002 /* Models */,
 				A4F000000000000000000000 /* NavigationStore.swift */,
+				A46009E1ACE0000000000001 /* GooglePlaceLocator.swift */,
 				A4F000000000000000000010 /* LocalSearchService.swift */,
 				A4F000000000000000000020 /* RoutingService.swift */,
 				B4E5000000000000000239A0 /* MotorcycleBans.swift */,
@@ -870,6 +873,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A4F000000000000000000001 /* NavigationStore.swift in Sources */,
+				A46009E1ACE0000000000002 /* GooglePlaceLocator.swift in Sources */,
 				A4F000000000000000000011 /* LocalSearchService.swift in Sources */,
 				A4F000000000000000000021 /* RoutingService.swift in Sources */,
 				B4E5000000000000000239A1 /* MotorcycleBans.swift in Sources */,
