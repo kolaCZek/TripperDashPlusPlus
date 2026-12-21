@@ -36,11 +36,12 @@ struct DestinationSearchSheet: View {
                             .foregroundStyle(.red)
                     }
                 }
+                linkSection
                 if search.query.isEmpty {
                     let recents = status.recentDestinationsStore.items
                     if recents.isEmpty {
                         Section("Tip") {
-                            Text("Start typing an address, city, or place name. Results are biased toward your current location.")
+                            Text("Start typing an address, city, or place name, or paste a map link. Results are biased toward your current location.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -176,6 +177,17 @@ struct DestinationSearchSheet: View {
         }
     }
 
+    @ViewBuilder private var linkSection: some View {
+        if let link = pastedLink {
+            Section {
+                Button { Task { await openLink(link) } } label: {
+                    Label("Go to this map link", systemImage: "link")
+                }
+                .disabled(resolving)
+            }
+        }
+    }
+
     @ViewBuilder private var osmSection: some View {
         // Places Apple Maps doesn't know (#267). Photon hits carry
         // coordinates, so a tap picks directly, no resolve step.
@@ -232,6 +244,46 @@ struct DestinationSearchSheet: View {
             } footer: {
                 Text("Google Maps")   // Places attribution when results aren't on a Google map
             }
+        }
+    }
+
+    /// A Google / Apple Maps or Kurviger link pasted into the field (#325):
+    /// resolved here as a share would be, for when the share screen fails.
+    private var pastedLink: URL? {
+        guard let url = SharedDestinationResolver.firstURL(in: search.query),
+              SharedDestinationResolver.isSupportedMapsURL(url),
+              !SharedDestinationResolver.isCalimoto(url) else { return nil }   // a whole track, no place
+        return url
+    }
+
+    private func openLink(_ link: URL) async {
+        resolving = true
+        resolveError = nil
+        defer { resolving = false }
+        let r = await SharedDestinationResolver.resolve(
+            text: search.query, url: link, placeLocator: { await status.googlePlacePin($0) })
+        // shortcut: a route link gives its last stop only; share it for the whole route.
+        var hint: String?
+        switch r {
+        case .waypoints(let stops):
+            if let c = stops.last?.coordinate {
+                let name = stops.last?.name ?? ""
+                let dest = name.isEmpty ? Destination.fromTap(c) : Destination(name: name, coordinate: c)
+                status.recentDestinationsStore.record(dest)
+                onPick(dest)
+                dismiss()
+                return
+            }
+            hint = stops.last?.name
+        case .searchHint(let h):
+            hint = h
+        case .empty:
+            break
+        }
+        if let hint, !hint.isEmpty {
+            search.query = hint   // no pin in the link: its place name, searched as if typed
+        } else {
+            resolveError = "Couldn't find a place in this link."
         }
     }
 

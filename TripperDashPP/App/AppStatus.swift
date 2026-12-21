@@ -1896,7 +1896,7 @@ final class AppStatus {
 
     /// Google's web page for a place shared by name; not during a ride (a full
     /// web map next to the dash stream), where the name is searched instead.
-    private func googlePlacePin(_ url: URL) async -> URL? {
+    func googlePlacePin(_ url: URL) async -> URL? {
         if rideActive { return nil }
         return await GooglePlaceLocator.locate(url)
     }
