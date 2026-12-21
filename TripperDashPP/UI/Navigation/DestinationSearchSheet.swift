@@ -160,6 +160,8 @@ struct DestinationSearchSheet: View {
             }
             // Cancels a pending Photon request once the sheet is gone.
             .onDisappear { search.query = "" }
+            // An old pick or link error goes once the rider types something else.
+            .onChange(of: search.query) { resolveError = nil }
             // The first fix can land after the sheet opened (cold launch):
             // bias to it then. Keyed on nil-ness, not the fix itself, so
             // later fixes don't reset the region and re-run the query.
@@ -302,6 +304,7 @@ struct DestinationSearchSheet: View {
             if search.query == typed { pickLinked(dest) }
             return
         }
+        guard search.query == typed else { return }   // the geocode above awaited too
         search.query = hint   // no pin in the link: its place name, searched as if typed
     }
 

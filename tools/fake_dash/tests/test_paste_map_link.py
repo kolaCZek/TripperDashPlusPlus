@@ -38,6 +38,8 @@ def test_a_late_result_never_acts_on_a_cancelled_or_edited_search():
     # the Plus Code geocode is a second await: checked again before the pick
     plus = open_[open_.index("status.geocodeSharedStop("):]
     assert plus.index("if search.query == typed { pickLinked(dest) }") < plus.index("search.query = hint")
+    failed = plus[plus.index("pickLinked(dest)"):]
+    assert failed.index("guard search.query == typed else { return }") < failed.index("search.query = hint")
     assert '.onDisappear { search.query = "" }' in SHEET   # what makes Cancel a changed query
 
 
@@ -58,13 +60,15 @@ def test_the_link_is_resolved_like_a_share_and_picked():
     assert tail.index("SharedDestinationResolver.splitPlusCode(hint) != nil") < tail.index("search.query = hint")
     assert "defer { resolving = false }" in open_
     assert "if let err = resolveError ?? search.lastError {" in SHEET   # the link's error isn't hidden
+    assert ".onChange(of: search.query) { resolveError = nil }" in SHEET   # ...nor kept over new typing
 
 
 def test_only_the_home_screen_plans_a_pasted_route():
     picker = (ROOT / "UI/MapPickerView.swift").read_text(encoding="utf-8")
     handler = decl_body(picker, "private var pastedRouteHandler")
     assert "guard slotToFill == nil, !addingStopToPlan else { return nil }" in handler
-    assert "status.beginPlanningFromShared(r)" in handler
+    assert handler.index('status.shareProgress = "Finding the shared place…"') < handler.index("status.beginPlanningFromShared(r)")
+    assert "defer { status.shareProgress = nil }" in handler
     assert "onRoute: pastedRouteHandler)" in picker
     # the other searches pass no handler: one place only
     for f in ("UI/Navigation/SavedRouteDetailView.swift", "UI/Navigation/EditRouteSheet.swift"):

@@ -1352,7 +1352,13 @@ struct MapPickerView: View {
     /// share does; not when the search fills a quick slot or adds a stop.
     private var pastedRouteHandler: ((ShareResolution) -> Void)? {
         guard slotToFill == nil, !addingStopToPlan else { return nil }
-        return { r in Task { _ = await status.beginPlanningFromShared(r) } }
+        return { r in
+            Task {
+                status.shareProgress = "Finding the shared place…"
+                defer { status.shareProgress = nil }
+                await status.beginPlanningFromShared(r)
+            }
+        }
     }
 
     private func handlePickedDestination(_ dest: Destination) {
