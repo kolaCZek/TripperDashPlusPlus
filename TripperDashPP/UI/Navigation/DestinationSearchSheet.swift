@@ -22,6 +22,10 @@ struct DestinationSearchSheet: View {
     /// but yielded a place/road label to look up manually.
     var initialQuery: String? = nil
 
+    /// The home screen's hand-off for a pasted route link: the whole route,
+    /// as a share plans it. nil where one place fits (add stop, quick slot).
+    var onRoute: ((ShareResolution) -> Void)? = nil
+
     @State private var search = LocalSearchService()
     @State private var resolving: Bool = false
     @State private var resolveError: String?
@@ -30,17 +34,18 @@ struct DestinationSearchSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                if let err = search.lastError ?? resolveError {
+                if let err = resolveError ?? search.lastError {
                     Section {
                         Label(err, systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.red)
                     }
                 }
+                linkSection
                 if search.query.isEmpty {
                     let recents = status.recentDestinationsStore.items
                     if recents.isEmpty {
                         Section("Tip") {
-                            Text("Start typing an address, city, or place name. Results are biased toward your current location.")
+                            Text("Start typing an address, city, or place name, or paste a map link. Results are biased toward your current location.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -155,6 +160,8 @@ struct DestinationSearchSheet: View {
             }
             // Cancels a pending Photon request once the sheet is gone.
             .onDisappear { search.query = "" }
+            // An old pick or link error goes once the rider types something else.
+            .onChange(of: search.query) { resolveError = nil }
             // The first fix can land after the sheet opened (cold launch):
             // bias to it then. Keyed on nil-ness, not the fix itself, so
             // later fixes don't reset the region and re-run the query.
@@ -172,6 +179,17 @@ struct DestinationSearchSheet: View {
                     search.query = seed
                     didSeed = true
                 }
+            }
+        }
+    }
+
+    @ViewBuilder private var linkSection: some View {
+        if let link = pastedLink {
+            Section {
+                Button { Task { await openLink(link) } } label: {
+                    Label("Go to this map link", systemImage: "link")
+                }
+                .disabled(resolving)
             }
         }
     }
@@ -233,6 +251,73 @@ struct DestinationSearchSheet: View {
                 Text("Google Maps")   // Places attribution when results aren't on a Google map
             }
         }
+    }
+
+    /// A Google / Apple Maps or Kurviger link pasted into the field (#325):
+    /// resolved here as a share would be, for when the share screen fails.
+    private var pastedLink: URL? {
+        guard let url = SharedDestinationResolver.firstURL(in: search.query),
+              SharedDestinationResolver.isSupportedMapsURL(url),
+              !SharedDestinationResolver.isCalimoto(url) else { return nil }   // a whole track, no place
+        return url
+    }
+
+    private func openLink(_ link: URL) async {
+        let typed = search.query
+        resolving = true
+        resolveError = nil
+        defer { resolving = false }
+        let r = await SharedDestinationResolver.resolve(
+            text: typed, url: link, placeLocator: { await status.googlePlacePin($0) })
+        guard search.query == typed else { return }   // cancelled (onDisappear clears it) or edited meanwhile
+        var hint: String?
+        switch r {
+        case .waypoints(let stops):
+            if stops.count > 1, let onRoute {   // the whole route, as a share plans it
+                onRoute(r)
+                dismiss()
+                return
+            }
+            // Adding one stop: a route link gives its destination, its last stop.
+            if let c = stops.last?.coordinate {
+                if stops.count > 1, let start = stops.first?.coordinate, isSameSpot(c, start) {
+                    resolveError = "This link is a round trip. Paste it into Search on the home screen to plan the whole route."
+                    return
+                }
+                let name = stops.last?.name ?? ""
+                pickLinked(name.isEmpty ? Destination.fromTap(c) : Destination(name: name, coordinate: c))
+                return
+            }
+            hint = stops.last?.name
+        case .searchHint(let h):
+            hint = h
+        case .empty:
+            break
+        }
+        guard let hint, !hint.isEmpty else {
+            resolveError = "Couldn't find a place in this link."
+            return
+        }
+        // A Plus Code is the exact spot: placed as a share places it, not searched as text.
+        if SharedDestinationResolver.splitPlusCode(hint) != nil,
+           let dest = await status.geocodeSharedStop(hint, near: status.locationService.lastFix?.coordinate) {
+            if search.query == typed { pickLinked(dest) }
+            return
+        }
+        guard search.query == typed else { return }   // the geocode above awaited too
+        search.query = hint   // no pin in the link: its place name, searched as if typed
+    }
+
+    private func pickLinked(_ dest: Destination) {
+        status.recentDestinationsStore.record(dest)
+        onPick(dest)
+        dismiss()
+    }
+
+    /// Within 150 m, as a share's start is matched to the rider.
+    private func isSameSpot(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Bool {
+        CLLocation(latitude: a.latitude, longitude: a.longitude)
+            .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude)) < 150
     }
 
     private func pick(_ completion: MKLocalSearchCompletion) async {

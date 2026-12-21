@@ -1764,7 +1764,7 @@ final class AppStatus {
     /// A shared stop's name to a place. A Google place share starting with a
     /// Plus Code is the exact spot: the address after it only fixes the area
     /// (a search for the address alone can land on another place).
-    private func geocodeSharedStop(_ name: String, near: CLLocationCoordinate2D?) async -> Destination? {
+    func geocodeSharedStop(_ name: String, near: CLLocationCoordinate2D?) async -> Destination? {
         let search = LocalSearchService()
         guard let (code, rest) = SharedDestinationResolver.splitPlusCode(name) else {
             return await search.geocode(name, near: near)
@@ -1896,7 +1896,7 @@ final class AppStatus {
 
     /// Google's web page for a place shared by name; not during a ride (a full
     /// web map next to the dash stream), where the name is searched instead.
-    private func googlePlacePin(_ url: URL) async -> URL? {
+    func googlePlacePin(_ url: URL) async -> URL? {
         if rideActive { return nil }
         return await GooglePlaceLocator.locate(url)
     }
