@@ -22,6 +22,10 @@ struct DestinationSearchSheet: View {
     /// but yielded a place/road label to look up manually.
     var initialQuery: String? = nil
 
+    /// The home screen's hand-off for a pasted route link: the whole route,
+    /// as a share plans it. nil where one place fits (add stop, quick slot).
+    var onRoute: ((ShareResolution) -> Void)? = nil
+
     @State private var search = LocalSearchService()
     @State private var resolving: Bool = false
     @State private var resolveError: String?
@@ -30,7 +34,7 @@ struct DestinationSearchSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                if let err = search.lastError ?? resolveError {
+                if let err = resolveError ?? search.lastError {
                     Section {
                         Label(err, systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.red)
@@ -257,21 +261,29 @@ struct DestinationSearchSheet: View {
     }
 
     private func openLink(_ link: URL) async {
+        let typed = search.query
         resolving = true
         resolveError = nil
         defer { resolving = false }
         let r = await SharedDestinationResolver.resolve(
-            text: search.query, url: link, placeLocator: { await status.googlePlacePin($0) })
-        // shortcut: a route link gives its last stop only; share it for the whole route.
+            text: typed, url: link, placeLocator: { await status.googlePlacePin($0) })
+        guard search.query == typed else { return }   // cancelled (onDisappear clears it) or edited meanwhile
         var hint: String?
         switch r {
         case .waypoints(let stops):
-            if let c = stops.last?.coordinate {
-                let name = stops.last?.name ?? ""
-                let dest = name.isEmpty ? Destination.fromTap(c) : Destination(name: name, coordinate: c)
-                status.recentDestinationsStore.record(dest)
-                onPick(dest)
+            if stops.count > 1, let onRoute {   // the whole route, as a share plans it
+                onRoute(r)
                 dismiss()
+                return
+            }
+            // Adding one stop: a route link gives its destination, its last stop.
+            if let c = stops.last?.coordinate {
+                if stops.count > 1, let start = stops.first?.coordinate, isSameSpot(c, start) {
+                    resolveError = "This link is a round trip. Paste it into Search on the home screen to plan the whole route."
+                    return
+                }
+                let name = stops.last?.name ?? ""
+                pickLinked(name.isEmpty ? Destination.fromTap(c) : Destination(name: name, coordinate: c))
                 return
             }
             hint = stops.last?.name
@@ -280,11 +292,29 @@ struct DestinationSearchSheet: View {
         case .empty:
             break
         }
-        if let hint, !hint.isEmpty {
-            search.query = hint   // no pin in the link: its place name, searched as if typed
-        } else {
+        guard let hint, !hint.isEmpty else {
             resolveError = "Couldn't find a place in this link."
+            return
         }
+        // A Plus Code is the exact spot: placed as a share places it, not searched as text.
+        if SharedDestinationResolver.splitPlusCode(hint) != nil,
+           let dest = await status.geocodeSharedStop(hint, near: status.locationService.lastFix?.coordinate) {
+            if search.query == typed { pickLinked(dest) }
+            return
+        }
+        search.query = hint   // no pin in the link: its place name, searched as if typed
+    }
+
+    private func pickLinked(_ dest: Destination) {
+        status.recentDestinationsStore.record(dest)
+        onPick(dest)
+        dismiss()
+    }
+
+    /// Within 150 m, as a share's start is matched to the rider.
+    private func isSameSpot(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Bool {
+        CLLocation(latitude: a.latitude, longitude: a.longitude)
+            .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude)) < 150
     }
 
     private func pick(_ completion: MKLocalSearchCompletion) async {

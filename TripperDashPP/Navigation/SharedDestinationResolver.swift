@@ -566,11 +566,14 @@ enum SharedDestinationResolver {
         let config = URLSessionConfiguration.ephemeral
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.waitsForConnectivity = true
+        // Waiting for a network has no end without these (#325): ~15 s for the whole follow.
+        config.timeoutIntervalForResource = 15
+        let deadline = Date.now + 15
 
         // (1) Capture the Location of the first redirect explicitly.
         let capture = RedirectCapturer()
         let capSession = URLSession(configuration: config, delegate: capture, delegateQueue: nil)
-        for method in ["HEAD", "GET"] {
+        for method in ["HEAD", "GET"] where Date.now < deadline {
             if let _ = try? await capSession.data(for: request(method)) {
                 if let loc = capture.location, loc != url { return loc }
             } else if let loc = capture.location, loc != url {
@@ -580,7 +583,7 @@ enum SharedDestinationResolver {
 
         // (2) Fall back to whatever URLSession auto-followed to.
         let plain = URLSession(configuration: config)
-        for method in ["HEAD", "GET"] {
+        for method in ["HEAD", "GET"] where Date.now < deadline {
             if let (_, resp) = try? await plain.data(for: request(method)),
                let final = resp.url, final != url {
                 return final

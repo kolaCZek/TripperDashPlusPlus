@@ -4,7 +4,9 @@ Drift guards: a map link pasted into Search goes to its place (#325).
 When "Share to TripperDash++" hangs on a phone, the rider can paste the
 Google Maps link into Search instead. The link is resolved by the same
 resolver the share uses (short link expanded, Google place pinned), without
-the share screen in between.
+the share screen in between. On the home screen a route link plans the whole
+route as a share does; where one place fits (add stop, quick slot) the
+route's last stop is picked, and a round trip says so instead.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from tests.swift_source import decl_body, strip_comments
 
 ROOT = Path(__file__).resolve().parents[3] / "TripperDashPP"
 SHEET = strip_comments((ROOT / "UI/Navigation/DestinationSearchSheet.swift").read_text(encoding="utf-8"))
+APP = (ROOT / "App/AppStatus.swift").read_text(encoding="utf-8")
 
 
 def test_only_a_supported_map_link_offers_the_row():
@@ -27,20 +30,56 @@ def test_only_a_supported_map_link_offers_the_row():
     assert "if let link = pastedLink {" in row and "Task { await openLink(link) }" in row
 
 
+def test_a_late_result_never_acts_on_a_cancelled_or_edited_search():
+    open_ = decl_body(SHEET, "private func openLink(")
+    after = open_[open_.index("SharedDestinationResolver.resolve("):]
+    assert open_.index("let typed = search.query") < open_.index("SharedDestinationResolver.resolve(")
+    assert after.index("guard search.query == typed else { return }") < after.index("switch r {")
+    # the Plus Code geocode is a second await: checked again before the pick
+    plus = open_[open_.index("status.geocodeSharedStop("):]
+    assert plus.index("if search.query == typed { pickLinked(dest) }") < plus.index("search.query = hint")
+    assert '.onDisappear { search.query = "" }' in SHEET   # what makes Cancel a changed query
+
+
 def test_the_link_is_resolved_like_a_share_and_picked():
     open_ = decl_body(SHEET, "private func openLink(")
-    assert "SharedDestinationResolver.resolve(" in open_
     assert "placeLocator: { await status.googlePlacePin($0) }" in open_   # same Google pin as a share
-    picked = open_[open_.index("case .waypoints(let stops):"):open_.index("case .searchHint")]
-    assert "stops.last?.coordinate" in picked                          # the destination, not the start
-    assert picked.index("onPick(dest)") < picked.index("dismiss()") < picked.index("return")
-    # no pin: the place name is searched, never a dead end without a word
-    tail = open_[open_.index("if let hint, !hint.isEmpty {"):]
-    assert "search.query = hint" in tail and "resolveError =" in tail
+    wp = open_[open_.index("case .waypoints(let stops):"):open_.index("case .searchHint")]
+    # home screen: the whole route goes to the share planner
+    assert wp.index("if stops.count > 1, let onRoute {") < wp.index("onRoute(r)") < wp.index("stops.last?.coordinate")
+    # one place: the destination (last stop), named from it, never the start of a round trip
+    assert "let name = stops.last?.name" in wp and "if let c = stops.last?.coordinate {" in wp
+    assert wp.index("isSameSpot(c, start)") < wp.index("pickLinked(")
+    pick = decl_body(SHEET, "private func pickLinked(")
+    assert pick.index("status.recentDestinationsStore.record(dest)") < pick.index("onPick(dest)") < pick.index("dismiss()")
+    # no pin: a Plus Code placed as a share does, else the name searched; never silent
+    tail = open_[open_.index("guard let hint, !hint.isEmpty else {"):]
+    assert "resolveError = " in tail
+    assert tail.index("SharedDestinationResolver.splitPlusCode(hint) != nil") < tail.index("search.query = hint")
     assert "defer { resolving = false }" in open_
+    assert "if let err = resolveError ?? search.lastError {" in SHEET   # the link's error isn't hidden
 
 
-def test_the_app_lends_its_place_pin_to_the_sheet():
-    app = (ROOT / "App/AppStatus.swift").read_text(encoding="utf-8")
-    assert "\n    func googlePlacePin(_ url: URL) async -> URL? {" in app
-    assert "if rideActive { return nil }" in decl_body(app, "func googlePlacePin(")   # no web map mid-ride
+def test_only_the_home_screen_plans_a_pasted_route():
+    picker = (ROOT / "UI/MapPickerView.swift").read_text(encoding="utf-8")
+    handler = decl_body(picker, "private var pastedRouteHandler")
+    assert "guard slotToFill == nil, !addingStopToPlan else { return nil }" in handler
+    assert "status.beginPlanningFromShared(r)" in handler
+    assert "onRoute: pastedRouteHandler)" in picker
+    # the other searches pass no handler: one place only
+    for f in ("UI/Navigation/SavedRouteDetailView.swift", "UI/Navigation/EditRouteSheet.swift"):
+        assert "onRoute:" not in (ROOT / f).read_text(encoding="utf-8")
+
+
+def test_the_app_lends_its_place_pin_and_plus_code_geocode():
+    assert "\n    func googlePlacePin(_ url: URL) async -> URL? {" in APP
+    assert "if rideActive { return nil }" in decl_body(APP, "func googlePlacePin(")   # no web map mid-ride
+    assert "\n    func geocodeSharedStop(" in APP
+
+
+def test_a_short_link_follow_ends_without_a_network():
+    src = (ROOT / "Navigation/SharedDestinationResolver.swift").read_text(encoding="utf-8")
+    follow = decl_body(src, "static func followRedirect(")
+    assert "config.timeoutIntervalForResource = 15" in follow
+    assert follow.index("let deadline = Date.now + 15") < follow.index("capSession.data(")
+    assert follow.count('for method in ["HEAD", "GET"] where Date.now < deadline {') == 2

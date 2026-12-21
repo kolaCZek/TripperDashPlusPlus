@@ -299,7 +299,7 @@ struct MapPickerView: View {
         }) {
             DestinationSearchSheet(onPick: { dest in
                 handlePickedDestination(dest)
-            }, initialQuery: sharedSearchSeed)
+            }, initialQuery: sharedSearchSeed, onRoute: pastedRouteHandler)
             .environment(status)
             .environment(status.navigationStore)
         }
@@ -1348,6 +1348,13 @@ struct MapPickerView: View {
 
     /// Route a destination picked in the search sheet to the right
     /// place: a quick-access slot, an add-to-plan, or a fresh preview.
+    /// A route link pasted into Search (#325) plans the whole route, as a
+    /// share does; not when the search fills a quick slot or adds a stop.
+    private var pastedRouteHandler: ((ShareResolution) -> Void)? {
+        guard slotToFill == nil, !addingStopToPlan else { return nil }
+        return { r in Task { _ = await status.beginPlanningFromShared(r) } }
+    }
+
     private func handlePickedDestination(_ dest: Destination) {
         if let slot = slotToFill {
             status.navigationStore.setQuickAccess(slot, from: dest)
