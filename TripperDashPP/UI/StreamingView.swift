@@ -828,8 +828,6 @@ struct WhatsNewView: View {
          "Where Google Maps offers two-wheeler routes, for example in India, routes are planned for a motorcycle. Up to three alternatives, with traffic."),
         ("arrow.triangle.turn.up.right.diamond", "Turn-by-turn from Google",
          "Google reroutes you when you leave the route. The dash and the voice work as before, in your language."),
-        ("point.topleft.down.to.point.bottomright.curvepath", "Long GPX tracks",
-         "With Google Maps, a track is navigated through up to 10 of its points; Follow track rides all of them. The saved track keeps every point."),
     ]
 
     var body: some View {
