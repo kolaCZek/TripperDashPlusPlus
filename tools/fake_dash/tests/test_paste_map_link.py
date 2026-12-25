@@ -87,8 +87,12 @@ def test_a_short_link_follow_fails_fast_and_says_why():
     # waiting for connectivity also waits on a blocked host, and hides the error
     assert "config.waitsForConnectivity = false" in follow
     assert "config.timeoutIntervalForResource = 15" in follow
-    assert follow.index("let deadline = Date.now + 15") < follow.index("session.data(")
-    assert follow.count('for method in ["HEAD", "GET"] where Date.now < deadline {') == 1
+    # ~15 s in all: a host that never answers can't use 10 s per try
+    assert "r.timeoutInterval = min(10, max(1, deadline.timeIntervalSinceNow))" in follow
+    pause = follow.index("if failed { try? await Task.sleep(for: .seconds(1)) }")
+    assert follow.index("let deadline = Date.now + 15") < pause
+    assert pause < follow.index("guard Date.now < deadline else { break }") < follow.index("session.data(")
+    assert "failed = true" in follow
     # the log names the host and the error, never the shared link
     line = next(l for l in follow.splitlines() if "log.warning(" in l)
     assert 'url.host ?? "-", privacy: .public' in line and "outcome, privacy: .public" in line

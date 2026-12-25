@@ -91,7 +91,7 @@ enum SharedDestinationResolver {
                     if let r = await locatePlace(expanded, placeLocator) { return r }
                     let r = parse(url: expanded, text: text)
                     if case .empty = r {} else { return r }
-                } else if placeLocator == nil, (u.host ?? "").lowercased().hasSuffix("goo.gl") {
+                } else if placeLocator == nil {
                     // Share extension: the app retries with its own network, can
                     // then pin a place, and still has the share text to search.
                     return .empty
@@ -543,29 +543,30 @@ enum SharedDestinationResolver {
     }
 
     /// What to tell the rider when a short link's address couldn't be opened
-    /// (no network, or something on the phone blocks the host).
+    /// (no network, something on the phone blocks the host, or a dead link).
     static func unopenedMessage(_ link: URL) -> String {
         "Couldn't open this \(link.host ?? "short") link. Check your internet connection, "
-            + "and whether an ad blocker, VPN or DNS filter blocks it."
+            + "and whether an ad blocker, VPN or DNS filter blocks it. The link may also no longer exist."
     }
 
     // MARK: - Redirect follow (real network)
 
-    /// Follow a short-link's redirect to its expanded URL. Bounded. Tries,
-    /// in order: (1) a redirect-capturing delegate that grabs the `Location`
-    /// of the FIRST 3xx (works even when URLSession's auto-follow chokes on a
-    /// cross-host hop like maps.apple → maps.apple.com), then (2) plain
-    /// auto-follow via `response.url`. Sends an iOS User-Agent because some
-    /// map endpoints only emit the 301 for a mobile UA. Returns nil on any
-    /// failure so the caller degrades to the text fallback.
+    /// Follow a short-link's redirect to its expanded URL, ~15 s at most. A
+    /// delegate grabs the `Location` of the FIRST 3xx (works even when
+    /// URLSession's auto-follow chokes on a cross-host hop like maps.apple →
+    /// maps.apple.com); `response.url` is the fallback. Sends an iOS
+    /// User-Agent because some map endpoints only emit the 301 for a mobile
+    /// UA. Returns nil on any failure so the caller degrades to the text fallback.
     static func followRedirect(_ url: URL) async -> URL? {
         let ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
             + "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+        let deadline = Date.now + 15
 
         func request(_ method: String) -> URLRequest {
             var r = URLRequest(url: url)
             r.httpMethod = method
-            r.timeoutInterval = 10
+            // A host that never answers: the tries share the deadline.
+            r.timeoutInterval = min(10, max(1, deadline.timeIntervalSinceNow))
             r.setValue(ua, forHTTPHeaderField: "User-Agent")
             return r
         }
@@ -577,34 +578,29 @@ enum SharedDestinationResolver {
         // and the real error never surfaced (#325).
         config.waitsForConnectivity = false
         config.timeoutIntervalForResource = 15
-        let deadline = Date.now + 15
 
-        // (1) Capture the Location of the first redirect explicitly, then
-        // (2) fall back to whatever URLSession auto-followed to.
         let capture = RedirectCapturer()
-        let capSession = URLSession(configuration: config, delegate: capture, delegateQueue: nil)
-        let plain = URLSession(configuration: config)
+        let session = URLSession(configuration: config, delegate: capture, delegateQueue: nil)
         var failed = false
-        for session in [capSession, plain] {
-            for method in ["HEAD", "GET"] where Date.now < deadline {
-                // A network that is just coming back gets a moment between tries.
-                if failed { try? await Task.sleep(for: .seconds(1)) }
-                failed = false
-                let outcome: String
-                do {
-                    let (_, resp) = try await session.data(for: request(method))
-                    if let loc = capture.location, loc != url { return loc }
-                    if let final = resp.url, final != url { return final }
-                    outcome = "no redirect, HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)"
-                } catch {
-                    if let loc = capture.location, loc != url { return loc }
-                    failed = true
-                    let e = error as NSError
-                    outcome = "\(e.domain) \(e.code)"
-                }
-                // The host and the error code only, never the link itself.
-                log.warning("short link not opened: \(method, privacy: .public) \(url.host ?? "-", privacy: .public): \(outcome, privacy: .public)")
+        for method in ["HEAD", "GET", "HEAD", "GET"] {
+            // A network that is just coming back gets a moment between tries.
+            if failed { try? await Task.sleep(for: .seconds(1)) }
+            guard Date.now < deadline else { break }
+            failed = false
+            let outcome: String
+            do {
+                let (_, resp) = try await session.data(for: request(method))
+                if let loc = capture.location, loc != url { return loc }
+                if let final = resp.url, final != url { return final }
+                outcome = "no redirect, HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)"
+            } catch {
+                if let loc = capture.location, loc != url { return loc }
+                failed = true
+                let e = error as NSError
+                outcome = "\(e.domain) \(e.code)"
             }
+            // The host and the error code only, never the link itself.
+            log.warning("short link try failed: \(method, privacy: .public) \(url.host ?? "-", privacy: .public): \(outcome, privacy: .public)")
         }
         return nil
     }
