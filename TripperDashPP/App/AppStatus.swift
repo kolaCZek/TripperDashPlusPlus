@@ -1868,6 +1868,12 @@ final class AppStatus {
             // shortcut: a second share mid-lookup clears it early; a counter if that matters.
             if isShare { shareProgress = "Finding the shared place…" }
             defer { shareProgress = nil }
+            var unopened: URL?   // a short link whose address didn't open
+            let follow: (URL) async -> URL? = {
+                let target = await SharedDestinationResolver.followRedirect($0)
+                if target == nil { unopened = $0 }
+                return target
+            }
             let resolution: ShareResolution
             if isPassthrough, let raw = shared {
                 // Extension couldn't resolve the short-link under its
@@ -1876,12 +1882,12 @@ final class AppStatus {
                 shareLog.info("passthrough resolve raw=\(raw.absoluteString, privacy: .private)")
                 resolution = await SharedDestinationResolver.resolve(
                     text: items.first(where: { $0.name == "text" })?.value, url: raw,
-                    placeLocator: { await self.googlePlacePin($0) })
+                    placeLocator: { await self.googlePlacePin($0) }, urlFollower: follow)
             } else if url.scheme?.lowercased() == "tripperdash" {
                 resolution = SharedDeepLink.decode(url)
             } else {
                 resolution = await SharedDestinationResolver.resolve(
-                    text: nil, url: url, placeLocator: { await self.googlePlacePin($0) })
+                    text: nil, url: url, placeLocator: { await self.googlePlacePin($0) }, urlFollower: follow)
             }
             shareLog.info("resolution=\(String(describing: resolution), privacy: .private)")
             let staged = await beginPlanningFromShared(resolution)
@@ -1889,7 +1895,8 @@ final class AppStatus {
             // Never a silent dead end (e.g. a kurv.gr link that won't expand),
             // but only for real shares: tripperdash://ride (the Live Activity's
             // tap) just opens the app and decodes to .empty too.
-            if !staged && isShare { sharedImportError = "Couldn't find a place or route in this share." }
+            if !staged && isShare { sharedImportError = unopened.map { SharedDestinationResolver.unopenedMessage($0) }
+                ?? "Couldn't find a place or route in this share." }
         }
     }
 

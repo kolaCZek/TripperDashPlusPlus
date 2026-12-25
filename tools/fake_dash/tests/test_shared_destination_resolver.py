@@ -717,7 +717,7 @@ class SwiftDriftGuards(unittest.TestCase):
         # Both app resolve calls pass the locator; the share extension has no
         # web view to run it and hands the raw link over instead.
         app = SWIFT_APP_STATUS.read_text(encoding="utf-8")
-        self.assertEqual(app.count("placeLocator: { await self.googlePlacePin($0) })"), 2)
+        self.assertEqual(app.count("placeLocator: { await self.googlePlacePin($0) }, urlFollower: follow)"), 2)
         # Not during a ride: a full web map next to the dash stream.
         self.assertIn("if rideActive { return nil }\n        return await GooglePlaceLocator.locate(url)", app)
         share = SWIFT_SHARE.read_text(encoding="utf-8")

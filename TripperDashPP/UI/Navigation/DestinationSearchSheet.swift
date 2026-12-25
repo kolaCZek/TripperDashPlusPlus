@@ -267,8 +267,13 @@ struct DestinationSearchSheet: View {
         resolving = true
         resolveError = nil
         defer { resolving = false }
+        var unopened: URL?   // a short link whose address didn't open
         let r = await SharedDestinationResolver.resolve(
-            text: typed, url: link, placeLocator: { await status.googlePlacePin($0) })
+            text: typed, url: link, placeLocator: { await status.googlePlacePin($0) }, urlFollower: {
+                let target = await SharedDestinationResolver.followRedirect($0)
+                if target == nil { unopened = $0 }
+                return target
+            })
         guard search.query == typed else { return }   // cancelled (onDisappear clears it) or edited meanwhile
         var hint: String?
         switch r {
@@ -295,7 +300,8 @@ struct DestinationSearchSheet: View {
             break
         }
         guard let hint, !hint.isEmpty else {
-            resolveError = "Couldn't find a place in this link."
+            resolveError = unopened.map { SharedDestinationResolver.unopenedMessage($0) }
+                ?? "Couldn't find a place in this link."
             return
         }
         // A Plus Code is the exact spot: placed as a share places it, not searched as text.

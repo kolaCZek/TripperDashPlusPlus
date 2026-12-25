@@ -24,7 +24,8 @@ struct CompositeGateTests {
         while await gate.queued < n { try? await Task.sleep(for: .milliseconds(2)) }
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    // Only stops a hang: on a busy CI simulator this has taken 50 s and more.
+    @Test(.timeLimit(.minutes(5)))
     func urgentWaiterGetsTheSlotBeforeEarlierNormalOnes() async {
         let gate = CompositeGate(limit: 1)
         await gate.acquire()                       // the slot is taken
