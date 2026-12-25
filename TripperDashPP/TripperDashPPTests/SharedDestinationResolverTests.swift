@@ -216,6 +216,7 @@ struct SharedDestinationResolverTests {
         let app = await SharedDestinationResolver.resolve(
             text: "Cafe\n\(url)", url: url, placeLocator: { _ in nil }, urlFollower: { _ in nil })
         #expect(app == .searchHint("Cafe"))
+        #expect(SharedDestinationResolver.unopenedMessage(url).contains("maps.app.goo.gl"))
         // An Apple short link too: the app may still get its coordinates, the name is a guess.
         let apple = try #require(URL(string: "https://maps.apple/p/abc"))
         let appleExt = await SharedDestinationResolver.resolve(text: "Cafe\n\(apple)", url: apple, urlFollower: { _ in nil })
