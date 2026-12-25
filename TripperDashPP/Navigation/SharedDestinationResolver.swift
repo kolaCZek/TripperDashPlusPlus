@@ -542,6 +542,13 @@ enum SharedDestinationResolver {
         return (line?.isEmpty == false) ? line : nil
     }
 
+    /// What to tell the rider when a short link's address couldn't be opened
+    /// (no network, or something on the phone blocks the host).
+    static func unopenedMessage(_ link: URL) -> String {
+        "Couldn't open this \(link.host ?? "short") link. Check your internet connection, "
+            + "and whether an ad blocker, VPN or DNS filter blocks it."
+    }
+
     // MARK: - Redirect follow (real network)
 
     /// Follow a short-link's redirect to its expanded URL. Bounded. Tries,
@@ -565,28 +572,38 @@ enum SharedDestinationResolver {
 
         let config = URLSessionConfiguration.ephemeral
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        config.waitsForConnectivity = true
-        // Waiting for a network has no end without these (#325): ~15 s for the whole follow.
+        // Fail at once instead of waiting for a network: a blocked or unknown
+        // host counts as "waiting" too, so the rider sat out the whole limit
+        // and the real error never surfaced (#325).
+        config.waitsForConnectivity = false
         config.timeoutIntervalForResource = 15
         let deadline = Date.now + 15
 
-        // (1) Capture the Location of the first redirect explicitly.
+        // (1) Capture the Location of the first redirect explicitly, then
+        // (2) fall back to whatever URLSession auto-followed to.
         let capture = RedirectCapturer()
         let capSession = URLSession(configuration: config, delegate: capture, delegateQueue: nil)
-        for method in ["HEAD", "GET"] where Date.now < deadline {
-            if let _ = try? await capSession.data(for: request(method)) {
-                if let loc = capture.location, loc != url { return loc }
-            } else if let loc = capture.location, loc != url {
-                return loc
-            }
-        }
-
-        // (2) Fall back to whatever URLSession auto-followed to.
         let plain = URLSession(configuration: config)
-        for method in ["HEAD", "GET"] where Date.now < deadline {
-            if let (_, resp) = try? await plain.data(for: request(method)),
-               let final = resp.url, final != url {
-                return final
+        var failed = false
+        for session in [capSession, plain] {
+            for method in ["HEAD", "GET"] where Date.now < deadline {
+                // A network that is just coming back gets a moment between tries.
+                if failed { try? await Task.sleep(for: .seconds(1)) }
+                failed = false
+                let outcome: String
+                do {
+                    let (_, resp) = try await session.data(for: request(method))
+                    if let loc = capture.location, loc != url { return loc }
+                    if let final = resp.url, final != url { return final }
+                    outcome = "no redirect, HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)"
+                } catch {
+                    if let loc = capture.location, loc != url { return loc }
+                    failed = true
+                    let e = error as NSError
+                    outcome = "\(e.domain) \(e.code)"
+                }
+                // The host and the error code only, never the link itself.
+                log.warning("short link not opened: \(method, privacy: .public) \(url.host ?? "-", privacy: .public): \(outcome, privacy: .public)")
             }
         }
         return nil

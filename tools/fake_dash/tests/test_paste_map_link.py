@@ -81,9 +81,24 @@ def test_the_app_lends_its_place_pin_and_plus_code_geocode():
     assert "\n    func geocodeSharedStop(" in APP
 
 
-def test_a_short_link_follow_ends_without_a_network():
+def test_a_short_link_follow_fails_fast_and_says_why():
     src = (ROOT / "Navigation/SharedDestinationResolver.swift").read_text(encoding="utf-8")
     follow = decl_body(src, "static func followRedirect(")
+    # waiting for connectivity also waits on a blocked host, and hides the error
+    assert "config.waitsForConnectivity = false" in follow
     assert "config.timeoutIntervalForResource = 15" in follow
-    assert follow.index("let deadline = Date.now + 15") < follow.index("capSession.data(")
-    assert follow.count('for method in ["HEAD", "GET"] where Date.now < deadline {') == 2
+    assert follow.index("let deadline = Date.now + 15") < follow.index("session.data(")
+    assert follow.count('for method in ["HEAD", "GET"] where Date.now < deadline {') == 1
+    # the log names the host and the error, never the shared link
+    line = next(l for l in follow.splitlines() if "log.warning(" in l)
+    assert 'url.host ?? "-", privacy: .public' in line and "outcome, privacy: .public" in line
+    assert "absoluteString" not in follow and "localizedDescription" not in follow
+
+
+def test_a_short_link_that_does_not_open_is_named_as_the_problem():
+    open_ = decl_body(SHEET, "private func openLink(")
+    incoming = decl_body(APP, "func handleIncomingURL(")
+    for body in (open_, incoming):
+        assert "if target == nil { unopened = $0 }" in body
+        assert "unopened.map { SharedDestinationResolver.unopenedMessage($0) }" in body
+    assert incoming.count("urlFollower: follow)") == 2   # passthrough and raw link
