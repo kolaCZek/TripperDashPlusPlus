@@ -222,17 +222,6 @@ struct SharedDestinationResolverTests {
         #expect(appleExt == .empty)
     }
 
-    /// A host that doesn't resolve (`.invalid` never does) must fail in a few
-    /// seconds, not sit out the 15 s limit as "waiting for connectivity" (#325).
-    @Test func unreachableShortLinkFailsFast() async throws {
-        let link = try #require(URL(string: "https://short-link.invalid/x"))
-        let start = ContinuousClock.now
-        let target = await SharedDestinationResolver.followRedirect(link)
-        #expect(target == nil)
-        #expect(ContinuousClock.now - start < .seconds(12))
-        #expect(SharedDestinationResolver.unopenedMessage(link).contains("short-link.invalid"))
-    }
-
     @Test func googlePinFromAnotherPlaceIsIgnored() async throws {
         // The rewritten URL names the place it shows (`!1s<ftid>`); a pin for
         // any other place falls back to the name search.

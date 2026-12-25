@@ -93,6 +93,7 @@ def test_a_short_link_follow_fails_fast_and_says_why():
     assert follow.index("let deadline = Date.now + 15") < pause
     assert pause < follow.index("guard Date.now < deadline else { break }") < follow.index("session.data(")
     assert "failed = true" in follow
+    assert 'for method in ["HEAD", "GET", "HEAD", "GET"] {' in follow   # a short dropout is retried
     # the log names the host and the error, never the shared link
     line = next(l for l in follow.splitlines() if "log.warning(" in l)
     assert 'url.host ?? "-", privacy: .public' in line and "outcome, privacy: .public" in line
