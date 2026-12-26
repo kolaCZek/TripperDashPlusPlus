@@ -12,6 +12,65 @@ import Testing
 import Foundation
 @testable import TripperDashPP
 
+struct ReroutePromptsTests {
+
+    /// One tick with a voice that is free or busy; what was spoken, nil = nothing.
+    private func tick(_ p: inout ReroutePrompts, asking: Bool = false, off: Bool = false,
+                      wrongWay: Bool = false, busy: Bool = false) -> ReroutePrompts.Say? {
+        let say = p.due(recalculating: asking, offRoute: off, wrongWay: wrongWay)
+        guard say == .recalculating || say == .uTurn, !busy else { return nil }
+        p.spoken(say)
+        return say
+    }
+
+    @Test func failingReroutesAreAnnouncedOnce() {
+        var p = ReroutePrompts()
+        var said = 0
+        for _ in 1...5 {                       // five failed attempts, off the route throughout
+            for _ in 1...3 { if tick(&p, asking: true, off: true) != nil { said += 1 } }
+            for _ in 1...12 { if tick(&p, off: true) != nil { said += 1 } }
+        }
+        #expect(said == 1)
+        // The old route's turns stay silent between two attempts.
+        let between = p.due(recalculating: false, offRoute: true, wrongWay: false)
+        #expect(between == .quiet)
+    }
+
+    @Test func aNewEpisodeIsAnnouncedAgain() {
+        var p = ReroutePrompts()
+        let first = tick(&p, asking: true, off: true)
+        let onRoute = p.due(recalculating: false, offRoute: false, wrongWay: false)
+        let second = tick(&p, asking: true, off: true)
+        #expect(first == .recalculating)
+        #expect(onRoute == .turns)
+        #expect(second == .recalculating)
+    }
+
+    @Test func oneTheBusyVoiceDroppedIsSaidLater() {
+        var p = ReroutePrompts()
+        let dropped = tick(&p, asking: true, off: true, busy: true)
+        let retried = tick(&p, asking: true, off: true)
+        let again = tick(&p, asking: true, off: true)
+        #expect(dropped == nil)
+        #expect(retried == .recalculating)
+        #expect(again == nil)
+    }
+
+    @Test func theUTurnIsSpokenAfterAnAnnouncedEpisodeAndOnce() {
+        var p = ReroutePrompts()
+        _ = tick(&p, asking: true, off: true)
+        let uTurn = tick(&p, wrongWay: true)
+        let retry = tick(&p, asking: true, wrongWay: true)
+        let still = tick(&p, wrongWay: true)
+        #expect(uTurn == .uTurn)
+        #expect(retry == nil)
+        #expect(still == nil)
+        _ = tick(&p)                           // along the line again
+        let next = tick(&p, wrongWay: true)
+        #expect(next == .uTurn)
+    }
+}
+
 struct VoicePromptSchedulerTests {
 
     @Test func firesFarNearNowOnceEachClosingIn() {

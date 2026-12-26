@@ -988,10 +988,22 @@ final class RouteTileCache {
     /// briefly drifting); nil = bake nothing.
     private func riderOffset(near coord: CLLocationCoordinate2D) -> CLLocationDistance? {
         // Navigation: the continuity gate, so the map never teleports to a
-        // far-away part of a self-intersecting route; a miss holds the last
-        // offset (the map holds still), a real excursion is the reroute's
-        // job (it re-bakes with `allowJump: true`).
-        guard followsTrack else { return snapToMainAnchor(coord: coord) ?? lastRiderRouteOffset }
+        // far-away part of a self-intersecting route. When no anchor in reach
+        // has the rider on its tile, but the rider is on another stretch of
+        // the route, they got there unseen (no GPS in a long tunnel or on a
+        // ferry, or a bake that took minutes): go on from there. Otherwise
+        // they are off the route: a miss holds the last offset, and a real
+        // excursion is the reroute's job (it re-bakes with `allowJump: true`).
+        guard followsTrack else {
+            if let near = snapToMainAnchor(coord: coord, maxDistance: Self.maxTileCentreDistance) { return near }
+            let route = allAnchors.filter { $0.lateralRow == 0 }
+                .map { (offset: $0.routeOffsetMeters, meters: PolylineMath.haversine(coord, $0.coord)) }
+            if let resumed = Self.resumeOffset(route, last: lastRiderRouteOffset, reach: anchorStride) {
+                log.info("Corridor goes on at \(Int(resumed), privacy: .public) m, was at \(Int(self.lastRiderRouteOffset), privacy: .public) m")
+                return resumed
+            }
+            return snapToMainAnchor(coord: coord) ?? lastRiderRouteOffset
+        }
         // A followed track, joined anywhere: gated first (an out-and-back or
         // a loop shares its road with itself, and the ungated nearest anchor
         // would flip between the passes, re-baking each), then a jump. Both
@@ -1001,6 +1013,31 @@ final class RouteTileCache {
         // jump between them every fix. Farther off: nothing.
         return snapToMainAnchor(coord: coord, maxDistance: Self.trackSnapMeters)
             ?? snapToMainAnchor(coord: coord, allowJump: true, maxDistance: Self.trackSnapMeters)
+    }
+
+    /// Where along the route the corridor goes on for a rider the continuity
+    /// gate lost: the nearest anchor of the FIRST stretch past `last` that
+    /// comes within `reach` of them. Not the nearest anchor of all: an
+    /// out-and-back passes the same spot twice, and GPS noise would pick the
+    /// pass. With none ahead, the last stretch before `last` (the rider
+    /// turned back, or an earlier jump was wrong). nil: not on the route.
+    /// `route`: the main anchors in route order, `meters` from the rider.
+    nonisolated static func resumeOffset(_ route: [(offset: CLLocationDistance, meters: CLLocationDistance)],
+                                         last: CLLocationDistance,
+                                         reach: CLLocationDistance) -> CLLocationDistance? {
+        var best: (offset: CLLocationDistance, meters: CLLocationDistance)?
+        var inStretch = false
+        for anchor in route {
+            guard anchor.meters < reach else {
+                if let found = best, found.offset > last { break }
+                inStretch = false
+                continue
+            }
+            if inStretch, let found = best, found.meters <= anchor.meters { continue }
+            best = anchor
+            inStretch = true
+        }
+        return best?.offset
     }
 
     /// Top up the cache to cover `near` + `lookaheadMeters` along the
@@ -1177,11 +1214,10 @@ final class RouteTileCache {
         // image goes too; an evicted anchor that comes back into the
         // `extend` window (a U-turn) is simply baked again.
         let evictBefore = lastRiderRouteOffset - Self.evictBehindMeters
-        // A followed track can be ridden against its direction: then the
+        // A followed track can be ridden against its direction, and a route's
+        // corridor can go back after a jump ahead (`riderOffset`): then the
         // tiles left behind lie at HIGHER offsets (beyond the window ahead).
-        let evictAfter = followsTrack
-            ? lastRiderRouteOffset + Self.rollingLookaheadMeters + Self.evictBehindMeters
-            : .greatestFiniteMagnitude
+        let evictAfter = lastRiderRouteOffset + Self.rollingLookaheadMeters + Self.evictBehindMeters
         let evicted = bakedTileByIndex.keys.filter {
             let o = allAnchors[$0].routeOffsetMeters
             return o < evictBefore || o > evictAfter

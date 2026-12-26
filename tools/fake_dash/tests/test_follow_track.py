@@ -289,20 +289,21 @@ def test_rider_parked_between_two_stretches_does_not_flip_the_window():
 def test_corridor_model_matches_the_swift_code():
     cache = _src("Map/RouteTileCache.swift")
     rider = decl_body(cache, "private func riderOffset(")
-    track = rider[rider.index("guard followsTrack else"):]
-    assert "snapToMainAnchor(coord: coord) ?? lastRiderRouteOffset" in rider   # navigation as before
+    # Navigation (inside the guard) has its own model: test_tile_gap_resume.
+    track = rider[rider.index("snapToMainAnchor(coord: coord, maxDistance: Self.trackSnapMeters)"):]
+    assert rider.index("guard followsTrack else {") \
+        < rider.index("return snapToMainAnchor(coord: coord) ?? lastRiderRouteOffset") \
+        < rider.index("return snapToMainAnchor(coord: coord, maxDistance: Self.trackSnapMeters)")
     assert "static let trackSnapMeters: CLLocationDistance = 1_000" in cache
     assert track.index("snapToMainAnchor(coord: coord, maxDistance: Self.trackSnapMeters)") \
         < track.index("?? snapToMainAnchor(coord: coord, allowJump: true, maxDistance: Self.trackSnapMeters)")
-    assert "lastRiderRouteOffset" not in track.split("\n", 1)[1]           # a track miss bakes nothing
+    assert "lastRiderRouteOffset" not in track                             # a track miss bakes nothing
     snap = decl_body(cache, "private func snapToMainAnchor(")
     assert "maxDistance: CLLocationDistance = 3000" in snap
     assert "return bestDist < maxDistance ? bestOffset : nil" in snap
     bake = decl_body(cache, "private func bakeAnchors(")
-    # Beyond the window only for a track; navigation never evicts ahead.
-    assert bake.index("let evictAfter = followsTrack") \
-        < bake.index("? lastRiderRouteOffset + Self.rollingLookaheadMeters + Self.evictBehindMeters") \
-        < bake.index(": .greatestFiniteMagnitude")
+    # Beyond the window too, for a track and for navigation alike.
+    assert "let evictAfter = lastRiderRouteOffset + Self.rollingLookaheadMeters + Self.evictBehindMeters" in bake
     assert "return o < evictBefore || o > evictAfter" in bake
     for line in ("static let rollingLookaheadMeters: CLLocationDistance = 5000",
                  "static let rollingTrailMeters: CLLocationDistance = 500",

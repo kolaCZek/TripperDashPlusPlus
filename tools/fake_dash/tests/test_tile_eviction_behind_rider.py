@@ -36,7 +36,8 @@ def evict_and_rebuild(baked, anchors, image_cache, rider_offset):
     lateralRow); `baked` = {anchor index: tile}; `image_cache` = set of
     anchor indices with a decoded image."""
     evict_before = rider_offset - _const("evictBehindMeters")
-    evicted = [i for i in baked if anchors[i][0] < evict_before]
+    evict_after = rider_offset + _const("rollingLookaheadMeters") + _const("evictBehindMeters")
+    evicted = [i for i in baked if not evict_before <= anchors[i][0] <= evict_after]
     for i in evicted:
         del baked[i]
         image_cache.discard(i)
@@ -55,7 +56,7 @@ def _corridor(km: float):
 
 
 def test_eviction_drops_only_far_behind_and_keeps_arrays_parallel():
-    anchors = _corridor(20)
+    anchors = _corridor(20)       # to within the limit ahead of a rider at 10 km
     baked = {i: f"tile{i}" for i in range(len(anchors))}
     image_cache = set(baked)
     rider = 10_000.0
@@ -85,11 +86,28 @@ def test_nothing_the_renderer_can_still_pick_is_evicted():
     # real position must survive it.
     assert _const("evictBehindMeters") >= _const("snapForwardWindow") + _const("maxTileCentreDistance")
 
-    anchors = _corridor(20)
+    # Nor may the limit ahead reach the windows baked there: the fast start's
+    # and the rolling one.
+    ahead = _const("rollingLookaheadMeters") + _const("evictBehindMeters")
+    m = re.search(r"static let initialBakeAheadMeters: CLLocationDistance = ([\d_]+)", _src())
+    fast_start = float(m.group(1).replace("_", ""))
+    assert max(fast_start, _const("rollingLookaheadMeters")) < ahead
+
+    anchors = [a for a in _corridor(20) if a[0] <= fast_start]
     baked = {i: i for i in range(len(anchors))}
     rider = 0.0
     evicted, *_ = evict_and_rebuild(baked, anchors, set(), rider)
     assert evicted == [], "the start of a ride evicts nothing"
+
+
+def test_tiles_far_ahead_go_when_the_corridor_goes_back():
+    """A corridor that jumped ahead and came back (`riderOffset`) must not
+    keep the stretch it left: nothing else would ever drop it."""
+    anchors = _corridor(60)
+    baked = {i: i for i, a in enumerate(anchors) if 38_000 <= a[0] <= 45_000}
+    held = set(baked)
+    evicted, tiles, *_ = evict_and_rebuild(baked, anchors, set(), 10_000.0)
+    assert set(evicted) == held and tiles == []
 
 
 def test_swift_bake_anchors_matches_mirror():
@@ -98,10 +116,8 @@ def test_swift_bake_anchors_matches_mirror():
     rebuild = body.index("let sortedIdxs = bakedTileByIndex.keys.sorted")
     assert evict < rebuild
     block = body[evict:rebuild]
-    assert "evictBefore" in block
-    # Navigation evicts behind only (the mirror above); a followed track,
-    # which can be ridden backwards, also beyond the window (test_follow_track).
-    assert ": .greatestFiniteMagnitude" in block
+    assert "let evictAfter = lastRiderRouteOffset + Self.rollingLookaheadMeters + Self.evictBehindMeters" in block
+    assert "return o < evictBefore || o > evictAfter" in block
     assert "guard let gone = bakedTileByIndex.removeValue(forKey: idx) else { continue }" in block
     assert "imageCache.removeObject(forKey: RouteTileSnapshot.imageKey(anchor: idx, tile: gone))" in block
     # The three parallel arrays still all come from the same sorted keys.

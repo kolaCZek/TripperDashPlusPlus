@@ -5,12 +5,16 @@
 //  The tilted (3D) dash map's camera: tilt 0 is the flat frame pixel for
 //  pixel, the puck stays put, every tilt's visible footprint fits the
 //  ground buffer, and the coarse layer covers full tilt in any direction
-//  (the "never black on the glass" guarantee rests on that).
+//  (the "never black on the glass" guarantee rests on that). And the frame
+//  without map tiles, flat and tilted: speed cameras and hazards still show.
 //
 
 import Testing
 import CoreGraphics
+import CoreLocation
+import CoreVideo
 import Foundation
+import OSLog
 @testable import TripperDashPP
 
 @MainActor
@@ -121,6 +125,70 @@ struct DashPerspectiveTests {
         // …and the map under the band is untouched.
         let below = Int(p.skyBand.rounded(.up)) + 1
         #expect(out[(below * bpr)..<((below + 1) * bpr)].allSatisfy { $0 == 128 })
+    }
+
+    /// A dash frame with no map tiles at all, as BGRA rows. The rider heads
+    /// north; the markers are 300 m ahead (row 136 flat, 173 tilted).
+    private func vectorFrame(route: Bool, tilted: Bool, camera: Bool = false, hazard: Bool = false) throws -> [UInt8] {
+        let width = Int(frame.width), height = Int(frame.height)
+        let attrs: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: width,
+            kCVPixelBufferHeightKey as String: height,
+        ]
+        var pool: CVPixelBufferPool?
+        CVPixelBufferPoolCreate(nil, nil, attrs as CFDictionary, &pool)
+        let f = MapFrame(scratch: RenderScratch(), log: Logger(subsystem: "TripperDashPPTests", category: "frame"))
+        f.frameSize = frame
+        f.pixelBufferPool = pool
+        f.lastFix = Fix(coordinate: CLLocationCoordinate2D(latitude: 50, longitude: 14), altitude: 0,
+                        horizontalAccuracy: 5, speed: 10, course: 0, timestamp: .now)
+        f.perspectiveEnabled = tilted
+        f.displayedTilt = tilted ? DashPerspective.maxTilt : 0
+        if route {
+            f.fullRouteCoords = [CLLocationCoordinate2D(latitude: 49.99, longitude: 14),
+                                 CLLocationCoordinate2D(latitude: 50.01, longitude: 14)]
+        }
+        let ahead = CLLocationCoordinate2D(latitude: 50 + 300 / 111_320.0, longitude: 14)
+        if camera { f.speedCameras = [SpeedCamera(id: 1, coordinate: ahead, maxspeedKmh: 50, isSection: false)] }
+        if hazard { f.roadHazards = [RoadHazard(id: 2, lat: ahead.latitude, lon: ahead.longitude, kind: .levelCrossing)] }
+        f.render()
+        let buffer = try #require(f.buffer)
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        let base = try #require(CVPixelBufferGetBaseAddress(buffer))
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)
+        var out: [UInt8] = []
+        for y in 0..<height {
+            out.append(contentsOf: UnsafeRawBufferPointer(start: UnsafeRawPointer(base + y * bytesPerRow), count: width * 4))
+        }
+        return out
+    }
+
+    /// Bytes that differ in the rows `rows`.
+    private func changed(_ a: [UInt8], _ b: [UInt8], rows: Range<Int>) -> Int {
+        let bpr = Int(frame.width) * 4
+        var n = 0
+        for i in (rows.lowerBound * bpr)..<(rows.upperBound * bpr) where a[i] != b[i] { n += 1 }
+        return n
+    }
+
+    @Test func camerasAndHazardsShowWithoutMapTiles() throws {
+        for route in [true, false] {              // navigation, free ride
+            for tilted in [false, true] {
+                let bare = try vectorFrame(route: route, tilted: tilted)
+                let camera = try vectorFrame(route: route, tilted: tilted, camera: true)
+                let hazard = try vectorFrame(route: route, tilted: tilted, hazard: true)
+                let ahead = 0..<205               // above the puck
+                let cameraBytes = changed(bare, camera, rows: ahead)
+                let hazardBytes = changed(bare, hazard, rows: ahead)
+                #expect(cameraBytes > 500, "route \(route), tilted \(tilted)")
+                #expect(hazardBytes > 500, "route \(route), tilted \(tilted)")
+                // Nowhere else: the puck and the bottom row are untouched.
+                let below = changed(bare, camera, rows: 210..<300)
+                #expect(below == 0, "route \(route), tilted \(tilted)")
+            }
+        }
     }
 
     @Test func finePositionTileCoversFlatViewInAnyDirection() {

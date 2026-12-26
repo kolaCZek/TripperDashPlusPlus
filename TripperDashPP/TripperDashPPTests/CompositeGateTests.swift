@@ -6,9 +6,11 @@
 //  on the dash now) before the queued corridor look-ahead, and hands a
 //  released slot over instead of freeing it. The tile fetcher's queue: the
 //  rider's tiles, then the nearest ahead, nothing ridden past; its back-off
-//  and what it does without signal; when a composite is baked again.
+//  and what it does without signal; when a composite is baked again; where
+//  the corridor goes on after a gap.
 //
 
+import CoreLocation
 import Foundation
 import Testing
 @testable import TripperDashPP
@@ -59,6 +61,44 @@ struct CompositeGateTests {
         // The slot came back.
         await gate.acquire()
         #expect(await gate.queued == 0)
+    }
+}
+
+/// Where the tile corridor goes on for a rider who comes back into sight past
+/// the continuity gate (`RouteTileCache.riderOffset`).
+struct CorridorResumeTests {
+
+    /// Main anchors every 700 m of a route whose point `o` metres along lies
+    /// at `x(o)` on one straight road; the rider is at `rider` on it.
+    private func resume(length: Double, rider: Double, last: Double, x: (Double) -> Double) -> Double? {
+        var route: [(offset: CLLocationDistance, meters: CLLocationDistance)] = []
+        for o in stride(from: 0.0, through: length, by: 700) {
+            route.append((offset: o, meters: abs(x(o) - rider)))
+        }
+        return RouteTileCache.resumeOffset(route, last: last, reach: 700)
+    }
+
+    @Test func goesOnWhereTheRiderComesOutOfTheTunnel() {
+        let ahead = resume(length: 60_000, rider: 20_020, last: 9_800) { $0 }
+        #expect(ahead == 20_300)
+        let nextToAnAnchor = resume(length: 60_000, rider: 35_010, last: 9_800) { $0 }
+        #expect(nextToAnAnchor == 35_000)
+    }
+
+    @Test func takesTheFirstPassNotTheNearerLaterOne() {
+        // Out 15 km and back; at 9000 m the way back has the nearer anchor.
+        let out = resume(length: 30_000, rider: 9_000, last: 1_400) { $0 <= 15_000 ? $0 : 30_000 - $0 }
+        #expect(out == 9_100)
+        // Past it already: the way back.
+        let back = resume(length: 30_000, rider: 9_000, last: 16_100) { $0 <= 15_000 ? $0 : 30_000 - $0 }
+        #expect(back == 21_000)
+    }
+
+    @Test func goesBackWhenNothingIsAheadAndHoldsOffTheRoute() {
+        let back = resume(length: 60_000, rider: 10_010, last: 40_600) { $0 }
+        #expect(back == 9_800)
+        let off = resume(length: 60_000, rider: -5_000, last: 9_800) { $0 }
+        #expect(off == nil)
     }
 }
 

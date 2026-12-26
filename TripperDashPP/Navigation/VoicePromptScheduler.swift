@@ -40,6 +40,42 @@ struct VoicePromptDecision: Equatable {
     var tier: VoicePromptTier
 }
 
+/// The two critical prompts about the route itself, "recalculating" and the
+/// wrong-way U-turn: each once per episode, however long it lasts. One the
+/// busy voice dropped is not `spoken`, so the next tick asks for it again.
+struct ReroutePrompts {
+    /// `.turns`: neither is due, the maneuver tiers may speak. `.quiet`: they
+    /// may not either, their turn is on a line the rider isn't following.
+    enum Say { case recalculating, uTurn, quiet, turns }
+
+    private var saidRecalculating = false
+    private var saidUTurn = false
+
+    /// `recalculating`: a request is in flight, or there is no route yet.
+    mutating func due(recalculating: Bool, offRoute: Bool, wrongWay: Bool) -> Say {
+        if recalculating {
+            // Not while the U-turn is up: the rider already has the
+            // instruction, and a U-turn retry comes every ~12 s.
+            return saidRecalculating || wrongWay ? .quiet : .recalculating
+        }
+        // A failed request doesn't end the episode: the rider is still off
+        // the route and the next try is seconds away, for as long as there
+        // is no signal. A new route, or being back on the old one, does.
+        if !offRoute { saidRecalculating = false }
+        // Riding against the line: the maneuver tiers belong to a turn
+        // behind the rider meanwhile.
+        if wrongWay { return saidUTurn ? .quiet : .uTurn }
+        saidUTurn = false
+        return saidRecalculating ? .quiet : .turns
+    }
+
+    /// The voice took it.
+    mutating func spoken(_ say: Say) {
+        if say == .recalculating { saidRecalculating = true }
+        if say == .uTurn { saidUTurn = true }
+    }
+}
+
 /// Pure, value-type scheduler. One instance per active-nav session; the
 /// caller feeds it (maneuverToken, distanceMeters) each tick and it returns
 /// a tier to speak or nil.
