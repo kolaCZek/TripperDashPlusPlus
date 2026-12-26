@@ -56,14 +56,16 @@ struct ReroutePrompts {
     /// `route`: the line being navigated; another one ends the episode, also
     /// when the rider is off the new one before any tick saw them on it.
     mutating func due(recalculating: Bool, offRoute: Bool, wrongWay: Bool, route: AnyObject? = nil) -> Say {
-        if route !== self.route {
-            self.route = route
-            saidRecalculating = false
-        }
         if recalculating {
             // Not while the U-turn is up: the rider already has the
             // instruction, and a U-turn retry comes every ~12 s.
             return saidRecalculating || wrongWay ? .quiet : .recalculating
+        }
+        // Looked at only between requests: the route also changes while one is
+        // still open (Google, the handover to Apple).
+        if route !== self.route {
+            self.route = route
+            saidRecalculating = false
         }
         // A failed request doesn't end the episode: the rider is still off
         // the route and the next try is seconds away, for as long as there

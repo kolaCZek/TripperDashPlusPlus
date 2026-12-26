@@ -57,6 +57,15 @@ struct ReroutePromptsTests {
         #expect(rerouted == .turns)
     }
 
+    @Test func aRouteThatChangesDuringARequestIsNotAnnouncedAgain() {
+        var p = ReroutePrompts()
+        let old = NSObject(), new = NSObject()
+        _ = p.due(recalculating: true, offRoute: true, wrongWay: false, route: old)
+        p.spoken(.recalculating)
+        let still = p.due(recalculating: true, offRoute: true, wrongWay: false, route: new)
+        #expect(still == .quiet)
+    }
+
     @Test func oneTheBusyVoiceDroppedIsSaidLater() {
         var p = ReroutePrompts()
         let dropped = tick(&p, asking: true, off: true, busy: true)

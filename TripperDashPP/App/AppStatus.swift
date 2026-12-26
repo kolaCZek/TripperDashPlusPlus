@@ -512,7 +512,7 @@ final class AppStatus {
 
     private func observeAppInBackground() {
         _ = NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification,
-                                                   object: nil, queue: .main) { _ in
+                                                   object: nil, queue: nil) { _ in   // inline, on the main thread
             MainActor.assumeIsolated { LiveActivityController.endAllBeforeTermination() }
         }
         let changes = [(UIApplication.didEnterBackgroundNotification, true),

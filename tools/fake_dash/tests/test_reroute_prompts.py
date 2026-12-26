@@ -28,10 +28,10 @@ class Prompts:
         self.route = None
 
     def due(self, recalculating, off_route, wrong_way, route=None):
-        if route is not self.route:
-            self.route, self.recalculating = route, False
         if recalculating:
             return "quiet" if self.recalculating or wrong_way else "recalculating"
+        if route is not self.route:
+            self.route, self.recalculating = route, False
         if not off_route:
             self.recalculating = False
         if wrong_way:
@@ -112,6 +112,11 @@ def test_a_new_route_ends_the_episode_before_any_tick_is_on_it():
     assert ride(ticks[:len(NO_SIGNAL) + 1])[-1] == "turns"      # the new route's turns
 
 
+def test_a_route_that_changes_during_a_request_is_not_announced_again():
+    old, new = object(), object()
+    assert prompts_only(ride([(*ASK, old), (*ASK, new), (*ASK, None)])) == ["recalculating"]
+
+
 def test_a_missing_first_route_is_announced_once():
     assert prompts_only(ride([ASK_ON] * 60 + [ON])) == ["recalculating"]
 
@@ -137,8 +142,8 @@ def test_the_u_turn_is_said_once_and_never_swallowed():
 def test_swift_matches_the_mirror():
     swift = decl_body(_src("Navigation/VoicePromptScheduler.swift"), "struct ReroutePrompts")
     due = re.sub(r"\s+", " ", decl_body(swift, "mutating func due("))
-    steps = ("if route !== self.route { self.route = route saidRecalculating = false }",
-             "if recalculating { return saidRecalculating || wrongWay ? .quiet : .recalculating }",
+    steps = ("if recalculating { return saidRecalculating || wrongWay ? .quiet : .recalculating }",
+             "if route !== self.route { self.route = route saidRecalculating = false }",
              "if !offRoute { saidRecalculating = false }",
              "if wrongWay { return saidUTurn ? .quiet : .uTurn }",
              "saidUTurn = false",
