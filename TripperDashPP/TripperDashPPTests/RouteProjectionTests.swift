@@ -388,6 +388,84 @@ struct RerouteHeadingTests {
     }
 }
 
+/// `PolylineMath.stepVertices` / `nextStepIndex` and the road distance to a
+/// step. Python mirrors: tools/fake_dash/tests/test_next_step_index.py.
+@MainActor
+struct StepVertexTests {
+
+    /// x metres east, y metres north of 50°N 14°E.
+    private func pt(_ x: Double, _ y: Double) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: 50 + y / 111_320,
+                               longitude: 14 + x / (111_320 * cos(50 * .pi / 180)))
+    }
+
+    private func line(_ c: [CLLocationCoordinate2D]) -> MKPolyline {
+        MKPolyline(coordinates: c, count: c.count)
+    }
+
+    /// 16 switchback legs of 300 m, a vertex every 30 m, then a turn and
+    /// 500 m straight. The turn is vertex 160.
+    private var mountainPass: [CLLocationCoordinate2D] {
+        var x = 0.0, y = 0.0
+        var c = [pt(0, 0)]
+        for leg in 0..<16 {
+            let a = (leg % 2 == 0 ? 75.0 : -75.0) * .pi / 180
+            for _ in 0..<10 {
+                x += 30 * sin(a)
+                y += 30 * cos(a)
+                c.append(pt(x, y))
+            }
+        }
+        for i in 1...20 { c.append(pt(x + 25 * Double(i), y)) }
+        return c
+    }
+
+    @Test func theTurnAtTheEndOfAPassIsFound() {
+        let c = mountainPass
+        let vertices = PolylineMath.stepVertices(on: line(c), starts: [c[0], c[160], nil],
+                                                 lengths: [4800, 500, 0])
+        #expect(vertices == [0, 160, nil])
+        for v in 0..<160 {
+            #expect(PolylineMath.nextStepIndex(in: vertices, afterPolylineIndex: v) == 1)
+        }
+        #expect(PolylineMath.nextStepIndex(in: vertices, afterPolylineIndex: 160) == nil)
+    }
+
+    @Test func twoCloseStepsKeepTheirOwnVertex() {
+        let c = (0...10).map { pt(0, 22 * Double($0)) }
+        let vertices = PolylineMath.stepVertices(on: line(c), starts: [c[0], pt(0, 95), pt(0, 111)],
+                                                 lengths: [95, 16, 109])
+        #expect(vertices == [0, 4, 5])
+    }
+
+    @Test func aPlacePassedTwiceKeepsItsOwnPass() {
+        // 3 km out and back past the junction at 1 km, turning there on the way back.
+        let out = (0...120).map { pt(0, 25 * Double($0)) }
+        let back = Array(out[40..<120].reversed())
+        let side = (1...40).map { pt(25 * Double($0), 1000) }
+        let c: [CLLocationCoordinate2D] = out + back + side
+        let vertices = PolylineMath.stepVertices(on: line(c), starts: [c[0], out[40]], lengths: [5000, 1000])
+        #expect(vertices == [0, 200])
+    }
+
+    @Test func anEmptyLineHasNoSteps() {
+        #expect(PolylineMath.stepVertices(on: line([]), starts: [pt(0, 0), nil], lengths: [1, 0]) == [nil, nil])
+        #expect(PolylineMath.nextStepIndex(in: [], afterPolylineIndex: 0) == nil)
+    }
+
+    @Test func distanceToAStepFollowsTheRoad() {
+        // The turn lies right below the rider, one switchback leg further on.
+        let route = line([pt(0, 0), pt(400, 0), pt(800, 0), pt(800, -35), pt(400, -35), pt(0, -35)])
+        let rider = pt(400, 0)
+        #expect(PolylineMath.haversine(rider, pt(400, -35)) < 40)
+        let road = PolylineMath.remainingDistance(on: route, from: 1, to: 4, currentCoord: rider)
+        #expect(abs(road - 835) < 5)
+        let toTheEnd = PolylineMath.remainingDistance(on: route, from: 1, currentCoord: rider)
+        #expect(abs(toTheEnd - 1235) < 5)
+        #expect(PolylineMath.remainingDistance(on: route, from: 4, to: 4, currentCoord: rider) == 0)
+    }
+}
+
 /// The on-route turn arrow (`MapViewSource.routeArrow` / `routeIndex`):
 /// pure geometry, path units = pixels, Y down.
 struct RouteArrowGeometryTests {

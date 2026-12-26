@@ -443,3 +443,72 @@ struct GPXImportDistanceTests {
         #expect(abs(rte.totalDistanceMeters - line) < 0.01)
     }
 }
+
+/// `RoutingService.recompute` while the rider edits the stops: a deleted stop
+/// used to crash it on a stale leg index. The network is `legStub`, whose
+/// answers take the place of the wait. Python mirror:
+/// tools/fake_dash/tests/test_planning_cancel_lifecycle.py.
+@MainActor
+struct RecomputeWhileEditingTests {
+
+    private final class Asked { var legs: [String] = [] }
+
+    private let stops = ["O", "A", "B", "C", "D"].enumerated().map { i, name in
+        Waypoint(name: name, coordinate: CLLocationCoordinate2D(latitude: 50 + Double(i) / 10, longitude: 14))
+    }
+
+    private static func road(_ meters: Double) -> [RouteOption] {
+        [RouteOption(index: 0, google: GoogleRoute(coordinates: [], distance: meters, duration: 60,
+                                                   description: "", warnings: [], hasTolls: false))]
+    }
+
+    private let noFilters = RoutePreferences(avoidHighways: false, avoidTolls: false)
+
+    @Test func deletingAStopKeepsTheOtherLegs() async throws {
+        let plan = PlannedRoute(waypoints: stops)
+        let b = stops[2].id
+        let asked = Asked()
+        let routing = RoutingService()
+        routing.legStub = { from, to in
+            asked.legs.append((from?.name ?? "") + to.name)
+            if asked.legs.count == 1 { plan.removeWaypoint(id: b) }
+            return Self.road(Double(asked.legs.count))
+        }
+        try await routing.recompute(plan, dirtyLegIndices: plan.allLegIndices, preferences: noFilters)
+        #expect(asked.legs == ["OA", "CD"])   // AC belongs to the delete's own request
+        #expect(plan.legs.map { $0.selected?.distanceMeters } == [1, nil, 2])
+    }
+
+    @Test func aReplyNeverLandsOnAnotherLegAndErrorsAreNumberedAsShown() async throws {
+        let plan = PlannedRoute(waypoints: stops)
+        let extra = Waypoint(name: "X", coordinate: CLLocationCoordinate2D(latitude: 50.05, longitude: 14))
+        let asked = Asked()
+        let routing = RoutingService()
+        routing.legStub = { _, to in
+            asked.legs.append(to.name)
+            guard asked.legs.count == 1 else { throw RoutingError.timedOut(seconds: 1) }
+            plan.addWaypoint(extra, at: 1)   // splits the leg being routed
+            return Self.road(1)
+        }
+        do {
+            try await routing.recompute(plan, dirtyLegIndices: plan.allLegIndices, preferences: noFilters)
+            Issue.record("the timeout was not reported")
+        } catch RoutingError.legComputationFailed(let legs) {
+            #expect(legs == [2, 3, 4])   // AB, BC, CD with X in the list
+        }
+        #expect(plan.legs.allSatisfy { !$0.isComputed })
+        #expect(asked.legs == ["A", "B"])
+    }
+
+    @Test func aLegEditedAwayTakesItsErrorAlong() async throws {
+        let plan = PlannedRoute(waypoints: stops)
+        let d = stops[4].id
+        let routing = RoutingService()
+        routing.legStub = { _, _ in
+            plan.removeWaypoint(id: d)
+            throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: "NH 1")
+        }
+        try await routing.recompute(plan, dirtyLegIndices: [3], preferences: noFilters)
+        #expect(plan.legs.count == 3)
+    }
+}

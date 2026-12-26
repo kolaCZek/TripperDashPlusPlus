@@ -158,7 +158,7 @@ def test_recompute_threads_the_timeout_and_the_planner_keeps_none():
     # A timeout fails the rest at once: one wait, not one per leg.
     timed = body[body.index("} catch RoutingError.timedOut {"):]
     timed = timed[: timed.index("} catch {")]
-    assert "failed += dirty.drop(while: { $0 != i })" in timed
+    assert "failed += ids[n...]" in timed
     assert "break" in timed
     planner = decl_body(_src(APP / "App" / "AppStatus.swift"), "func recomputeDirtyLegs")
     assert "timeout:" not in planner

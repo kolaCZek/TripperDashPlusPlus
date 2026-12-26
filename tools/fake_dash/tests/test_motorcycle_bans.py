@@ -249,7 +249,7 @@ def test_ban_filter_drops_every_hit_and_runs_off_main():
 def test_recompute_surfaces_the_ban_error():
     rec = decl_body(_routing(), "func recompute(")
     assert "catch RoutingError.onlyRoadsClosedToMotorcycles(let road)" in rec
-    assert rec.index("throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: closedRoad)") \
+    assert rec.index("throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: road)") \
         < rec.index("throw RoutingError.legComputationFailed(")
     err = decl_body(_routing(), "enum RoutingError")
     assert '"No route without roads closed to motorcycles (\\(road))."' in err

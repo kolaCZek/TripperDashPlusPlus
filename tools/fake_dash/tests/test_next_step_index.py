@@ -1,7 +1,7 @@
 """
-Tests for `PolylineMath.nextStepIndex(in:afterPolylineIndex:)` — the
-mapping of each MKRoute.Step's start onto the route polyline that decides
-which maneuver is surfaced next.
+Tests for `PolylineMath.stepVertices` / `nextStepIndex` — the mapping of
+each MKRoute.Step's start onto the route polyline that decides which maneuver
+is surfaced next — and for the road distance to it.
 
 Field bug (Slaný, 6/2026 ride): on the route from 50.232856,14.175982 to
 50.232983,14.084437 the junction at 50.225171,14.114728 was dropped from
@@ -36,6 +36,14 @@ can never collapse onto one vertex. This Python file mirrors the new Swift
 algorithm, table-tests the skip scenarios, and pins a Swift-source drift
 guard so the hard-threshold regression can't silently come back.
 
+Second defect (audit 12/2026): that search stopped after 8 vertices in a row
+that were no closer. On a pass a switchback leg runs away from the next turn
+for longer than that, so the turn at its end was pinned to an early vertex and
+vanished from the dash and the voice for the last kilometres. Now every step
+is searched where the lengths of the steps before it say it starts
+(`TestSwitchbacks`), once per route, and the distance to it is measured along
+the road instead of in a straight line.
+
 Same discipline as test_roundabout_carry.py / maneuver_geometry_mirror.py:
 a faithful Python twin of the pure logic + a sync assertion against Swift.
 """
@@ -46,7 +54,7 @@ import math
 from pathlib import Path
 from typing import Optional, Sequence
 
-from tests.swift_source import decl_body
+from tests.swift_source import decl_body, strip_comments
 
 
 EARTH_R = 6_371_000.0
@@ -61,46 +69,95 @@ def haversine(a: tuple[float, float], b: tuple[float, float]) -> float:
     return 2 * EARTH_R * math.asin(min(1.0, math.sqrt(h)))
 
 
-# Must match the rising-streak break in `PolylineMath.nextStepIndex`.
-RISING_STREAK_BREAK = 8
+# Must match the constants in `PolylineMath`.
+STEP_OFFSET_WEIGHT = 0.02
+STEP_MATCH_M = 50.0
+
+
+def straight_lengths(route_points, step_starts) -> list[float]:
+    """Step lengths for the nearly straight routes below: start to next start
+    (the last one to the end of the route), 0 for an empty step."""
+    out = []
+    for i, start in enumerate(step_starts):
+        later = [s for s in step_starts[i + 1:] if s is not None]
+        out.append(0.0 if start is None
+                   else haversine(start, later[0] if later else route_points[-1]))
+    return out
+
+
+def step_vertices(route_points: Sequence[tuple[float, float]],
+                  step_starts: Sequence[Optional[tuple[float, float]]],
+                  lengths: Optional[Sequence[float]] = None) -> list[Optional[int]]:
+    """Faithful mirror of `PolylineMath.stepVertices(on:starts:lengths:)`.
+    A None start models a step with an EMPTY polyline."""
+    if not route_points:
+        return [None] * len(step_starts)
+    if lengths is None:
+        lengths = straight_lengths(route_points, step_starts)
+    n = len(route_points)
+    along = [0.0]
+    for i in range(1, n):
+        along.append(along[-1] + haversine(route_points[i - 1], route_points[i]))
+
+    out: list[Optional[int]] = []
+    cursor, expected = 0, 0.0
+    for start, length in zip(step_starts, lengths):
+        if start is None:
+            out.append(None)
+        else:
+            best, best_m, best_cost = cursor, float("inf"), float("inf")
+            for i in range(cursor, n):
+                offset = (along[i] - expected) * STEP_OFFSET_WEIGHT
+                if offset >= best_cost:
+                    break
+                metres = haversine(route_points[i], start)
+                if metres + abs(offset) < best_cost:
+                    best, best_m, best_cost = i, metres, metres + abs(offset)
+            if best_m <= STEP_MATCH_M:
+                expected = along[best]
+            cursor = min(best + 1, n - 1)
+            out.append(best)
+        expected += length
+    return out
 
 
 def next_step_index(route_points: Sequence[tuple[float, float]],
                     step_starts: Sequence[Optional[tuple[float, float]]],
-                    segment_index: int) -> int | None:
-    """Faithful mirror of the NEW `PolylineMath.nextStepIndex`.
+                    segment_index: int,
+                    lengths: Optional[Sequence[float]] = None) -> int | None:
+    """Mirror of `nextStepIndex(in: stepVertices, afterPolylineIndex:)`."""
+    for i, v in enumerate(step_vertices(route_points, step_starts, lengths)):
+        if v is not None and v > segment_index:
+            return i
+    return None
 
-    `route_points` is the route polyline's vertex list; `step_starts` is the
-    first coordinate of each step's polyline (steps in route order).
-    Returns the index of the first step whose nearest route vertex is
-    strictly beyond `segment_index`, or None.
-    """
+
+def road_distance(route_points, segment_index: int, end_index: Optional[int],
+                  coord: tuple[float, float]) -> float:
+    """Mirror of `PolylineMath.remainingDistance(on:from:to:currentCoord:)`."""
+    end = len(route_points) - 1 if end_index is None else min(end_index, len(route_points) - 1)
+    if segment_index >= end:
+        return 0.0
+    return haversine(coord, route_points[segment_index + 1]) + sum(
+        haversine(route_points[i], route_points[i + 1]) for i in range(segment_index + 1, end))
+
+
+def streak_next_step_index(route_points, step_starts, segment_index: int) -> int | None:
+    """The rule before 12/2026, kept ONLY to show the switchback regression:
+    nearest vertex, but give up after 8 in a row that are no closer."""
     count = len(route_points)
-    if count == 0:
-        return None
-
     cursor = 0
     for step_idx, start in enumerate(step_starts):
-        # Mirror of the Swift `guard step.polyline.pointCount > 0 else
-        # { continue }` — a step with an EMPTY polyline (MapKit's terminal
-        # "arrive" step, or a fresh reroute result) has no start vertex to
-        # snap, so it is skipped rather than dereferenced. `None` models an
-        # empty step polyline here.
         if start is None:
             continue
-        best_idx = cursor
-        best_dist = float("inf")
-        rising = 0
-        i = cursor
+        best_idx, best_dist, rising, i = cursor, float("inf"), 0, cursor
         while i < count:
             d = haversine(route_points[i], start)
             if d < best_dist:
-                best_dist = d
-                best_idx = i
-                rising = 0
+                best_dist, best_idx, rising = d, i, 0
             else:
                 rising += 1
-                if rising >= RISING_STREAK_BREAK:
+                if rising >= 8:
                     break
             i += 1
         cursor = min(best_idx + 1, count - 1)
@@ -203,22 +260,7 @@ def test_steps_map_to_monotonic_nondecreasing_vertices():
     route = line((50.2000, 14.1000), (50.2100, 14.1300), 60)
     # Five step starts sampled in route order.
     step_starts = [route[0], route[12], route[25], route[40], route[58]]
-    # Reconstruct the per-step best vertex the way the algorithm walks it.
-    best = []
-    cursor = 0
-    for start in step_starts:
-        bi, bd, rising, i = cursor, float("inf"), 0, cursor
-        while i < len(route):
-            d = haversine(route[i], start)
-            if d < bd:
-                bd, bi, rising = d, i, 0
-            else:
-                rising += 1
-                if rising >= RISING_STREAK_BREAK:
-                    break
-            i += 1
-        best.append(bi)
-        cursor = min(bi + 1, len(route) - 1)
+    best = step_vertices(route, step_starts)
     assert best == sorted(best), f"step vertices not monotonic: {best}"
     assert len(set(best)) == len(best), f"two steps shared a vertex: {best}"
 
@@ -244,9 +286,110 @@ def test_empty_polyline_returns_none():
 
 
 # ----------------------------------------------------------------------
-# Swift-source drift guard: the hard 5 m threshold + shared monotonic
-# `pointIdx += 1` walk must NOT come back, and the nearest-vertex cursor
-# advance must be present.
+# Switchbacks: a turn at the end of a pass (audit 12/2026).
+# ----------------------------------------------------------------------
+
+def xy(x: float, y: float) -> tuple[float, float]:
+    """x metres east, y metres north of 50 N 14 E."""
+    return 50 + y / 111_320, 14 + x / (111_320 * math.cos(math.radians(50)))
+
+
+def mountain_pass(pitch: float, legs: int = 16, leg: float = 300, off_climb: float = 75):
+    """`legs` switchback legs of `leg` metres, `off_climb` degrees either side
+    of the climb, then a turn and 500 m straight. Returns (route, turn vertex)."""
+    x = y = 0.0
+    pts = [xy(0, 0)]
+    for k in range(legs):
+        a = math.radians(off_climb if k % 2 == 0 else -off_climb)
+        n = max(1, round(leg / pitch))
+        for _ in range(n):
+            x += leg / n * math.sin(a)
+            y += leg / n * math.cos(a)
+            pts.append(xy(x, y))
+    node = len(pts) - 1
+    pts += [xy(x + 25 * i, y) for i in range(1, 21)]
+    return pts, node
+
+
+def length_of(pts) -> float:
+    return sum(haversine(a, b) for a, b in zip(pts, pts[1:]))
+
+
+class TestSwitchbacks:
+
+    def test_the_turn_at_the_end_of_a_pass_is_never_lost(self) -> None:
+        for pitch in (86, 46, 35, 29, 23):          # MapKit's one recorded leg: ~29 m
+            route, node = mountain_pass(pitch)
+            starts = [route[0], route[node], route[-1]]
+            true = [length_of(route[:node + 1]), length_of(route[node:]), 0.0]
+            for off in (0.95, 1.0, 1.05, 1.2):      # Apple's step length vs the drawn line
+                vertices = step_vertices(route, starts, [m * off for m in true])
+                assert vertices[1] == node, (pitch, off, vertices)
+            for v in range(node):
+                assert next_step_index(route, starts, v, true) == 1, (pitch, v)
+
+    def test_the_old_search_lost_it(self) -> None:
+        """If the streak rule comes back, this is what it does."""
+        route, node = mountain_pass(29)
+        starts = [route[0], route[node], route[-1]]
+        lost = [v for v in range(node) if streak_next_step_index(route, starts, v) != 1]
+        assert length_of(route[lost[0]:node + 1]) > 1000
+
+    def test_every_turn_of_a_long_route_with_a_pass_in_the_middle(self) -> None:
+        """One bad match must not drag the later steps along."""
+        up, node = mountain_pass(25)
+        lat, lon = up[-1][0] - up[0][0], up[-1][1] - up[0][1]
+        route = up + [(a + lat, b + lon) for a, b in up[1:]]
+        second = len(up) - 1 + node
+        turns = [0, node, len(up) - 1, second, len(route) - 1]
+        starts = [route[i] for i in turns]
+        lengths = [length_of(route[a:b + 1]) * 1.02 for a, b in zip(turns, turns[1:])] + [0.0]
+        assert step_vertices(route, starts, lengths) == turns
+
+    def test_a_place_passed_twice_keeps_its_own_pass(self) -> None:
+        """Out 2 km past a junction and back, turning there on the way back:
+        both passes share the vertex, only the length tells them apart."""
+        out = [xy(0, 25 * i) for i in range(121)]             # junction at vertex 40 (1 km)
+        route = out + out[-2:39:-1] + [xy(25 * i, 1000) for i in range(1, 41)]
+        turn = 200                                             # the way back is at the junction
+        assert route[turn] == route[40]
+        starts = [route[0], route[turn], route[-1]]
+        for off in (0.97, 1.0, 1.03):
+            lengths = [length_of(route[:turn + 1]) * off, 1000.0, 0.0]
+            assert step_vertices(route, starts, lengths)[1] == turn
+        # And the other way round: the turn on the FIRST pass, with the route
+        # coming back through the junction later.
+        route = out[:41] + [xy(25 * i, 1000) for i in range(1, 41)] + \
+            [xy(25 * i, 1000) for i in range(39, -1, -1)] + [xy(0, 1000 + 25 * i) for i in range(1, 41)]
+        starts = [route[0], route[40], route[80], route[120], route[-1]]
+        assert step_vertices(route, starts, [1000.0] * 4 + [0.0]) == [0, 40, 80, 120, 160]
+
+    def test_road_distance_falls_steadily_and_near_is_near(self) -> None:
+        """In a straight line the turn is "300 m" away with 2 km to ride."""
+        route, node = mountain_pass(25, legs=6, leg=400)
+        turn = route[node]
+        road = [road_distance(route, v, node, route[v]) for v in range(node)]
+        assert all(b < a for a, b in zip(road, road[1:]))
+        assert abs(road[0] - length_of(route[:node + 1])) < 0.01
+        straight = [haversine(route[v], turn) for v in range(node)]
+        early = next(v for v in range(node) if straight[v] <= 350)   # `nearUpperMeters`
+        assert road[early] > 900, "the scenario no longer shows the difference"
+        first_near = next(v for v in range(node) if road[v] <= 350)
+        assert length_of(route[first_near:node + 1]) <= 350
+
+    def test_a_turn_below_on_the_next_leg_is_not_now(self) -> None:
+        """A turn 380 m into the lower leg, 35 m under the upper one."""
+        upper = [xy(25 * i, 0) for i in range(33)]             # 800 m east
+        lower = [xy(800 - 25 * i, -35) for i in range(33)]     # and back below it
+        route = upper + lower
+        node = 33 + 15                                         # 375 m into the lower leg
+        above = 17                                             # right above it
+        assert haversine(route[above], route[node]) < 40       # the old "now"
+        assert road_distance(route, above, node, route[above]) > 700
+
+
+# ----------------------------------------------------------------------
+# Swift-source drift guards.
 # ----------------------------------------------------------------------
 
 def _polyline_math_src() -> str:
@@ -256,36 +399,38 @@ def _polyline_math_src() -> str:
     return swift.read_text(encoding="utf-8")
 
 
-def test_swift_dropped_the_hard_5m_threshold_walk():
-    src = _polyline_math_src()
-    # NOTE: these are negative assertions, so an undersized window doesn't
-    # just risk a false failure — it makes the guard blind to a regression
-    # reintroduced past the window. Scope to the whole declaration.
-    body = decl_body(src, "static func nextStepIndex")
-    # The old failure shape was `haversine(p, stepStart) < 5` driving a
-    # shared `pointIdx += 1` walk. Neither may survive in the function.
-    assert "< 5 { break }" not in body, (
-        "hard 5 m nearest-vertex threshold is back — the off-grid step "
-        "start / cursor-blowout regression will recur"
-    )
-    assert "pointIdx" not in body, (
-        "shared monotonic pointIdx walk is back — adjacent maneuvers can "
-        "collapse onto one vertex again"
-    )
+def _navigator_src() -> str:
+    repo_root = Path(__file__).resolve().parents[3]
+    return (repo_root / "TripperDashPP" / "Navigation" / "ActiveNavigator.swift").read_text(encoding="utf-8")
 
 
-def test_swift_uses_nearest_vertex_with_cursor_advance():
-    src = _polyline_math_src()
-    body = decl_body(src, "static func nextStepIndex")
-    # New algorithm markers: argmin (bestIdx / bestDist) + cursor advance to
-    # just past the matched vertex.
-    assert "bestIdx" in body and "bestDist" in body, (
-        "nearest-vertex (argmin) mapping missing from nextStepIndex"
-    )
-    assert "bestIdx + 1" in body, (
-        "cursor no longer advances past the matched vertex — two steps "
-        "could collapse onto one vertex"
-    )
+def test_swift_maps_steps_like_the_mirror():
+    src = strip_comments(_polyline_math_src())
+    assert f"stepOffsetWeight = {STEP_OFFSET_WEIGHT}" in src
+    assert f"stepMatchMeters: CLLocationDistance = {STEP_MATCH_M:.0f}" in src
+    body = decl_body(src, "static func stepVertices(on polyline")
+    assert "let offset = (along[i] - expected) * stepOffsetWeight" in body
+    assert "let cost = meters + abs(offset)" in body
+    assert "if bestMeters <= stepMatchMeters { expected = along[best] }" in body
+    # Two steps never collapse onto one vertex.
+    assert "cursor = min(best + 1, coords.count - 1)" in body
+    # Neither the 5 m walk nor the "give up while it gets farther" rule.
+    assert "pointIdx" not in src and "risingStreak" not in src
+
+
+def test_swift_navigator_uses_road_distance_and_a_map_per_route():
+    nav = strip_comments(_navigator_src())
+    ingest = decl_body(nav, "func ingest(fix: Fix)")
+    assert "PolylineMath.nextStepIndex(in: stepVertices, afterPolylineIndex: segIdx)" in ingest
+    dist = ingest[ingest.index("self.distanceToNextStep = "):]
+    dist = " ".join(dist[: dist.index("\n            )")].split())
+    assert dist == ("self.distanceToNextStep = PolylineMath.remainingDistance( on: route.polyline, "
+                    "from: segIdx, to: stepVertices[stepIdx], currentCoord: coord")
+    # The map hangs on `activeRoute` itself: start, leg advance, reroute,
+    # alternative, edit, Google (nil) and stop can't leave the old route's.
+    prop = decl_body(nav, "private(set) var activeRoute: MKRoute?")
+    assert "didSet { stepVertices = activeRoute.map { PolylineMath.stepVertices(in: $0) } ?? [] }" in prop
+    assert nav.count("stepVertices = ") == 1, "a second place writes the map"
 
 
 # ----------------------------------------------------------------------
@@ -312,28 +457,19 @@ def test_all_empty_step_polylines_returns_none():
     assert next_step_index(route, [None, None], segment_index=0) is None
 
 
-def test_swift_guards_empty_step_polyline_in_next_step_index():
-    """Drift guard: the `pointCount > 0` skip must stay in nextStepIndex so
-    the zero-point `points()[0]` crash can't silently come back."""
-    src = _polyline_math_src()
-    body = decl_body(src, "static func nextStepIndex")
-    assert "pointCount > 0" in body, (
-        "empty-step-polyline guard gone from nextStepIndex — points()[0] "
-        "on a zero-point step polyline will trap again (off-route crash)"
-    )
-
-
-def test_swift_active_navigator_uses_safe_first_coordinate():
-    """The other `points()[0]` deref (ActiveNavigator's distanceToNextStep)
-    must use the safe `firstCoordinate` accessor, not a raw index."""
+def test_swift_guards_empty_step_polyline():
+    """Drift guard: step starts are read through `firstCoordinate`, whose
+    `pointCount > 0` check keeps the zero-point `points()[0]` crash away."""
+    body = decl_body(_polyline_math_src(), "static func stepVertices(in route: MKRoute)")
+    assert "$0.polyline.firstCoordinate" in body and "points()" not in body
     here = Path(__file__).resolve()
-    repo_root = here.parents[3]
-    nav = repo_root / "TripperDashPP" / "Navigation" / "ActiveNavigator.swift"
-    src = nav.read_text(encoding="utf-8")
-    assert "step.polyline.firstCoordinate" in src, (
-        "ActiveNavigator no longer uses the safe firstCoordinate accessor"
-    )
-    assert "step.polyline.points()[0]" not in src, (
+    ext = (here.parents[3] / "TripperDashPP" / "UI" / "Navigation" / "RouteLegPolyline.swift").read_text(encoding="utf-8")
+    first = decl_body(ext, "var firstCoordinate: CLLocationCoordinate2D?")
+    assert first.index("guard pointCount > 0 else { return nil }") < first.index("points()[0]")
+
+
+def test_swift_active_navigator_never_derefs_a_step_polyline():
+    assert "step.polyline.points()[0]" not in _navigator_src(), (
         "raw points()[0] deref is back in ActiveNavigator — off-route "
         "reroute with an empty step polyline will trap again"
     )

@@ -126,9 +126,10 @@ struct LegTailMapKitProbeTests {
 
         // Walk the route polyline exactly as ActiveNavigator does and find
         // where the maneuver lookup goes nil — the frozen tail.
+        let stepVertices = PolylineMath.stepVertices(in: route)
         var firstNilVertex: Int?
         for v in 0..<route.polyline.pointCount {
-            if PolylineMath.nextStepIndex(in: route, afterPolylineIndex: v) == nil {
+            if PolylineMath.nextStepIndex(in: stepVertices, afterPolylineIndex: v) == nil {
                 firstNilVertex = v
                 break
             }

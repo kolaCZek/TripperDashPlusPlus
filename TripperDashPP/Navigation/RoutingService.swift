@@ -20,6 +20,9 @@ final class RoutingService {
 
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "Routing")
 
+    /// Unit tests only: answers a leg instead of Apple or Google.
+    var legStub: (@MainActor (Waypoint?, Waypoint) async throws -> [RouteOption])?
+
     /// Calculate up to 3 alternative routes from origin → destination.
     /// `origin == nil` uses .forCurrentLocation() (CoreLocation must
     /// already be authorised + a fix should be available).
@@ -58,6 +61,7 @@ final class RoutingService {
                       timeout: TimeInterval? = nil,
                       fromRider: Bool = false,
                       provider: MapProvider? = nil) async throws -> [RouteOption] {
+        if let legStub { return try await legStub(from, to) }
         log.info("Calculating leg to \(to.name, privacy: .public) (avoid highways=\(preferences.avoidHighways), tolls=\(preferences.avoidTolls))")
         // Apple's routes are car routes. Roads closed to motorcycles are a
         // HARD filter with no fallback (issue #239): never navigate where a
@@ -252,6 +256,11 @@ final class RoutingService {
     /// the caller. `nil` means "always live", so existing callers and tests
     /// keep the old behaviour.
     ///
+    /// The stops stay editable while a leg is being routed, so legs are
+    /// followed by id: an index from before the wait may name another leg or
+    /// none (a deleted stop crashed here). A leg edited away is dropped,
+    /// result and error alike; the edit asks for the legs it made.
+    ///
     /// `timeout` caps each leg's request as in `calculateLeg` (a timed-out
     /// leg counts as failed). nil — the planner — waits as long as MapKit.
     func recompute(_ plan: PlannedRoute,
@@ -281,14 +290,16 @@ final class RoutingService {
             dirty = Array(plan.legs.indices)
         }
 
-        var failed: [Int] = []
-        var closedRoad: String?
-        for i in dirty {
+        let ids = dirty.map { plan.legs[$0].id }
+        var failed: [UUID] = []
+        var closed: [(leg: UUID, road: String)] = []
+        for (n, id) in ids.enumerated() {
             guard stillLive() else { return }
-            let leg = plan.legs[i]
+            guard let i = plan.legIndex(id: id) else { continue }
+            let leg = plan.legs[i]   // `i` is stale after the await: below it is for the log only
             guard let fromWp = plan.waypoint(id: leg.fromWaypointId),
                   let toWp = plan.waypoint(id: leg.toWaypointId) else {
-                failed.append(i)
+                failed.append(id)
                 continue
             }
             do {
@@ -300,15 +311,15 @@ final class RoutingService {
                 // into a UI that no longer exists.
                 guard stillLive() else { return }
                 if opts.isEmpty {
-                    failed.append(i)
-                } else {
-                    plan.setOptions(opts, forLegIndex: i)
+                    failed.append(id)
+                } else if let now = plan.legIndex(id: id) {
+                    plan.setOptions(opts, forLegIndex: now)
                 }
             } catch RoutingError.timedOut {
                 // No connectivity: fail the remaining legs now instead of
                 // waiting out one timeout per leg.
                 log.error("Leg \(i) recompute timed out — failing the remaining legs")
-                failed += dirty.drop(while: { $0 != i })
+                failed += ids[n...]
                 break
             } catch let e as GoogleAPIError where e.handsOverToApple {
                 // A leg spent the allowance or Google refused. Planning: the whole
@@ -320,20 +331,21 @@ final class RoutingService {
             } catch RoutingError.onlyRoadsClosedToMotorcycles(let road) {
                 // Not a connectivity problem: tell the rider why.
                 log.error("Leg \(i) has no route open to motorcycles (\(road, privacy: .public))")
-                closedRoad = closedRoad ?? road
-                failed.append(i)
+                closed.append((leg: id, road: road))
             } catch {
                 log.error("Leg \(i) recompute failed: \(error.localizedDescription, privacy: .public)")
-                failed.append(i)
+                failed.append(id)
             }
         }
 
         guard stillLive() else { return }
-        if let closedRoad {
-            throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: closedRoad)
+        // Numbered as the rider sees the plan now.
+        if let road = closed.first(where: { plan.legIndex(id: $0.leg) != nil })?.road {
+            throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: road)
         }
-        if !failed.isEmpty {
-            throw RoutingError.legComputationFailed(legIndices: failed.sorted())
+        let failedNow = failed.compactMap { plan.legIndex(id: $0) }.sorted()
+        if !failedNow.isEmpty {
+            throw RoutingError.legComputationFailed(legIndices: failedNow)
         }
     }
 }

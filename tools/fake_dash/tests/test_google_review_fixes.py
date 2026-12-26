@@ -29,7 +29,7 @@ def test_google_reroute_syncs_the_plan_before_the_hook():
 def test_a_plan_is_computed_on_one_engine_and_an_apple_leg_ends_the_sdk_session():
     routing = _src("Navigation", "RoutingService.swift")
     body = decl_body(routing, "func recompute(_ plan: PlannedRoute,")
-    assert body.index("let provider: MapProvider =") < body.index("for i in dirty")
+    assert body.index("let provider: MapProvider =") < body.index("in ids.enumerated()")
     nav = _src("Navigation", "ActiveNavigator.swift")
     adv = decl_body(nav, "private func advanceToNextLeg(")
     assert "endGoogleGuidance()" in adv[adv.index("guard let route = leg.selected?.route"):]
@@ -132,7 +132,7 @@ def test_a_synced_count_never_takes_the_count_back():
 def test_a_plan_never_keeps_a_leg_of_the_other_engine():
     body = decl_body(_src("Navigation", "RoutingService.swift"), "func recompute(_ plan: PlannedRoute,")
     assert "($0.google != nil) != (provider == .google)" in body
-    assert body.index("plan.setOptions([], forLegIndex: i)") < body.index("for i in dirty")
+    assert body.index("plan.setOptions([], forLegIndex: i)") < body.index("let ids = dirty.map")
     assert "dirty = Array(plan.legs.indices)" in body
 
 

@@ -33,7 +33,14 @@ final class ActiveNavigator {
     private(set) var hasArrived: Bool = false
 
     /// The route currently being followed (may be replaced on reroute).
-    private(set) var activeRoute: MKRoute?
+    private(set) var activeRoute: MKRoute? = nil {
+        didSet { stepVertices = activeRoute.map { PolylineMath.stepVertices(in: $0) } ?? [] }
+    }
+
+    /// Where each step of `activeRoute` starts on its line. Follows
+    /// `activeRoute`, so no start, swap or stop can leave an old route's;
+    /// empty while Google guides (no MKRoute).
+    @ObservationIgnored private var stepVertices: [Int?] = []
 
     /// The line of the route being followed, for the consumers that only
     /// need its geometry (speed cameras, limits, the dash renderer).
@@ -1304,7 +1311,7 @@ final class ActiveNavigator {
         // its turn ANGLE comes from arriving→departing geometry. The
         // derived `upcomingManeuver` / `upcomingInstructions` resolve that
         // pairing — consumers must read those, never `nextStep.instructions`.
-        if let stepIdx = PolylineMath.nextStepIndex(in: route, afterPolylineIndex: segIdx),
+        if let stepIdx = PolylineMath.nextStepIndex(in: stepVertices, afterPolylineIndex: segIdx),
            stepIdx < route.steps.count {
             let step = route.steps[stepIdx]            // DEPARTING (leaves the node)
             self.nextStep = step
@@ -1317,9 +1324,14 @@ final class ActiveNavigator {
             // roundabout's exit ordinal across MapKit's split entry/exit
             // steps. nil when the arriving step is the route's first.
             self.precedingStep = stepIdx > 1 ? route.steps[stepIdx - 2] : nil
-            self.distanceToNextStep = PolylineMath.haversine(
-                coord,
-                step.polyline.firstCoordinate ?? coord
+            // Along the road, like the leg tail below and Google: in a
+            // straight line a turn one switchback down is "now" while there
+            // is still most of a kilometre to ride.
+            self.distanceToNextStep = PolylineMath.remainingDistance(
+                on: route.polyline,
+                from: segIdx,
+                to: stepVertices[stepIdx],
+                currentCoord: coord
             )
             // F2c: secondary (look-ahead) maneuver = the step AFTER the
             // departing one. The distance from the rider to the SECONDARY
@@ -1382,9 +1394,8 @@ final class ActiveNavigator {
             // point-to-point route takes this path for its final stretch
             // too (modelled: the last ~36% of a short A→B route). That is
             // intended — the old behaviour there was the same freeze, just
-            // shorter and therefore unnoticed. What must NOT change is
-            // mid-leg behaviour, and that is guaranteed by the `if` branch
-            // above being byte-for-byte untouched.
+            // shorter and therefore unnoticed. Mid-leg, the `if` branch
+            // above applies.
             //
             // The look-ahead is cleared rather than left stale: a wrong
             // secondary chip is worse than none.

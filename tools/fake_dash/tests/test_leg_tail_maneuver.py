@@ -59,7 +59,7 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from tests.swift_source import decl_body, strip_comments
-from tests.test_next_step_index import haversine, next_step_index
+from tests.test_next_step_index import haversine, next_step_index, road_distance, step_vertices
 
 
 REPO = Path(__file__).resolve().parents[3]
@@ -87,12 +87,12 @@ class ManeuverModel:
                remaining: float,
                step_distances: Sequence[float]) -> None:
         """Mirror of the `if let stepIdx = ... { } else { }` in ingest()."""
-        step_idx = next_step_index(route_points, step_starts, seg_idx)
+        step_idx = next_step_index(route_points, step_starts, seg_idx, step_distances)
         if step_idx is not None and step_idx < len(step_starts):
             self.next_step = step_idx
             self.step_before_next = step_idx - 1 if step_idx > 0 else None
-            start = step_starts[step_idx]
-            self.distance_to_next = haversine(coord, start) if start else 0.0
+            vertex = step_vertices(route_points, step_starts, step_distances)[step_idx]
+            self.distance_to_next = road_distance(route_points, seg_idx, vertex, coord)
             second = step_idx + 1
             self.second_next_step = second if second < len(step_starts) else None
         else:
@@ -251,14 +251,15 @@ class TestLegTailNotFrozen:
             ARI_LEG[0], ARI_LEG[8], None,
         ]
         model = ManeuverModel()
-        model.update(ARI_LEG, step_starts, 2, ARI_LEG[2], 500.0, [300.0, 200.0, 0.0])
+        lengths = [path_length(ARI_LEG[:9]), path_length(ARI_LEG[8:]), 0.0]
+        model.update(ARI_LEG, step_starts, 2, ARI_LEG[2], 500.0, lengths)
 
         # Step 1 starts beyond segment 2 -> normal branch, distance is the
-        # straight line to that node, NOT `remaining`.
+        # road to that node, NOT `remaining`.
         assert model.next_step == 1
         assert model.step_before_next == 0
         assert model.distance_to_next is not None
-        assert abs(model.distance_to_next - haversine(ARI_LEG[2], ARI_LEG[8])) < 1e-6
+        assert abs(model.distance_to_next - path_length(ARI_LEG[2:9])) < 1e-6
         assert model.distance_to_next != 500.0
 
 
