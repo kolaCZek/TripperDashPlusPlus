@@ -251,8 +251,19 @@ def test_the_rest_of_the_legs_is_asked_for_while_riding():
         < part.index("await completeLegs(of: apple)")
     rest = decl_body(nav, "private func completeLegs(")
     assert "self.plan === ridden" in rest and "routeMissingLegsOnApple(" in rest
-    assert rest.index("let covered = ") < rest.index("routeMissingLegsOnApple(") < rest.index("setProgressBaseline(")
+    assert rest.index("let covered = ") < rest.index("routeMissingLegsOnApple(") < rest.index("await legsAheadChanged(")
     assert "newPlan.isComputed || allowingMissingLegs" in decl_body(nav, "func replacePlan(")
+    # The later legs reach the line ahead; the leg's ridden part counts once.
+    assert rest.index("await legsAheadChanged(in: ridden") < rest.index("if isLegFinished")
+    ahead = decl_body(nav, "private func legsAheadChanged(")
+    for step in ("setProgressBaseline(", "refreshOverviewCaches()", "refreshNextLegFirstStep()",
+                 "onActiveRouteChanged?("):
+        assert step in ahead, step
+    assert "- remainingDistance)" in rest[rest.index("let covered = "):rest.index("routeMissingLegsOnApple(")]
+    # A stop passed while the next leg was missing: no reroute back, move on when it comes.
+    assert "finishedLegID = plan.legs[currentLegIndex].id" in decl_body(nav, "private func advanceToNextLeg(")
+    assert "if isLegFinished { await skipCurrentLeg() }" in rest
+    assert "!isRerouting, !isLegFinished" in decl_body(nav, "func ingest(fix: Fix)")
 
 
 def test_the_rider_sees_that_there_is_no_route_yet():

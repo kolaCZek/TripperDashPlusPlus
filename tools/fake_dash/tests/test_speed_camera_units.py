@@ -296,10 +296,11 @@ def test_section_panel_hides_on_every_route_recalculation():
     # then update this count.
     # Google (#316) adds 3: its leg advance (planned, no bump), its
     # replacePlan branch (bumped above the branch) and its reroute (bumped
-    # in googleUpdate when the SDK starts rerouting). `completeLegs` adds one:
-    # later legs joining the plan, the road ahead unchanged (no bump).
+    # in googleUpdate when the SDK starts rerouting). `legsAheadChanged` adds one:
+    # later legs joining or leaving the plan, the current leg unchanged (no bump).
     assert nav.count("await onActiveRouteChanged?(") == 10
     assert bump not in decl_body(nav, "private func completeLegs(")
+    assert bump not in decl_body(nav, "private func legsAheadChanged(")
     assert "if rerouting, !isRerouting { routeRecalculations += 1 }" in decl_body(nav, "func googleUpdate(")
     # Mid-ride route edit: a new road ahead, so it IS a recalculation.
     edit = decl_body(nav, "func replacePlan(")
