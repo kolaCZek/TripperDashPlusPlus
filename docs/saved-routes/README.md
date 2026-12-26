@@ -146,11 +146,30 @@ nearest point" would arrive at once, so it rides from the first point.
 
 ## Persistence
 
-`SavedRoutesStore` mirrors `NavigationStore`: a single versioned
-`Codable` payload (`SavedRoutesStore.v1`) in `UserDefaults`, CRUD that
-persists on every mutation, tolerant decode (falls back to empty rather
-than throwing). It's a **separate** store from `NavSettings` so a corrupt
-route library can't take the rider's Home/Work pins down with it.
+`SavedRoutesStore` keeps **one JSON file per route** in
+`Application Support/SavedRoutes/<route id>.json`: the route and its
+`position` in the library (the order is not that of `createdAt`). Long
+tracks are too big for `UserDefaults`.
+
+- Every change writes that one file before the call returns (atomically,
+  then read back), so a save survives the app being killed right after it.
+  If the write fails (full disk) the rider is told, the route stays in the
+  list, and the next change writes it again.
+- A file that can't be decoded costs only its own route. It is logged, left
+  on disk and never overwritten.
+
+**Upgrade from 2.0.0 build 2 and older.** The library was one value in
+`UserDefaults` (`SavedRoutesStore.v1`). On launch each of its routes is
+copied to a file, and only when all of them are written is the value itself
+copied to `SavedRoutes/v1-migrated.json`, which marks it as done. Until then
+the rider sees all routes and the next launch carries on (files that exist
+are kept, with their later edits). A route deleted in the app before the
+marker is written can come back once. The old value is never changed or
+deleted: it is the backup, and what build 2 shows after a downgrade.
+
+After a downgrade and back the value differs from the marker. Routes the
+older build added come in, ones it edited come in as a second route next to
+the current one, and ones it deleted stay.
 
 ## Files
 
@@ -159,7 +178,7 @@ route library can't take the rider's Home/Work pins down with it.
 | `Navigation/Models/SavedRoute.swift` | `SavedRoute` + `RoutePoint` + `RouteKind` (Codable) |
 | `Navigation/GPXParser.swift` | `GPXImporter` (SAX) + `GPXGeometry` (haversine, RDP, validity) |
 | `RideStats/GPXExporter.swift` | GPX 1.1 export of a saved route (detail view → *Export as GPX*) |
-| `Navigation/SavedRoutesStore.swift` | persisted library, CRUD |
+| `Navigation/SavedRoutesStore.swift` | library on disk (one file per route), CRUD, take-over of the old `UserDefaults` value |
 | `Navigation/RouteStartPlanner.swift` | pure first/nearest decision logic |
 | `UI/Navigation/SavedRoutesListView.swift` | library list + `.fileImporter` |
 | `UI/Navigation/SavedRouteDetailView.swift` | preview / rename / edit points / delete / start |
@@ -182,6 +201,10 @@ build on a Mac):
   tolerance (namespaces, bad coords, name fallback), full-trace distance,
   start-mode analyze + navigable-point truncation, and preview bounding
   span (center, padding, min-span clamp, order-independence).
+- `tools/fake_dash/tests/test_saved_routes_migration.py` — the take-over
+  from `UserDefaults` with a kill or a full disk at every single write, an
+  unreadable route, a downgrade and back. The same cases run on the real
+  store in `SavedRoutesStorageTests` (`SavedRouteFromPlanTests.swift`).
 
 ```
 make fake-dash-test          # on the host (pip install -e "tools/fake_dash[dev]")

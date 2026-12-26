@@ -348,6 +348,45 @@ final class RoutingService {
             throw RoutingError.legComputationFailed(legIndices: failedNow)
         }
     }
+
+    /// For a ride Google can't guide any further: asks Apple for each leg of
+    /// `plan` that has no route, in order, and stops at the first it gets none
+    /// for, saying which and why (`recompute` reports one error for the whole
+    /// plan, a closed road before anything else). nil: every leg has a route,
+    /// or the ride moved on (`isStillLive`).
+    func routeMissingLegsOnApple(_ plan: PlannedRoute, preferences: RoutePreferences, timeout: TimeInterval,
+                                 isStillLive: @MainActor () -> Bool) async -> (leg: Int, gap: AppleLegGap)? {
+        for (i, leg) in plan.legs.enumerated() where !leg.isComputed {
+            guard let from = plan.waypoint(id: leg.fromWaypointId),
+                  let to = plan.waypoint(id: leg.toWaypointId) else { return (i, .noRoute) }
+            do {
+                let options = try await calculateLeg(from: from, to: to, preferences: preferences,
+                                                     timeout: timeout, provider: .apple)
+                guard isStillLive() else { return nil }
+                guard !options.isEmpty else { return (i, .noRoute) }
+                plan.setOptions(options, forLegIndex: i)
+            } catch RoutingError.onlyRoadsClosedToMotorcycles {
+                return (i, .closedToMotorcycles)
+            } catch let e as MKError where e.code == .directionsNotFound || e.code == .placemarkNotFound {
+                log.error("Apple leg \(i): \(e.localizedDescription, privacy: .public)")
+                return (i, .noRoute)
+            } catch {
+                log.error("Apple leg \(i): \(error.localizedDescription, privacy: .public)")
+                return (i, .unanswered)
+            }
+        }
+        return nil
+    }
+}
+
+/// Why a leg has no Apple route (`RoutingService.routeMissingLegsOnApple`).
+nonisolated enum AppleLegGap: Equatable {
+    /// No signal, a timeout, too many requests: ask again.
+    case unanswered
+    /// Apple knows of none.
+    case noRoute
+    /// Every route uses a road closed to motorcycles.
+    case closedToMotorcycles
 }
 
 /// Result slot for `RoutingService.calculate(_:timeout:)`: the first of

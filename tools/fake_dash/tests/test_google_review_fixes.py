@@ -41,11 +41,13 @@ def test_allowance_of_an_earlier_period_is_not_spent():
     assert "var exhausted: Bool { spentNow >=" in pro
 
 
-def test_a_failed_google_route_retries_without_the_token_then_tells_the_rider():
+def test_a_failed_google_route_retries_without_the_token_then_goes_to_apple():
+    # The rules themselves: test_google_dead_zone.py.
     g = _src("Navigation", "GoogleGuidance.swift")
     body = decl_body(g, "private func routeSet(")
-    assert "routeToken: nil, twoWheeler: p.twoWheeler)" in body
-    assert "fail(" in body
+    no_token = body[body.index("case .tryWithoutToken:"):body.index("case .useApple(")]
+    assert no_token.index("pending?.token = nil") < no_token.index("request()")
+    assert "goOnWithApple(\"Google has no route to" in body[body.index("case .useApple("):]
     nav = decl_body(g, "func navigatorDidChangeRoute(")
     assert nav.index("guard let path") < nav.index("self.awaitingFirstRoute = false")
 

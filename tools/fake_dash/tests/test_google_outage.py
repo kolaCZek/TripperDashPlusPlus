@@ -43,23 +43,28 @@ def test_planning_and_search_fall_back_to_apple_on_a_refusal():
 def test_a_refused_ride_goes_on_with_apple_not_a_line_without_turns():
     src = _src("Navigation", "GoogleGuidance.swift")
     gg = decl_body(src, "private func routeSet(")
-    refused = gg[:gg.index("guard status != .canceled")]
-    assert "guard status != .quotaExceeded, status != .apiKeyNotAuthorized else {" in refused
-    assert "GoogleMaps.pause()" in refused and "handOverToApple()" in refused
-    assert "route(to:" not in refused                                    # no token-less retry on Google
+    refused = gg[gg.index("if googleRefused {"):]
+    refused = refused[:refused.index("} else {")]
+    assert "GoogleMaps.pause()" in refused and "goOnWithApple(nil)" in refused
+    assert "request()" not in refused                                    # no token-less retry on Google
+    assert "handOverToApple()" in decl_body(src, "private func goOnWithApple(")
     # counted once, in the SDK's completion before the weak self, never for a refusal
     charge = "Pro.shared.charge(GoogleMaps.navigationDestinationCredits)"
     assert src.count(charge) == 1 and charge not in gg
-    route = decl_body(src, "func route(to destination")
+    route = decl_body(src, "private func request()")
     done = route[route.index("let done = {"):route.index("self?.routeSet(")]
-    assert "if status != .quotaExceeded, status != .apiKeyNotAuthorized {" in done and charge in done
+    assert done.index("if GoogleRouteAnswer.isCharged(") < done.index(charge)
     an = _src("Navigation", "ActiveNavigator.swift")
     nav = decl_body(an, "func handOverToApple(")
-    assert nav.index("endGoogleGuidance()") < nav.index("routingService.recompute(")   # Apple is the engine
-    # a skip during the recompute may have started Google again: then the Apple plan must not land
-    assert "guard self.plan === plan, currentLegIndex == leg, !isGoogleGuided else { return }" in nav
-    assert nav.index("let leg = currentLegIndex") < nav.index("await AppStatus.shared.routingService")
-    assert nav.index("!isGoogleGuided else") < nav.index("replacePlan(apple)")
+    ask = nav.index("await AppStatus.shared.routingService.routeMissingLegsOnApple(")
+    assert nav.index("endGoogleGuidance()") < ask                        # Apple is the engine
+    # a skip during the request may have started Google again: then the Apple plan must not land
+    live = nav[nav.index("let isLive:"):nav.index("while isLive() {")]
+    for c in ("self.isNavigating", "!self.hasArrived", "self.plan === plan",
+              "self.currentLegIndex == leg", "!self.isGoogleGuided"):
+        assert c in live, c
+    assert nav.index("let leg = currentLegIndex") < ask
+    assert ask < nav.index("guard isLive() else { return }") < nav.index("replacePlan(apple)")
     assert "showNotice(" in nav[nav.index("replacePlan(apple)"):]
     # a Google "rerouting" left set would make replacePlan refuse the Apple plan
     assert nav.index("isRerouting = false") < nav.index("replacePlan(apple)")

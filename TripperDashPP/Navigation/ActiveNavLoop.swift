@@ -296,6 +296,9 @@ final class ActiveNavLoop {
         // happens below.
         let distSecond: Double = nav.distanceToSecondNextStep
         let isRerouting: Bool = nav.isRerouting
+        // No route to guide on yet: shown and spoken like a reroute, but the
+        // line drawn on the dash still stands, so its cameras are announced.
+        let recalculating = isRerouting || nav.isAwaitingRoute
 
         // The upcoming maneuver (text-family + geometry-direction) resolved
         // by the navigator. While a reroute is in flight the upcoming step
@@ -539,7 +542,7 @@ final class ActiveNavLoop {
             maneuverText: roadName,
             remainingMeters: distTotal,
             progress: nav.rideProgressFraction,
-            isRerouting: isRerouting,
+            isRerouting: recalculating,
             destinationName: nav.editedDestinationName,
             imperial: settings.units == .imperial,
             is24Hour: settings.is24Hour
@@ -604,7 +607,7 @@ final class ActiveNavLoop {
         //     `voice` is a shared @MainActor sink; the phrase + "when to
         //     speak" decisions are pure (VoicePhrase / VoicePromptScheduler)
         //     and unit-tested off-device.
-        emitVoice(kind: kind, distNext: distNext, isRerouting: isRerouting,
+        emitVoice(kind: kind, distNext: distNext, isRerouting: recalculating,
                   isWrongWay: nav.isWrongWay, maneuverNode: maneuverNode)
 
         // Route recalculated or swapped → end the average-speed section and

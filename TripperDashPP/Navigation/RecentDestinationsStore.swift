@@ -5,7 +5,7 @@
 //  feat/search-history — main-actor owner of the recent-search list shown
 //  in the destination search sheet before the rider types anything.
 //
-//  Mirrors SavedRoutesStore's shape: a Codable payload under a single
+//  Mirrors NavigationStore's shape: a Codable payload under a single
 //  versioned UserDefaults key, tolerant decode that falls back to empty,
 //  persistence on every mutation. Kept separate from NavigationStore so the
 //  hot favorites/prefs blob stays small and a corrupt history can't take the

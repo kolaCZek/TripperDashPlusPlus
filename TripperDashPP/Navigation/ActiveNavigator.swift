@@ -63,6 +63,10 @@ final class ActiveNavigator {
     private var googleRouteEpoch = 0
     /// The current Google leg's line.
     private var googleRouteLine: MKPolyline?
+    /// A ride with no route to guide on for now: Google can't start the leg
+    /// without signal, or Apple is being asked in its place. The dash shows
+    /// "recalculating" instead of "straight, 0 m".
+    private(set) var isAwaitingRoute = false
 
     /// The destination we set out for.
     private(set) var destination: Destination?
@@ -247,6 +251,7 @@ final class ActiveNavigator {
     /// `isWrongWay`. `nil` only in the pre-first-fix transient when no
     /// arriving step is known yet.
     var upcomingManeuver: ManeuverKind? {
+        if isAwaitingRoute { return .recalculating }
         if let googleStep { return googleStep.maneuver }
         guard let arriving = stepBeforeNext else { return nil }
         if isWrongWay, let here = currentCoordinate {
@@ -284,6 +289,7 @@ final class ActiveNavigator {
     /// arriving step's `.instructions` (the turn at the end of the leg the
     /// rider is on), NOT `nextStep`'s (which is one maneuver further on).
     var upcomingInstructions: String? {
+        if isAwaitingRoute { return "No route yet, retrying" }
         if let googleStep { return googleStep.instructions }
         return isWrongWay ? "Make a U-turn" : stepBeforeNext?.instructions
     }
@@ -818,6 +824,7 @@ final class ActiveNavigator {
     /// `isNavigating` or fire `onActiveRouteChanged` — the caller owns
     /// those so it can order them correctly.
     private func seed(route: MKRoute, destination: Destination) {
+        self.isAwaitingRoute = false
         self.activeRoute = route
         self.destination = destination
         self.lastSegmentIndex = 0
@@ -859,9 +866,51 @@ final class ActiveNavigator {
         refreshAlternatives()
     }
 
-    /// Google refused this ride's guidance (its quota or the key): the rest
-    /// of the ride is routed on Apple, from here, instead of riding a line
-    /// with no turns. `MapProvider.current` is Apple once guidance ends.
+    /// Still no route to guide on: say so on the dash (every time), on the
+    /// phone when it starts.
+    func noRouteYet(_ text: String = "No route yet, retrying") {
+        guard isNavigating, !hasArrived else { return }
+        if !isAwaitingRoute { AppStatus.shared.showNotice("No route yet. The app keeps trying.") }
+        isAwaitingRoute = true
+        AppStatus.shared.mapViewSource.showNotice(DashNotice(text: text, level: .warning, duration: 5))
+    }
+
+    /// Google has the leg's route after all.
+    func routeFound() {
+        isAwaitingRoute = false
+    }
+
+    /// Pause between two rounds of asking Apple during a handover.
+    private static let handoverRetrySeconds = 10.0
+    /// How far the rider must get before a leg Apple has no route for is
+    /// asked for again: from the same place the answer is the same.
+    private static let handoverRetryMeters: CLLocationDistance = 1000
+
+    /// What a handover does about a leg Apple gave no route for.
+    nonisolated enum HandoverStep: Equatable {
+        case retry
+        /// Ride as far as Apple can route: up to the start of that leg.
+        case shorten
+        /// Not even the first leg: nothing to shorten to.
+        case retryAfterMoving
+    }
+
+    /// `leg` is the first one without a route; `rounds` how many in a row
+    /// ended with Apple knowing no route for it. A closed road is Apple's
+    /// answer; "no route" is believed the third time (it may just be offline).
+    nonisolated static func handoverStep(for gap: AppleLegGap, leg: Int, rounds: Int) -> HandoverStep {
+        switch gap {
+        case .unanswered: return .retry
+        case .noRoute where rounds < 3: return .retry
+        case .noRoute, .closedToMotorcycles: return leg > 0 ? .shorten : .retryAfterMoving
+        }
+    }
+
+    /// Google can't guide this ride (its quota, the key, no session, no
+    /// route): the rest of it is routed on Apple, from here, instead of
+    /// riding a line with no turns. `MapProvider.current` is Apple once
+    /// guidance ends. Keeps asking until Apple has a route or the ride
+    /// changes (stop, skipped or edited stop).
     func handOverToApple() async {
         guard isNavigating, isGoogleGuided, let plan, plan.legs.indices.contains(currentLegIndex) else { return }
         let legStart = plan.waypoint(id: plan.legs[currentLegIndex].fromWaypointId)?.coordinate
@@ -869,23 +918,60 @@ final class ActiveNavigator {
               let wps = PlannedRoute.replacementWaypoints(
                 currentLocation: here, stops: PlannedRoute.remainingStops(of: plan, fromLegIndex: currentLegIndex))
         else { return }
-        log.info("Google refused guidance: the ride goes on with Apple")
+        log.info("No Google guidance: the ride goes on with Apple")
         let leg = currentLegIndex
         endGoogleGuidance()
         isRerouting = false
+        isAwaitingRoute = true
         let apple = PlannedRoute(waypoints: wps)
-        do {
-            try await AppStatus.shared.routingService.recompute(
-                apple, dirtyLegIndices: apple.allLegIndices,
-                preferences: AppStatus.shared.navigationStore.routePreferences,
-                timeout: Self.routeRequestTimeout, isStillLive: { [weak self] in self?.plan === plan })
-        } catch {
-            log.error("Apple route after Google refused: \(error.localizedDescription, privacy: .public)")
+        apple.isTrack = plan.isTrack
+        // False once the rider stopped, changed or skipped (a skip may have
+        // started Google again): checked after every wait.
+        let isLive: @MainActor () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return self.isNavigating && !self.hasArrived && self.plan === plan
+                && self.currentLegIndex == leg && !self.isGoogleGuided
         }
-        // The rider stopped, changed or skipped meanwhile (a skip may have started Google again).
-        guard self.plan === plan, currentLegIndex == leg, !isGoogleGuided else { return }
-        if !(await replacePlan(apple)) {
-            AppStatus.shared.showNotice("Google Maps isn't available and Apple Maps couldn't find a route. Stop and start the ride again.")
+        var rounds = 0
+        while isLive() {
+            // The first leg starts at the rider: an earlier round's is stale.
+            apple.setOptions([], forLegIndex: 0)
+            let from = AppStatus.shared.locationService.lastFix?.coordinate ?? here
+            let result = await AppStatus.shared.routingService.routeMissingLegsOnApple(
+                apple, preferences: AppStatus.shared.navigationStore.routePreferences,
+                timeout: Self.routeRequestTimeout, isStillLive: isLive)
+            guard isLive() else { return }
+            guard let missing = result else {
+                if await replacePlan(apple) { return }
+                try? await Task.sleep(for: .seconds(Self.handoverRetrySeconds))
+                continue
+            }
+            rounds = missing.gap == .noRoute ? rounds + 1 : 0
+            switch Self.handoverStep(for: missing.gap, leg: missing.leg, rounds: rounds) {
+            case .retry:
+                noRouteYet()
+            case .shorten:
+                let part = PlannedRoute(waypoints: Array(apple.waypoints.prefix(missing.leg + 1)))
+                part.isTrack = apple.isTrack
+                PlannedRoute.carryComputedLegs(from: apple, into: part)
+                let end = part.waypoints.last?.name ?? "the last stop"
+                log.error("Apple has no route past \(end, privacy: .public): the ride ends there")
+                AppStatus.shared.showNotice("Apple Maps has no route past \(end) that a motorcycle may use, so the ride now ends there.")
+                AppStatus.shared.mapViewSource.showNotice(
+                    DashNotice(text: "Route now ends at \(end.prefix(24))", level: .warning, duration: 10))
+                if await replacePlan(part) { return }
+            case .retryAfterMoving:
+                let stop = apple.waypoints[1].name
+                log.error("Apple has no route to \(stop, privacy: .public) from here")
+                noRouteYet("No route to \(stop.prefix(24))")
+                AppStatus.shared.showNotice("Apple Maps has no route to \(stop) that a motorcycle may use. Remove that stop on the dash, or stop the ride.")
+                while isLive(), PolylineMath.haversine(
+                    from, AppStatus.shared.locationService.lastFix?.coordinate ?? from) < Self.handoverRetryMeters {
+                    try? await Task.sleep(for: .seconds(Self.handoverRetrySeconds))
+                }
+                continue
+            }
+            try? await Task.sleep(for: .seconds(Self.handoverRetrySeconds))
         }
     }
 
@@ -906,6 +992,7 @@ final class ActiveNavigator {
         self.lastSegmentIndex = 0
         self.isOffRoute = false
         self.isRerouting = false
+        self.isAwaitingRoute = false
         self.googleStep = nil
         self.stepBeforeNext = nil
         self.nextStep = nil
@@ -1082,6 +1169,7 @@ final class ActiveNavigator {
         self.isNavigating = false
         endGoogleGuidance()
         self.isRerouting = false
+        self.isAwaitingRoute = false
         self.activeRoute = nil
         self.destination = nil
         self.remainingDistance = 0
@@ -1163,7 +1251,14 @@ final class ActiveNavigator {
             lastSegmentIndex = segIdx
             return
         }
-        guard isNavigating, let route = activeRoute else { return }
+        guard isNavigating else { return }
+        guard let route = activeRoute else {
+            // Between Google and Apple: no line, but the ride goes on.
+            currentCoordinate = fix.coordinate
+            if let course = fix.usableCourse { travelCourse = (course, .now) }
+            appendBreadcrumb(fix.coordinate)
+            return
+        }
         let coord = fix.coordinate
         let previousCoordinate = self.currentCoordinate
         self.currentCoordinate = coord

@@ -175,4 +175,76 @@ struct GoogleMapsTests {
         // ... but the whole signed year has its own key and cap.
         #expect(Pro.yearlyMonths * Pro.Plan.yearly.allowance > Pro.Plan.yearly.allowance)
     }
+
+    @Test func noSignalIsTriedAgainAndNeverEndsTheLeg() {
+        // GMSRouteStatus: 3 network error, 9 location unavailable.
+        for token in [true, false] {
+            for status in [3, 9] {
+                #expect(GoogleRouteAnswer.of(status: status, offline: false, hasToken: token, unclearTries: 99)
+                        == .tryAgain(unclear: false))
+            }
+            // Another status, but iOS says the request never got out.
+            for status in [nil, 0, 2, 6] as [Int?] {
+                #expect(GoogleRouteAnswer.of(status: status, offline: true, hasToken: token, unclearTries: 99)
+                        == .tryAgain(unclear: false))
+            }
+        }
+    }
+
+    @Test func whatGoogleCannotRouteGoesToAppleInsteadOfLooping() {
+        // 2 no route found, 0 internal, 7/8/10 waypoints, 11 travel mode, 42 unknown.
+        for status in [0, 2, 7, 8, 10, 11, 42] {
+            #expect(GoogleRouteAnswer.of(status: status, offline: false, hasToken: true, unclearTries: 0) == .tryWithoutToken)
+            #expect(GoogleRouteAnswer.of(status: status, offline: false, hasToken: false, unclearTries: 0)
+                    == .useApple(googleRefused: false))
+        }
+        // Google's own refusal: 4 quota, 5 key.
+        for status in [4, 5] {
+            #expect(GoogleRouteAnswer.of(status: status, offline: false, hasToken: true, unclearTries: 0)
+                    == .useApple(googleRefused: true))
+        }
+        // An answer that says nothing is tried again, but not forever.
+        for status in [nil, 6] as [Int?] {
+            #expect(GoogleRouteAnswer.of(status: status, offline: false, hasToken: true, unclearTries: 0)
+                    == .tryAgain(unclear: true))
+            #expect(GoogleRouteAnswer.of(status: status, offline: false, hasToken: true,
+                                         unclearTries: GoogleRouteAnswer.maxUnclearTries)
+                    == .useApple(googleRefused: false))
+        }
+        #expect(GoogleRouteAnswer.of(status: 1, offline: false, hasToken: true, unclearTries: 0) == .guide)
+    }
+
+    @Test func onlyWhatGoogleAnsweredCountsAgainstTheAllowance() {
+        for status in [1, 2, 0, 10] {
+            #expect(GoogleRouteAnswer.isCharged(status: status, offline: false, isRetry: false))
+            #expect(GoogleRouteAnswer.isCharged(status: status, offline: false, isRetry: true))
+        }
+        for status in [nil, 3, 4, 5, 9] as [Int?] {
+            #expect(!GoogleRouteAnswer.isCharged(status: status, offline: false, isRetry: false))
+        }
+        #expect(!GoogleRouteAnswer.isCharged(status: 0, offline: true, isRetry: false))
+        // Canceled: sent and dropped by us, unless there was no signal to send it with.
+        #expect(GoogleRouteAnswer.isCharged(status: 6, offline: false, isRetry: false))
+        #expect(!GoogleRouteAnswer.isCharged(status: 6, offline: false, isRetry: true))
+    }
+
+    @Test func iosNetworkErrorIsFoundUnderTheSdksOwn() {
+        let offline = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+        let wrapped = NSError(domain: "com.google.sdk", code: 1, userInfo: [NSUnderlyingErrorKey: offline])
+        #expect(GoogleRouteAnswer.isConnectionFailure(offline))
+        #expect(GoogleRouteAnswer.isConnectionFailure(wrapped))
+        #expect(!GoogleRouteAnswer.isConnectionFailure(NSError(domain: "com.google.sdk", code: 1)))
+        #expect(!GoogleRouteAnswer.isConnectionFailure(nil))
+    }
+
+    @Test func aHandoverToAppleRetriesShortensOrWaitsForTheRiderToMove() {
+        for leg in [0, 2] {   // a dead zone never costs a stop
+            #expect(ActiveNavigator.handoverStep(for: .unanswered, leg: leg, rounds: 99) == .retry)
+        }
+        #expect(ActiveNavigator.handoverStep(for: .noRoute, leg: 1, rounds: 2) == .retry)
+        #expect(ActiveNavigator.handoverStep(for: .noRoute, leg: 1, rounds: 3) == .shorten)
+        #expect(ActiveNavigator.handoverStep(for: .noRoute, leg: 0, rounds: 3) == .retryAfterMoving)
+        #expect(ActiveNavigator.handoverStep(for: .closedToMotorcycles, leg: 2, rounds: 0) == .shorten)
+        #expect(ActiveNavigator.handoverStep(for: .closedToMotorcycles, leg: 0, rounds: 0) == .retryAfterMoving)
+    }
 }
