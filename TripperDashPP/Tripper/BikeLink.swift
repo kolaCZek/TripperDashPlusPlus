@@ -1501,6 +1501,7 @@ final class BikeLink {
             guard let self else { return }
             self.log.info("Inbound loop started — waiting for bike → phone segments")
             var packetCount: UInt64 = 0
+            var undecodable: UInt64 = 0
             for await packet in socket.inbound {
                 packetCount &+= 1
                 #if DEBUG
@@ -1509,14 +1510,15 @@ final class BikeLink {
                 #endif
                 let segs = K1GPacket.decode(packet)
                 if segs.isEmpty {
-                    #if DEBUG
-                    // Promote the "nothing decoded" case to .info WITH the bytes:
-                    // if the dash's button frame doesn't match our K1G decoder,
-                    // this is the line that reveals its true shape.
-                    self.log.info("RX packet #\(packetCount, privacy: .public): \(packet.count, privacy: .public) B, NO decodable segments — bytes: \(packet.prefix(64).hexString, privacy: .public)")
-                    #else
-                    self.log.debug("RX packet #\(packetCount): \(packet.count) B, no decodable segments")
-                    #endif
+                    // At .info in every build, WITH the bytes: if the dash's
+                    // button frame doesn't match our K1G decoder, this is the
+                    // line that reveals its true shape. The first few per
+                    // connection only, and just the envelope and first TLV
+                    // header, never a payload that could hold a name.
+                    undecodable &+= 1
+                    if undecodable <= 5 {
+                        self.log.info("RX packet #\(packetCount, privacy: .public): \(packet.count, privacy: .public) B, NO decodable segments — first bytes: \(packet.prefix(12).hexString, privacy: .public)")
+                    }
                     continue
                 }
                 for seg in segs {
@@ -1550,7 +1552,7 @@ final class BikeLink {
                     }
                 }
             }
-            self.log.info("Inbound loop ended (received \(packetCount) packets)")
+            self.log.info("Inbound loop ended (received \(packetCount) packets, \(undecodable) undecodable)")
         }
     }
 

@@ -915,7 +915,7 @@ struct MapPickerView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 if plan.isComputed {
-                    Text("\(plan.totalDistanceDisplay) · \(plan.totalTravelTimeDisplay)")
+                    Text("\(status.dashNavSettings.distanceText(meters: plan.totalDistanceMeters)) · \(plan.totalTravelTimeDisplay)")
                         .font(.subheadline.weight(.medium))
                 }
             }

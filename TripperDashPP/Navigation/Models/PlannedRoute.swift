@@ -164,14 +164,6 @@ final class PlannedRoute {
         return "\(m) min"
     }
 
-    /// "62 km" / "850 m" across all stops.
-    var totalDistanceDisplay: String {
-        let m = totalDistanceMeters
-        if m < 1000 { return String(format: "%.0f m", m) }
-        if m < 10_000 { return String(format: "%.1f km", m / 1000) }
-        return String(format: "%.0f km", m / 1000)
-    }
-
     // MARK: - Selection (no recompute)
 
     /// Select alternative `optionIndex` for `legIndex`. Out-of-range

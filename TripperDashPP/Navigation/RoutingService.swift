@@ -477,14 +477,6 @@ struct RouteOption: Identifiable, Equatable {
     var advisoryNotices: [String] { route?.advisoryNotices ?? google?.warnings ?? [] }
     var coordinates: [CLLocationCoordinate2D] { route?.polyline.coordinateList() ?? google?.coordinates ?? [] }
 
-    /// "62 km" / "850 m"
-    var distanceDisplay: String {
-        let m = distanceMeters
-        if m < 1000 { return String(format: "%.0f m", m) }
-        if m < 10_000 { return String(format: "%.1f km", m / 1000) }
-        return String(format: "%.0f km", m / 1000)
-    }
-
     /// "1 h 12 min" / "32 min"
     var travelTimeDisplay: String {
         let total = Int(travelTime)

@@ -509,6 +509,13 @@ final class DashNavSettings {
         return useCommaDecimal ? s.replacingOccurrences(of: ".", with: ",") : s
     }
 
+    /// The same text in the rider's units and decimal separator: route and
+    /// leg lengths in the planner, so they read like the HUD's distance.
+    func distanceText(meters m: Double) -> String {
+        Self.wireDistanceText(meters: m, imperial: units == .imperial,
+                              useCommaDecimal: decimalSeparator == .comma)
+    }
+
     /// Wire byte for the primary distance TLV (`05 06`).
     /// 0x10 = km/10ths, 0x20 = mi/10ths, 0x30 = metres, 0x50 = feet.
     /// Chosen based on `units` AND distance magnitude — short distances

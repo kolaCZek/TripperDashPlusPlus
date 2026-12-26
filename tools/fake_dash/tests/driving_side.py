@@ -55,19 +55,43 @@ LEFT_HAND_REGIONS: list[GeoBox] = [
     GeoBox(-47.5, -33.0, 166.0, 179.2),
     # Indian subcontinent: India, Pakistan, Bangladesh, Nepal, Bhutan.
     GeoBox(6.5, 37.1, 62.0, 92.8),
+    # North-east India, stepped along the Myanmar and Tibet borders.
+    GeoBox(21.9, 23.8, 92.8, 93.35),
+    GeoBox(23.8, 24.8, 92.8, 94.35),
+    GeoBox(24.8, 25.8, 92.8, 94.65),
+    GeoBox(25.8, 27.0, 92.8, 95.3),
+    GeoBox(27.0, 28.3, 92.8, 97.1),
+    GeoBox(28.3, 28.9, 92.8, 96.4),
+    # Hong Kong.
+    GeoBox(22.15, 22.42, 113.83, 114.42),
+    GeoBox(22.42, 22.505, 113.96, 114.35),
+    # Macau.
+    GeoBox(22.17, 22.214, 113.533, 113.56),
+    GeoBox(22.108, 22.17, 113.548, 113.6),
     # Sri Lanka.
     GeoBox(5.8, 9.9, 79.6, 81.95),
-    # SE Asia LHT bloc: Thailand, Malaysia, Singapore, Indonesia,
-    # Brunei, East Timor.
-    GeoBox(-11.0, 20.5, 95.0, 119.5),
+    # SE Asia, south: Malaysia, Singapore, Brunei, western Indonesia.
+    GeoBox(-11.0, 7.5, 95.0, 119.5),
+    # SE Asia, north: Thailand.
+    GeoBox(7.5, 20.5, 95.0, 105.7),
+    # Eastern Indonesia, East Timor.
+    GeoBox(-11.0, 4.5, 119.5, 141.0),
     # Southern Africa: South Africa, Lesotho, Eswatini, Namibia,
     # Botswana, Zimbabwe, southern Mozambique.
     GeoBox(-35.0, -16.0, 11.0, 41.0),
     # Eastern Africa LHT: Zambia, Malawi, Tanzania, Kenya, Uganda,
     # northern Mozambique.
     GeoBox(-16.0, 5.2, 28.5, 42.0),
-    # Guyana (the only LHT country in mainland South America).
+    # Zambia west of that box.
+    GeoBox(-16.0, -13.0, 22.0, 28.5),
+    GeoBox(-13.0, -12.5, 24.0, 28.5),
+    GeoBox(-12.5, -12.3, 24.0, 27.9),
+    GeoBox(-12.3, -12.0, 24.0, 26.9),
+    # Guyana.
     GeoBox(1.0, 8.7, -61.5, -56.4),
+    # Suriname.
+    GeoBox(1.8, 5.45, -56.4, -54.5),
+    GeoBox(5.45, 6.1, -56.4, -54.045),
 ]
 
 

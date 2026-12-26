@@ -160,7 +160,20 @@ enum ManeuverKind: Equatable {
             return .roundabout(exit: exit, clockwise: drivingSide.roundaboutClockwise)
         }
 
-        if Keywords.isUTurn(s) {
+        // From here on a street name could still read as a family ("Turn
+        // right on Ferry Road"). With the angle known, only a keyword ahead
+        // of the left/right word counts; without it the whole text does — an
+        // arrival ("On the right, your destination") has no angle.
+        let turnKnown = geoTurn != nil
+        // A route that turns back is a U-turn wherever the text says so
+        // ("Make a left U-turn").
+        let turnsBack: Bool
+        switch geoTurn {
+        case .sharpLeft, .sharpRight, .uTurnLeft, .uTurnRight: turnsBack = true
+        default: turnsBack = false
+        }
+
+        if Keywords.isUTurn(s, beforeDirection: turnKnown && !turnsBack) {
             // Resolve side geometrically when we can; default to the
             // driving-side convention (left U-turn in right-hand traffic,
             // right U-turn in left-hand traffic) when the angle is unavailable.
@@ -186,8 +199,8 @@ enum ManeuverKind: Equatable {
                                  textDefault: .exitRight, instruction: s)
         }
 
-        if Keywords.isFerry(s)    { return .ferry }
-        if Keywords.isRailroad(s) { return .railroad }
+        if Keywords.isFerry(s, beforeDirection: turnKnown)    { return .ferry }
+        if Keywords.isRailroad(s, beforeDirection: turnKnown) { return .railroad }
         // "Arrive at destination" normally IS the maneuver — the ride ends
         // here, so the glyph must say so.
         //
@@ -200,7 +213,7 @@ enum ManeuverKind: Equatable {
         // the real turn glyph. Guarded on a departing step existing, because
         // without one there is no angle to compute and `.arrive` remains the
         // only honest answer.
-        if Keywords.isArrive(s) {
+        if Keywords.isArrive(s, beforeDirection: turnKnown) {
             if !(treatArriveAsTurn && departingStep != nil) { return .arrive }
         }
 

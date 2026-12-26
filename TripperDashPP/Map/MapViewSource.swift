@@ -448,6 +448,8 @@ final class MapViewSource: NSObject, FrameSource {
     /// `zoomBiasHoldSeconds` of no input the bias eases back to 1.0 so the
     /// map returns to fully-automatic framing on its own.
     private var lastZoomBiasNudge: Date?
+    /// Zoom presses are logged at most once a second, with their count.
+    private var zoomPressLog = LogThrottle(interval: 1)
 
     /// Multiplicative step per LEFT/RIGHT press (2× per nudge) so ONE press
     /// is a big, obvious zoom change — riders found ~40% (1.4) a click-fest
@@ -497,13 +499,13 @@ final class MapViewSource: NSObject, FrameSource {
         zoomOsd = (symbol: zoomIn ? "＋" : "－",
                    until: Date().addingTimeInterval(1.2),
                    atLimit: atLimit)
-        #if DEBUG
         // Final stage of the button pipeline: confirm the zoom actually moved
-        // (or was clamped). If the console shows the BikeLink "routing to
-        // onButton" line but NOT this one, the hook wiring is the break; if it
-        // shows this but the dash view doesn't change, the bias→render path is.
-        log.info("BTN zoom: \(zoomIn ? "IN" : "OUT", privacy: .public) bias \(before, format: .fixed(precision: 3), privacy: .public) → \(self.userZoomBias, format: .fixed(precision: 3), privacy: .public)\(atLimit ? " (AT LIMIT, no change)" : "", privacy: .public)")
-        #endif
+        // (or was clamped). In every build, for "the joystick doesn't zoom"
+        // (#321): BikeLink's "RX button" line WITHOUT this one means the hook
+        // wiring is the break; with it, the bias→render path is.
+        if let presses = zoomPressLog.hit(at: Date()) {
+            log.info("BTN zoom: \(zoomIn ? "IN" : "OUT", privacy: .public) bias \(before, format: .fixed(precision: 3), privacy: .public) → \(self.userZoomBias, format: .fixed(precision: 3), privacy: .public)\(atLimit ? " (AT LIMIT, no change)" : "", privacy: .public), presses since the last line: \(presses, privacy: .public)")
+        }
     }
 
     /// Ease the manual bias back toward 1.0 once the rider has stopped
@@ -516,6 +518,9 @@ final class MapViewSource: NSObject, FrameSource {
         if abs(userZoomBias - 1.0) < 0.01 {
             userZoomBias = 1.0
             lastZoomBiasNudge = nil
+            // Once per episode, so at most every `zoomBiasHoldSeconds`.
+            let presses = zoomPressLog.flush()
+            log.info("BTN zoom: back to automatic, presses since the last line: \(presses, privacy: .public)")
             return
         }
         userZoomBias += (1.0 - userZoomBias) * zoomBiasRevertFactor
@@ -1077,6 +1082,32 @@ final class MapViewSource: NSObject, FrameSource {
                 Task { @MainActor in await self.performPendingRebake() }
             }
         }
+    }
+}
+
+// MARK: - Log throttle
+
+/// Keeps a repeated event to one log line per `interval`, without losing
+/// how often it happened.
+nonisolated struct LogThrottle {
+    let interval: TimeInterval
+    private var lastLine: Date?
+    private var pending = 0
+
+    init(interval: TimeInterval) { self.interval = interval }
+
+    /// Count one event. Non-nil = write a line now, covering that many events.
+    mutating func hit(at now: Date) -> Int? {
+        pending += 1
+        if let lastLine, now.timeIntervalSince(lastLine) < interval { return nil }
+        lastLine = now
+        return flush()
+    }
+
+    /// Events no line has covered yet; clears them.
+    mutating func flush() -> Int {
+        defer { pending = 0 }
+        return pending
     }
 }
 

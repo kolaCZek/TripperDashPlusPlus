@@ -18,6 +18,9 @@
 import SwiftUI
 
 struct WaypointListView: View {
+    /// Units and decimal separator for the distances.
+    @Environment(AppStatus.self) private var status
+
     /// The live plan. Mutated in place; @Observable propagates to the
     /// map + totals.
     @Bindable var plan: PlannedRoute
@@ -55,7 +58,7 @@ struct WaypointListView: View {
                     Text("Stops")
                     Spacer()
                     if plan.isComputed {
-                        Text("\(plan.totalDistanceDisplay) · \(plan.totalTravelTimeDisplay)")
+                        Text("\(status.dashNavSettings.distanceText(meters: plan.totalDistanceMeters)) · \(plan.totalTravelTimeDisplay)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .textCase(nil)
@@ -152,7 +155,7 @@ struct WaypointListView: View {
                     }
                     Text(opt.travelTimeDisplay)
                     Text("·")
-                    Text(opt.distanceDisplay)
+                    Text(status.dashNavSettings.distanceText(meters: opt.distanceMeters))
                 }
                 .font(.caption2)
                 .foregroundStyle(.secondary)

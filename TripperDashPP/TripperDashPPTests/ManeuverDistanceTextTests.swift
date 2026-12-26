@@ -7,6 +7,8 @@
 //  the active-nav loop puts on the wire, in the unit the unit byte picks.
 //
 
+import CoreLocation
+import Foundation
 import Testing
 @testable import TripperDashPP
 
@@ -61,5 +63,106 @@ struct ManeuverDistanceTextTests {
             #expect(LiveActivityController.distanceText(meters: meters, imperial: imperial)
                     == DashNavSettings.maneuverDistanceText(meters: meters, imperial: imperial))
         }
+    }
+
+    /// The planner's route and leg lengths follow the rider's settings.
+    @MainActor @Test func plannerDistanceFollowsTheSettings() throws {
+        let defaults = try #require(UserDefaults(suiteName: "test.units.\(UUID().uuidString)"))
+        let settings = DashNavSettings(defaults: defaults)
+        settings.units = .imperial
+        settings.decimalSeparator = .period
+        #expect(settings.distanceText(meters: 100_000) == "62.1 mi")
+        settings.units = .metric
+        settings.decimalSeparator = .comma
+        #expect(settings.distanceText(meters: 12_345) == "12,3 km")
+        #expect(settings.distanceText(meters: 850) == "850 m")
+    }
+}
+
+/// A street name in the instruction must not change the maneuver family, and
+/// a real one must keep it. The Python suite has the full string tables.
+@MainActor
+struct ManeuverKeywordTests {
+
+    @Test(arguments: [
+        "skręć w lewo w zielona",
+        "turn right on ferry road",
+        "turn right onto railway street",
+        "biegen sie links ab auf promenadeplatz",
+        "gira a la derecha en retorno 5",
+        "skręć w prawo w rondowa",
+        "rechts abbiegen auf mergentheimer straße",
+        "turn left on rampart street",
+        "svolta a destra in via brescia",
+    ])
+    func streetNameIsNoManeuver(_ s: String) {
+        #expect(!Keywords.isRoundabout(s))
+        #expect(!Keywords.isUTurn(s, beforeDirection: true))
+        #expect(!Keywords.isMerge(s))
+        #expect(!Keywords.isExitRamp(s))
+        #expect(!Keywords.isFerry(s, beforeDirection: true))
+        #expect(!Keywords.isRailroad(s, beforeDirection: true))
+        #expect(!Keywords.isArrive(s, beforeDirection: true))
+    }
+
+    /// Every bounded pattern compiles and still finds its own word.
+    @Test func genuineManeuversStillMatch() {
+        for (token, _) in Keywords.bounded {
+            let all = Keywords.isRoundabout(token) || Keywords.isUTurn(token) || Keywords.isMerge(token)
+                || Keywords.isExitRamp(token) || Keywords.isFerry(token) || Keywords.isArrive(token)
+            #expect(all, "\(token) no longer matches")
+        }
+        #expect(Keywords.isRoundabout("turn right at the roundabout"))
+        #expect(Keywords.isMerge("keep left to merge onto a4"))
+        #expect(Keywords.isExitRamp("turn right onto the ramp"))
+        #expect(Keywords.isExitRamp("nehmen sie die autobahnrampe"))
+        #expect(Keywords.isFerry("continue onto the ferry", beforeDirection: true))
+        #expect(Keywords.isFerry("ta bilfergen til horten", beforeDirection: true))
+        #expect(Keywords.isArrive("ihr ziel liegt rechts", beforeDirection: true))
+        // An arrival has no turn angle, so its whole text counts.
+        #expect(Keywords.isArrive("rechts liegt ihr ziel"))
+    }
+
+    @Test func drivingSideAtRegionEdges() {
+        let places: [(name: String, lat: Double, lon: Double, left: Bool)] = [
+            ("Imphal", 24.81, 93.94, true),
+            ("Dibrugarh", 27.47, 94.91, true),
+            ("Hong Kong", 22.32, 114.17, true),
+            ("Macau", 22.20, 113.54, true),
+            ("Kudat", 6.88, 116.84, true),
+            ("Solwezi", -12.17, 26.39, true),
+            ("Paramaribo", 5.85, -55.20, true),
+            ("Putao", 27.33, 97.40, false),
+            ("Shenzhen", 22.54, 114.06, false),
+            ("Puerto Princesa", 9.74, 118.74, false),
+            ("Lubumbashi", -11.66, 27.48, false),
+            ("Saint-Laurent-du-Maroni", 5.50, -54.03, false),
+        ]
+        for place in places {
+            let side = DrivingSide.at(CLLocationCoordinate2D(latitude: place.lat, longitude: place.lon))
+            #expect(side.roundaboutClockwise == place.left, "\(place.name)")
+        }
+    }
+}
+
+/// Dash zoom presses: one log line a second at most, no press uncounted.
+struct LogThrottleTests {
+    @Test func oneLinePerIntervalWithTheCount() {
+        var throttle = LogThrottle(interval: 1)
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let first = throttle.hit(at: start)
+        let second = throttle.hit(at: start.addingTimeInterval(0.25))
+        let third = throttle.hit(at: start.addingTimeInterval(0.5))
+        let fourth = throttle.hit(at: start.addingTimeInterval(1))
+        let fifth = throttle.hit(at: start.addingTimeInterval(1.25))
+        let left = throttle.flush()
+        let none = throttle.flush()
+        #expect(first == 1)
+        #expect(second == nil)
+        #expect(third == nil)
+        #expect(fourth == 3)
+        #expect(fifth == nil)
+        #expect(left == 1)
+        #expect(none == 0)
     }
 }

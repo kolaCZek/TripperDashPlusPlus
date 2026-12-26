@@ -20,11 +20,12 @@ from pathlib import Path
 import pytest
 
 from tests.maneuver_keywords import (
-    ARRIVE, EXIT_RAMP, FERRY, LEFT_TOKENS, MERGE, RAILROAD, RIGHT_TOKENS,
+    ARRIVE, BOUNDED, EXIT_RAMP, FERRY, LEFT_TOKENS, MERGE, RAILROAD, RIGHT_TOKENS,
     ROUNDABOUT, SHARP_TOKENS, SLIGHT_TOKENS, U_TURN,
-    first_index, is_arrive, is_exit_ramp, is_ferry, is_merge, is_railroad,
+    classify, first_index, is_arrive, is_exit_ramp, is_ferry, is_merge, is_railroad,
     is_roundabout, is_u_turn, textual_turn,
 )
+from tests.swift_source import decl_body, strip_comments
 
 
 # ----------------------------------------------------------------------
@@ -158,6 +159,140 @@ def test_road_name_does_not_flip_direction():
 
 
 # ----------------------------------------------------------------------
+# Layer 1d — a street NAME must not change the maneuver family.
+# Each case: (instruction, turn read from the geometry); the result must be
+# that turn. Every one of these was another family with the substring match.
+# ----------------------------------------------------------------------
+
+STREET_NAME_STRINGS = [
+    # arrive
+    ("Skręć w lewo w Zielona", "left"),
+    ("Skręć w prawo w ul. Zielna", "right"),
+    ("Kontynuuj na Zielonogórska", "straight"),
+    ("Odbočte vpravo na Cílkova", "right"),
+    ("Pokračujte na Cílkova", "straight"),
+    ("Gire a la derecha en Calle Destino", "right"),
+    ("Turn left onto Destination Drive", "left"),
+    # ferry
+    ("Turn right onto Ferry Road", "right"),
+    ("Turn right on Ferry Road", "right"),
+    ("Continue onto Ferry Road", "straight"),
+    ("Biegen Sie links ab auf Promenadeplatz", "left"),
+    ("Weiter auf Promenadenstraße", "straight"),
+    ("Svolta a sinistra in Via Balsamo", "left"),
+    ("Continua su Viale Balsamo Crivelli", "straight"),
+    ("Odbočte vlevo na Přívozní", "left"),
+    ("Ta til høyre inn på Ferjeveien", "right"),
+    ("Fortsett på Fergeveien", "straight"),
+    ("Drej til højre ad Færgevej", "right"),
+    ("Käänny oikealle Lauttasaarentielle", "right"),
+    ("Jatka tietä Lauttasaarentie", "straight"),
+    # railroad
+    ("Turn left onto Railway Street", "left"),
+    ("Continue onto Railway Street", "straight"),
+    ("Turn left on Old Railroad Avenue", "left"),
+    # U-turn
+    ("Biegen Sie links ab auf Wendenstraße", "left"),
+    ("Weiter auf Wendenstraße", "straight"),
+    ("Gira a la derecha en Retorno 5", "right"),
+    # roundabout
+    ("Skręć w prawo w Rondowa", "right"),
+    ("Skręć w lewo w Rondelowa", "left"),
+    ("Vire à direita na Avenida Marechal Rondon", "right"),
+    ("Turn right onto Rotary Drive", "right"),
+    # merge
+    ("Rechts abbiegen auf Mergentheimer Straße", "right"),
+    ("Weiter auf Mergentheimer Straße", "straight"),
+    # exit / ramp
+    ("Turn left onto Rampart Street", "left"),
+    ("Turn left on Rampart Street", "left"),
+    ("Continue on Grampian Way", "straight"),
+    ("Svolta a destra in Via Brescia", "right"),
+    ("Continua su Via Brescia", "straight"),
+    ("Skręć w lewo w Zjazdowa", "left"),
+]
+
+
+@pytest.mark.parametrize("s,turn", STREET_NAME_STRINGS)
+def test_street_name_does_not_change_the_family(s, turn):
+    assert classify(s, turn) == turn
+
+
+# Genuine maneuvers keep their family, direction words and names included.
+GENUINE_STRINGS = [
+    ("Board the ferry", "straight", "ferry"),
+    ("Take the ferry to Calais", "right", "ferry"),
+    ("Continue onto the ferry", "straight", "ferry"),
+    ("Nehmen Sie die Fähre", "straight", "ferry"),
+    ("Wjedź na prom", "straight", "ferry"),
+    ("Płyń promem do Świnoujścia", "straight", "ferry"),
+    ("Najeďte na trajekt", "left", "ferry"),
+    ("Použijte přívoz", "straight", "ferry"),
+    ("Kjør om bord på fergen", "straight", "ferry"),
+    ("Ta bilfergen til Horten", "straight", "ferry"),
+    ("Kjør til ferjekaien", "straight", "ferry"),
+    ("Tag færgen", "straight", "ferry"),
+    ("Aja lauttaan", "straight", "ferry"),
+    ("Embarque na balsa", "straight", "ferry"),
+    ("Cross the level crossing, then turn left", "left", "railroad"),
+    ("At the roundabout, take the 2nd exit onto Ferry Road", "right", "roundabout"),
+    ("Turn right at the roundabout", "right", "roundabout"),
+    ("Exit the roundabout onto Rampart Street", "right", "roundabout"),
+    ("Na rondzie skręć w prawo", "right", "roundabout"),
+    ("Wjedź na rondo", "slightRight", "roundabout"),
+    ("Ta den andra avfarten i rondellen", "right", "roundabout"),
+    ("Tournez à gauche au rond-point", "left", "roundabout"),
+    ("Merge onto I-280 South", "slightLeft", "merge"),
+    ("Keep left to merge onto A4", "slightLeft", "merge"),
+    ("Flett inn på E6", "slightLeft", "merge"),
+    ("Take the ramp onto I-280", "slightRight", "exit"),
+    ("Turn right onto the ramp", "right", "exit"),
+    ("Keep right to take exit 12", "slightRight", "exit"),
+    ("Nehmen Sie die Autobahnrampe", "slightRight", "exit"),
+    ("Prendi la rampa", "slightRight", "exit"),
+    ("Kjør på rampen", "slightRight", "exit"),
+    ("Mantieni la destra ed esci", "slightRight", "exit"),
+    ("Zjedź zjazdem 12", "slightRight", "exit"),
+    ("Bitte wenden", "uTurnLeft", "uTurn"),
+    ("Make a left U-turn", "uTurnLeft", "uTurn"),
+    ("Vire à esquerda no retorno", "sharpLeft", "uTurn"),
+    # Arrivals: the last step has no outgoing leg, so no angle.
+    ("Arrive at your destination on the left", None, "arrive"),
+    ("On the right, your destination", None, "arrive"),
+    ("Ihr Ziel liegt rechts", None, "arrive"),
+    ("Rechts liegt Ihr Ziel", None, "arrive"),
+    ("Sie haben Ihr Reiseziel erreicht", None, "arrive"),
+    ("Vlevo je cíl vaší cesty", None, "arrive"),
+    ("Dorazili jste do cíle", None, "arrive"),
+    ("À droite se trouve votre destination", None, "arrive"),
+]
+
+
+@pytest.mark.parametrize("s,turn,family", GENUINE_STRINGS)
+def test_genuine_maneuver_keeps_its_family(s, turn, family):
+    assert classify(s, turn) == family
+
+
+def test_swift_classify_has_the_mirrored_order_and_arguments():
+    src = (_models_dir() / "ManeuverIcon.swift").read_text(encoding="utf-8")
+    body = strip_comments(decl_body(src, "static func classify(arrivingStep:"))
+    steps = [
+        "if Keywords.isRoundabout(s) {",
+        "let turnKnown = geoTurn != nil",
+        "case .sharpLeft, .sharpRight, .uTurnLeft, .uTurnRight: turnsBack = true",
+        "if Keywords.isUTurn(s, beforeDirection: turnKnown && !turnsBack) {",
+        "if Keywords.isMerge(s) {",
+        "if Keywords.isExitRamp(s) {",
+        "if Keywords.isFerry(s, beforeDirection: turnKnown)",
+        "if Keywords.isRailroad(s, beforeDirection: turnKnown)",
+        "if Keywords.isArrive(s, beforeDirection: turnKnown)",
+        "return Keywords.textualTurn(s)",
+    ]
+    positions = [body.index(c) for c in steps]
+    assert positions == sorted(positions)
+
+
+# ----------------------------------------------------------------------
 # Layer 2 — Swift ↔ Python sync.
 # ----------------------------------------------------------------------
 
@@ -178,12 +313,25 @@ _TABLES = {
 _STRING_RE = re.compile(r'"([^"]+)"')
 
 
+def _models_dir() -> Path:
+    return Path(__file__).resolve().parents[3] / "TripperDashPP" / "Navigation" / "Models"
+
+
 def _swift_source() -> str:
-    here = Path(__file__).resolve()
-    repo_root = here.parents[3]
-    swift = (repo_root / "TripperDashPP" / "Navigation" / "Models"
-             / "ManeuverKeywords.swift")
-    return swift.read_text(encoding="utf-8")
+    return (_models_dir() / "ManeuverKeywords.swift").read_text(encoding="utf-8")
+
+
+def test_swift_bounded_patterns_match_python():
+    src = _swift_source()
+    m = re.search(r"static let bounded: \[String: String\] = \[\n(.*?)\n    \]",
+                  src, flags=re.DOTALL)
+    assert m, "Could not find `Keywords.bounded`"
+    assert dict(re.findall(r'"(\w+)": #"(.*?)"#,', m.group(1))) == BOUNDED
+    # A key that is in no table would never be looked up.
+    families = ROUNDABOUT + U_TURN + MERGE + EXIT_RAMP + FERRY + RAILROAD + ARRIVE
+    assert set(BOUNDED) <= set(families)
+    matcher = decl_body(src, "private static func matches(")
+    assert r'#"\bonto\b(?! the\b)"#' in matcher
 
 
 def _swift_array(name: str, src: str) -> set[str]:
