@@ -31,6 +31,9 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
     private var awaitingFirstRoute = false
     /// What the ride is being routed to: asked again until Google answers.
     private var pending: (destination: Destination, token: String?, twoWheeler: Bool)?
+    /// The SDK guides to `pending`. Until its route is there the SDK goes on
+    /// guiding to the stop before it: those turns are not for this leg.
+    private var isGuiding = false
     /// Bumped by every request and by `stop()`: an answer to an older one is
     /// not acted on.
     private var requestID = 0
@@ -53,6 +56,11 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
     /// is asked again until Google answers; what Google can't route goes on
     /// with Apple.
     func route(to destination: Destination, routeToken: String?, twoWheeler: Bool) {
+        // The same stop again (an edit further on): what the SDK says still holds.
+        let last = pending?.destination.coordinate
+        if last?.latitude != destination.coordinate.latitude || last?.longitude != destination.coordinate.longitude {
+            isGuiding = false
+        }
         pending = (destination, routeToken, twoWheeler)
         failedTries = 0
         unclearTries = 0
@@ -68,6 +76,11 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
             return
         }
         session?.travelMode = p.twoWheeler ? .twoWheeler : .driving
+        // A token carries the options it was planned with; the SDK's own
+        // routes (no token, and their reroutes) know only these.
+        let preferences = AppStatus.shared.navigationStore.routePreferences
+        nav.avoidsHighways = preferences.avoidHighways
+        nav.avoidsTolls = preferences.avoidTolls
         requestID += 1
         let id = requestID
         let isRetry = failedTries > 0
@@ -129,6 +142,7 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         session?.isStarted = false
         session = nil
         pending = nil
+        isGuiding = false
         #if DEBUG
         AppStatus.shared.locationService.simulating = false
         #endif
@@ -181,6 +195,7 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         }
         failedTries = 0
         unclearTries = 0
+        isGuiding = true
         navigator?.routeFound()
         session?.navigator?.isGuidanceActive = true
         #if DEBUG
@@ -195,6 +210,7 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
 
     nonisolated func navigator(_ navigator: GMSNavigator, didUpdate navInfo: GMSNavigationNavInfo) {
         MainActor.assumeIsolated {
+            guard self.isGuiding else { return }
             let rerouting = navInfo.navState == .rerouting
             let step = navInfo.currentStep
             let next = navInfo.remainingSteps.first

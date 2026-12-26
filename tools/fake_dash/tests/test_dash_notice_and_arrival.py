@@ -362,7 +362,7 @@ def test_swift_dash_exit_matches_the_mirror():
     wire = strip_comments(decl_body(_read("TripperDashPP/App/AppStatus.swift"), "private func wireDashButtons()"))
     case = " ".join(wire[wire.index("case .exitNav:"):].split())
     assert case.startswith(
-        "case .exitNav: if self.activeNavigator.isNavigating { self.activeNavigator.onExitNavRequested?() } "
+        "case .exitNav: self.cancelWaitingStarts() if self.activeNavigator.isNavigating { self.activeNavigator.onExitNavRequested?() } "
         "else { self.stopFreeRide() }"), case
     body = _finish_arrival_body()
     clear = body.index("status.activeNavigator.onExitNavRequested = nil")

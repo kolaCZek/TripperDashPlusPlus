@@ -4,9 +4,12 @@
 //
 //  The stitch gate serves the urgent lane (the composite around the rider,
 //  on the dash now) before the queued corridor look-ahead, and hands a
-//  released slot over instead of freeing it.
+//  released slot over instead of freeing it. The tile fetcher's queue: the
+//  rider's tiles, then the nearest ahead, nothing ridden past; its back-off
+//  and what it does without signal; when a composite is baked again.
 //
 
+import Foundation
 import Testing
 @testable import TripperDashPP
 
@@ -56,5 +59,210 @@ struct CompositeGateTests {
         // The slot came back.
         await gate.acquire()
         #expect(await gate.queued == 0)
+    }
+}
+
+/// A tile server that answers when told to. Tiles are told apart by their x.
+private actor FakeTileServer {
+    private(set) var asked: [Int] = []
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var holding: Bool
+    private var status = 200
+    private var retryAfter: String?
+    private var down = false
+
+    init(holding: Bool = false) { self.holding = holding }
+
+    func set(status: Int = 200, retryAfter: String? = nil, down: Bool = false) {
+        self.status = status
+        self.retryAfter = retryAfter
+        self.down = down
+    }
+
+    func answer(_ url: URL) async throws -> (Data, URLResponse) {
+        asked.append(Int(url.deletingLastPathComponent().lastPathComponent) ?? -1)
+        if holding { await withCheckedContinuation { held.append($0) } }
+        if down { throw URLError(.notConnectedToInternet) }
+        var headers: [String: String] = [:]
+        if let retryAfter { headers["Retry-After"] = retryAfter }
+        return (Data([1]), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!)
+    }
+
+    func releaseOne() { if !held.isEmpty { held.removeFirst().resume() } }
+
+    func releaseAll() {
+        holding = false
+        for c in held { c.resume() }
+        held = []
+    }
+}
+
+private nonisolated final class FakeClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var date = Date(timeIntervalSince1970: 1_000_000)
+    var now: Date { lock.withLock { date } }
+    func advance(_ seconds: TimeInterval) { lock.withLock { date += seconds } }
+}
+
+struct TileFetchQueueTests {
+
+    private func get(_ fetcher: OSMTileFetcher, _ x: Int, _ want: TileWant) async -> Bool {
+        let data = try? await fetcher.fetch(style: .light, z: 15, x: x, y: 1, want: want)
+        return data != nil
+    }
+
+    // Only stops a hang (see `CompositeGateTests`).
+    @Test(.timeLimit(.minutes(5)))
+    func queueServesTheRiderThenTheNearestAheadAndDropsWhatIsBehind() async {
+        let server = FakeTileServer(holding: true)
+        let fetcher = OSMTileFetcher(loader: { url in try await server.answer(url) })
+        let window = TileBakeWindow(behind: 500, ahead: 10_000)
+        // Four on the wire: every slot taken.
+        var first: [Task<Bool, Never>] = []
+        for x in 1...4 { first.append(Task { await get(fetcher, x, TileWant(window: window)) }) }
+        while await server.asked.count < 4 { try? await Task.sleep(for: .milliseconds(2)) }
+        // Asked for in the wrong order, one after the other.
+        let wants: [(x: Int, want: TileWant)] = [
+            (10, TileWant(window: window, offset: 1_000)),            // ridden past below
+            (11, TileWant(window: window, offset: 8_000)),
+            (12, TileWant(window: window, offset: 3_000, row: 1)),    // a wing
+            (13, TileWant(window: window, offset: 3_700)),
+            (14, TileWant(window: window)),                           // around the rider
+        ]
+        var later: [Int: Task<Bool, Never>] = [:]
+        for (i, w) in wants.enumerated() {
+            later[w.x] = Task { await get(fetcher, w.x, w.want) }
+            while await fetcher.queued <= i { try? await Task.sleep(for: .milliseconds(2)) }
+        }
+        window.move(to: 3_000)
+        for n in 5...8 {
+            await server.releaseOne()
+            while await server.asked.count < n { try? await Task.sleep(for: .milliseconds(2)) }
+        }
+        let asked = await server.asked
+        let order = Array(asked.dropFirst(4))
+        let expected = [14, 13, 12, 11]
+        #expect(order == expected)
+        await server.releaseAll()
+        let ridden = await later[10]?.value
+        #expect(ridden == false)
+        for t in first { _ = await t.value }
+        for x in 11...14 { _ = await later[x]?.value }
+        let left = await fetcher.queued
+        #expect(left == 0)
+    }
+
+    @Test func nothingIsFetchedForARideThatEnded() async {
+        let server = FakeTileServer()
+        let fetcher = OSMTileFetcher(loader: { url in try await server.answer(url) })
+        let window = TileBakeWindow(behind: 500, ahead: 10_000)
+        window.close()
+        let rider = await get(fetcher, 1, TileWant(window: window))
+        let ahead = await get(fetcher, 2, TileWant(window: window, offset: 100))
+        let asked = await server.asked.count
+        #expect(!rider && !ahead && asked == 0)
+    }
+
+    @Test func aRefusalStopsEveryRequestUntilRetryAfter() async {
+        let server = FakeTileServer(), clock = FakeClock()
+        let fetcher = OSMTileFetcher(loader: { url in try await server.answer(url) }, now: { clock.now })
+        let want = TileWant(window: TileBakeWindow(behind: 500, ahead: 10_000))
+        await server.set(status: 429, retryAfter: "120")
+        let refused = await get(fetcher, 1, want)
+        await server.set()
+        clock.advance(119)
+        let early = await get(fetcher, 2, want)
+        let askedEarly = await server.asked.count
+        clock.advance(2)
+        let after = await get(fetcher, 2, want)
+        #expect(!refused && !early && askedEarly == 1 && after)
+    }
+
+    @Test func withoutRetryAfterThePauseGrows() async {
+        let server = FakeTileServer(), clock = FakeClock()
+        let fetcher = OSMTileFetcher(loader: { url in try await server.answer(url) }, now: { clock.now })
+        let want = TileWant(window: TileBakeWindow(behind: 500, ahead: 10_000))
+        await server.set(status: 403)
+        _ = await get(fetcher, 1, want)
+        clock.advance(61)
+        _ = await get(fetcher, 1, want)          // refused again: two minutes now
+        clock.advance(61)
+        _ = await get(fetcher, 1, want)
+        let asked = await server.asked.count
+        #expect(asked == 2)
+    }
+
+    /// Each failing `get` is three attempts with 1.5 s of pauses.
+    @Test(.timeLimit(.minutes(5)))
+    func serverErrorsStopTheRequestsOnlyWhenTwoTilesFailInARow() async {
+        let server = FakeTileServer(), clock = FakeClock()
+        let fetcher = OSMTileFetcher(loader: { url in try await server.answer(url) }, now: { clock.now })
+        let want = TileWant(window: TileBakeWindow(behind: 500, ahead: 10_000))
+        await server.set(status: 500)
+        _ = await get(fetcher, 1, want)
+        _ = await get(fetcher, 1, want)          // the same broken tile again
+        await server.set()
+        let other = await get(fetcher, 2, want)
+        #expect(other)
+        await server.set(status: 500)
+        _ = await get(fetcher, 1, want)          // a tile was served since: starts over
+        _ = await get(fetcher, 3, want)          // a second one: the server is down
+        await server.set()
+        let blocked = await get(fetcher, 4, want)
+        clock.advance(61)
+        let back = await get(fetcher, 4, want)
+        #expect(!blocked && back)
+        let asked = await server.asked
+        let expected = [1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 3, 3, 3, 4]
+        #expect(asked == expected)
+    }
+
+    @Test func withoutSignalATileIsAskedForOnceUntilTheServerAnswers() async {
+        let server = FakeTileServer()
+        let fetcher = OSMTileFetcher(loader: { url in try await server.answer(url) })
+        let want = TileWant(window: TileBakeWindow(behind: 500, ahead: 10_000))
+        await server.set(down: true)
+        _ = await get(fetcher, 1, want)          // three attempts, then: no signal
+        let offline = await fetcher.offline
+        _ = await get(fetcher, 2, want)
+        let asked = await server.asked
+        let expected = [1, 1, 1, 2]
+        #expect(offline)
+        #expect(asked == expected)
+        await server.set()
+        let back = await get(fetcher, 3, want)
+        let stillOffline = await fetcher.offline
+        #expect(back && !stillOffline)
+    }
+
+    @Test func retryAfterIsSecondsOrADate() {
+        let now = Date(timeIntervalSince1970: 1_789_466_400)          // Tue, 15 Sep 2026 10:00:00 GMT
+        #expect(OSMTileFetcher.retryAfterSeconds("120", now: now) == 120)
+        #expect(OSMTileFetcher.retryAfterSeconds("Tue, 15 Sep 2026 10:05:00 GMT", now: now) == 300)
+        #expect(OSMTileFetcher.retryAfterSeconds("Tue, 15 Sep 2026 09:00:00 GMT", now: now) == 0)
+        #expect(OSMTileFetcher.retryAfterSeconds("soon", now: now) == nil)
+        #expect(OSMTileFetcher.retryAfterSeconds(nil, now: now) == nil)
+    }
+
+    @Test func aCompositeWithHolesIsBakedAgainAfterAPause() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let soon = now.addingTimeInterval(5), past = now.addingTimeInterval(-1)
+        #expect(RouteTileCache.needsBake(missing: nil, retryAt: nil, now: now))
+        #expect(!RouteTileCache.needsBake(missing: 0, retryAt: nil, now: now))
+        #expect(!RouteTileCache.needsBake(missing: 3, retryAt: soon, now: now))
+        #expect(RouteTileCache.needsBake(missing: 3, retryAt: past, now: now))
+        #expect(!RouteTileCache.needsBake(missing: nil, retryAt: soon, now: now))
+    }
+
+    @Test func aNewPositionTileWithHolesIsAskedForAgainAtOnce() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let pause = now.addingTimeInterval(RouteTileCache.repairRetrySeconds)
+        let new = RouteTileCache.positionRetry(repairing: false, missing: 21, now: now)
+        #expect(new == nil)
+        #expect(RouteTileCache.needsBake(missing: 21, retryAt: new, now: now))
+        let noTile = RouteTileCache.positionRetry(repairing: false, missing: nil, now: now)
+        let partRepaired = RouteTileCache.positionRetry(repairing: true, missing: 3, now: now)
+        let failedRepair = RouteTileCache.positionRetry(repairing: true, missing: nil, now: now)
+        #expect(noTile == pause && partRepaired == pause && failedRepair == pause)
     }
 }

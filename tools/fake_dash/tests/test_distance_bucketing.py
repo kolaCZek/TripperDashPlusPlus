@@ -325,3 +325,24 @@ def test_phone_distance_to_next_uses_the_dash_rounding():
     assert rem.split("\n", 1)[1].strip().startswith("return DashNavSettings.wireDistanceText(meters: m, imperial: imperial,"), rem
     wire = strip_comments(decl_body(_swift_settings_source(), "nonisolated static func wireDistanceText("))
     assert "if imperial, m < 160" in wire and "if !imperial, m < 1000" in wire
+
+
+def test_planner_distances_follow_the_units_setting():
+    """The planner printed kilometres to a rider on miles: its two strings
+    were formatted in the models, which don't know the setting."""
+    app = Path(__file__).resolve().parents[3] / "TripperDashPP"
+
+    def code(*path: str) -> str:
+        return strip_comments(app.joinpath(*path).read_text(encoding="utf-8"))
+
+    text = decl_body(code("Navigation", "Models", "DashNavSettings.swift"), "func distanceText(meters")
+    assert "imperial: units == .imperial" in text
+    assert "useCommaDecimal: decimalSeparator == .comma" in text
+    stops = code("UI", "Navigation", "WaypointListView.swift")
+    assert "status.dashNavSettings.distanceText(meters: plan.totalDistanceMeters)" in stops
+    assert "status.dashNavSettings.distanceText(meters: opt.distanceMeters)" in stops
+    summary = decl_body(code("UI", "MapPickerView.swift"), "private func largePlanSummary(")
+    assert "status.dashNavSettings.distanceText(meters: plan.totalDistanceMeters)" in summary
+    # No unit baked into the models the planner reads.
+    for path in (("Navigation", "Models", "PlannedRoute.swift"), ("Navigation", "RoutingService.swift")):
+        assert ' km"' not in code(*path), path

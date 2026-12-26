@@ -64,6 +64,13 @@ nonisolated struct Fix: Sendable, Equatable {
         speed >= Self.courseMinSpeed && course >= 0 ? course : nil
     }
 
+    /// A usable fix at riding speed: on the bike, not walking or parked.
+    /// Decides what counts as the ride while the dash link is down.
+    var isRiding: Bool {
+        speed >= Self.courseMinSpeed
+            && horizontalAccuracy >= 0 && horizontalAccuracy <= RideStats.accuracyGateMeters
+    }
+
     /// Memberwise init. `MapViewSource` uses it to draw the rider at the
     /// `RiderGlide` position while carrying the real fix's speed/course.
     init(coordinate: CLLocationCoordinate2D,
@@ -90,6 +97,26 @@ nonisolated struct Fix: Sendable, Equatable {
         lhs.speed == rhs.speed &&
         lhs.course == rhs.course &&
         lhs.timestamp == rhs.timestamp
+    }
+}
+
+/// Which fixes are still the ride while the dash link is down: those at riding
+/// speed, until there was none for `parkedAfter`. The bike is parked then, and
+/// what moves the phone later (a car, a train) doesn't count until the dash is
+/// back and the owner drops this. Shared by the trip computer and the
+/// reconnect budget (`AppStatus.keepReconnectingWhileRiding`).
+nonisolated struct RideWithoutDash: Sendable {
+    static let parkedAfter: TimeInterval = 600
+    /// Last fix that counted, at first the drop. One that doesn't count leaves
+    /// it alone, so parked stays parked.
+    private var lastRiding: Date
+
+    init(since drop: Date) { lastRiding = drop }
+
+    mutating func counts(_ fix: Fix) -> Bool {
+        guard fix.isRiding, fix.timestamp.timeIntervalSince(lastRiding) <= Self.parkedAfter else { return false }
+        lastRiding = max(lastRiding, fix.timestamp)
+        return true
     }
 }
 
@@ -218,6 +245,15 @@ final class LocationService: NSObject {
         log.info("Consumer \(token.uuidString.prefix(8), privacy: .public) added (mode=\(mode.rawValue), total=\(self.consumers.count))")
         reconcile()
         return token
+    }
+
+    /// Change what a slot needs without letting go of it: updates never
+    /// stop, and a While Using app couldn't start them again while locked.
+    func setMode(_ mode: LocationMode, token: UUID) {
+        guard let old = consumers[token], old != mode else { return }
+        consumers[token] = mode
+        log.info("Consumer \(token.uuidString.prefix(8), privacy: .public) now mode=\(mode.rawValue)")
+        reconcile()
     }
 
     func stop(token: UUID) {

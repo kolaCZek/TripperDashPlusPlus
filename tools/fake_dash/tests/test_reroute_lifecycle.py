@@ -479,7 +479,7 @@ def test_late_bakes_never_install_a_stale_route_or_palette():
     rebake = decl_body(src, "private func performPendingRebake(")
     restyle = rebake.index("if fresh.style != currentStyle {")
     newer = rebake.index("if let latest = pendingRebakeRoute, ObjectIdentifier(latest) != bakingFor {")
-    stale = rebake.index("guard currentRoute === route else {")
+    stale = rebake.index("guard currentRoute === route, !fresh.isRetired else {")
     install = rebake.index("setTileCache(fresh, buildLayers: false)")
     # Review M1: the "still navigating this route" check comes BEFORE both
     # re-bake branches (they set `currentRoute` again).
@@ -500,7 +500,7 @@ def test_late_bakes_never_install_a_stale_route_or_palette():
     set_route = decl_body(src, "func setCurrentRoute(")
     assert "currentRoute = route" in set_route and "pendingRebakeRoute = nil" in set_route
     style = decl_body(src, "private func performStyleRebake(")
-    assert "guard style == currentStyle, currentRoute === route else { return }" in style
+    assert "guard style == currentStyle, currentRoute === route, !fresh.isRetired else { return }" in style
     # No parallel style bake while a reroute bake runs (it re-styles itself).
     setstyle = decl_body(src, "private func restyleCurrentRoute(")
     assert setstyle.index("guard !pendingRebakeInFlight else {") \
@@ -529,7 +529,7 @@ def test_coarse_layer_is_lazy():
     assert "!pendingRebakeInFlight," in lazy
     assert "let route = currentRoute else { return }" in lazy
     done = lazy.index("coarseBakeInFlight = false")
-    stale = lazy.index("guard style == currentStyle, currentRoute === route,")
+    stale = lazy.index("guard style == currentStyle, currentRoute === route, !coarse.isRetired,")
     install = lazy.index("coarseTileCache = coarse")
     assert lazy.index("await coarse.prerender(") < done < stale < install
     # The only coarse RouteTileCache in the file is the lazy one.
@@ -556,7 +556,7 @@ def test_style_rebake_uses_short_window_and_keeps_fine():
     style = decl_body(src, "private func performStyleRebake(")
     assert "bakeAheadMeters: Self.rerouteBakeAheadMeters" in style
     assert "fresh.prerender(route: route, around: coord)" in style
-    guard = style.index("guard style == currentStyle, currentRoute === route else { return }")
+    guard = style.index("guard style == currentStyle, currentRoute === route, !fresh.isRetired else { return }")
     assert guard < style.index("buildFineLayer(route: route, around: coord)")
 
 

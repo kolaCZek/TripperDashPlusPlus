@@ -15,6 +15,7 @@ covered by test_solar_clock.py.
 
 from __future__ import annotations
 
+import pathlib
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -22,9 +23,11 @@ import pytest
 from tests.map_style_resolver import (
     DARK,
     LIGHT,
+    Clock,
     Coord,
     resolve,
 )
+from tests.swift_source import decl_body, strip_comments
 
 PRAHA = Coord(50.08, 14.43)
 UTC = timezone.utc
@@ -154,6 +157,101 @@ class TestAutoHysteresisDawn:
         _, frm, to = flips[0]
         assert (frm, to) == (DARK, LIGHT)
         assert current == LIGHT
+
+
+class Ride:
+    """`AppStatus` palette state: `primeMapStyleForStart` at the ride start,
+    `maybeUpdateMapStyle` on every fix. `bakes` counts the palette changes
+    handed to `MapViewSource.setMapStyle` (it ignores the current style)."""
+
+    def __init__(self, style=LIGHT):
+        self.style, self.clock, self.bakes, self.looks = style, Clock(), [], 0
+
+    def _apply(self, coord, now):
+        self.looks += 1
+        nxt = resolve("auto", coord, now, self.style, self.clock.last_switch)
+        self.clock.evaluated(nxt != self.style, coord is not None, now)
+        if nxt != self.style:
+            self.style = nxt
+            self.bakes.append((now, nxt))
+
+    def start(self, coord, now):
+        self._apply(coord, now)
+
+    def fix(self, now, coord=PRAHA):
+        if self.clock.is_due(now):
+            self._apply(coord, now)
+
+
+class TestFreeRideAuto:
+    def ride(self, r, start, minutes):
+        for s in range(0, minutes * 60, 5):
+            r.fix(start + timedelta(seconds=s))
+        return r
+
+    def test_start_without_a_fix_switches_on_the_first_one(self):
+        # 21:00 UTC, dark outside, the app last showed Light and has no fix.
+        # Old: the start stamped "just switched" and "just checked", so the
+        # first ten minutes stayed Light.
+        r, t = Ride(), at(2026, 4, 1, 21, 0)
+        r.start(None, t)
+        assert r.style == LIGHT
+        r.fix(t + timedelta(seconds=7))
+        assert r.bakes == [(t + timedelta(seconds=7), DARK)]
+
+    def test_dusk_mid_ride_switches_once(self):
+        t = at(2026, 4, 1, 17, 0)
+        r = Ride()
+        r.start(PRAHA, t)
+        self.ride(r, t, 150)
+        assert [s for _, s in r.bakes] == [DARK]
+        assert at(2026, 4, 1, 18, 7) <= r.bakes[0][0] <= at(2026, 4, 1, 18, 11)
+
+    def test_dusk_right_after_the_start_is_not_held_for_ten_minutes(self):
+        t = at(2026, 4, 1, 18, 7)      # a minute or two before -6 deg
+        r = Ride()
+        r.start(PRAHA, t)
+        assert r.style == LIGHT
+        self.ride(r, t, 9)
+        assert [s for _, s in r.bakes] == [DARK]
+
+    def test_unchanged_palette_bakes_nothing(self):
+        t = at(2026, 4, 1, 10, 0)
+        r = Ride()
+        r.start(PRAHA, t)
+        self.ride(r, t, 120)
+        assert r.bakes == []
+        assert r.looks <= 122          # one look a minute, not one a fix
+
+    def test_restarting_a_ride_keeps_the_dwell_of_a_real_switch(self):
+        t = at(2026, 4, 1, 21, 0)
+        r = Ride()
+        r.start(PRAHA, t)
+        assert r.style == DARK
+        r.start(PRAHA, t + timedelta(minutes=2))
+        assert r.clock.last_switch == t and len(r.bakes) == 1
+
+
+def test_swift_wiring():
+    root = pathlib.Path(__file__).resolve().parents[3] / "TripperDashPP"
+    app = strip_comments((root / "App/AppStatus.swift").read_text(encoding="utf-8"))
+    res = strip_comments((root / "Map/MapStyleResolver.swift").read_text(encoding="utf-8"))
+    src = strip_comments((root / "Map/MapViewSource.swift").read_text(encoding="utf-8"))
+    # Free ride never goes through `navigatorIngest`: its own fix subscription looks at the sun.
+    free = decl_body(app, "private func installFreeRideContent()")
+    sub = free[free.index("freeRideFixSubscription = locationService.subscribeFixes"):]
+    assert "self?.maybeUpdateMapStyle(fix)" in sub
+    assert "maybeUpdateMapStyle(fix)" in decl_body(app, "func navigatorIngest(")
+    upd = decl_body(app, "private func maybeUpdateMapStyle(")
+    assert "guard styleClock.isDue(now) else { return }" in upd
+    assert upd.index("guard next != effectiveMapStyle else { return }") < upd.index("mapViewSource.setMapStyle(next)")
+    for fn in ("func primeMapStyleForStart()", "func setMapStyleMode("):
+        assert "styleClock.evaluated(switched: next != effectiveMapStyle, hadFix: coord != nil, now: Date())" \
+            in decl_body(app, fn), fn
+    clock = decl_body(res, "struct Clock")
+    assert "lastEval = hadFix ? now : nil" in clock and "if switched { lastSwitch = now }" in clock
+    assert "static let interval: TimeInterval = 60" in clock
+    assert "guard style != currentStyle else { return }" in decl_body(src, "func setMapStyle(")
 
 
 if __name__ == "__main__":

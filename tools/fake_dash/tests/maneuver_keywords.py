@@ -19,11 +19,15 @@ driving-side table.
 If you change either side, mirror the change here (and vice versa).
 
 Matching semantics — KEEP IDENTICAL to Swift:
-  * Family tables use SUBSTRING match (`containsAny`): tokens are
-    distinctive verbs/nouns, not road-name fragments, so substring is
-    safe AND catches inflected forms. This is why short ambiguous tokens
-    (FR "bac", NL "veer", SV "vänd", NO "snu") are deliberately NOT in the
-    family lists — they'd false-match inside ordinary words.
+  * Family tables use SUBSTRING match, which catches inflected and
+    compound forms; short ambiguous tokens (FR "bac", NL "veer", SV "vänd",
+    NO "snu") are deliberately NOT in the lists. Apple puts the street name
+    in the same string, so three rules keep it from naming the maneuver:
+    `BOUNDED` tokens match as words, everything after English "onto" is
+    ignored (except "onto the …", "onto ferry", see `STREET_AFTER_ONTO`), and
+    U-turn / ferry / railroad / arrive only count ahead of the left/right
+    word once geometry knows the turn. Behind it a U-turn still counts as the
+    very next word, a ferry right after an article or preposition.
   * Direction tables use WORD-BOUNDARY match (`first_index`): a road NAME
     containing "left"/"links"/… must not flip the turn.
 """
@@ -89,7 +93,7 @@ EXIT_RAMP = [
 
 FERRY = [
     "ferry", "board the ferry",
-    "trajekt", "přívoz", "fähre", "prom",
+    "trajekt", "přívoz", "fähre", "prom", "przepraw",
     "transbordador", "traghetto", "balsa", "veerboot",
     "ferge", "ferje", "ferja", "färja", "færge", "lautta",
 ]
@@ -113,6 +117,31 @@ ARRIVE = [
     "bestemming", "gearriveerd", "aankomst",
     "framme", "ankomst", "perillä", "määränpää",
 ]
+
+# Family tokens that are also part of ordinary street names: matched by this
+# pattern instead of as a substring (Swift `Keywords.bounded`).
+BOUNDED = {
+    "rondo": r"\brondo\b",                 # Rondowa, Marechal Rondon
+    "rondel": r"\brondel(?:u|em)?\b",      # Rondelowa
+    "wenden": r"\bwenden\b",               # Wendenstraße
+    "merge": r"\bmerge\b",                 # Mergentheimer Straße
+    "flett": r"\bflette?\b",               # Flettnerstraße
+    # Rampart Street, Grampian Way, Brampton Road, Via Ramponi, Rampur, …
+    "ramp": r"(?<![bcfg])ramp(?!art|al|az|on|ol|r|t|ur)",
+    "esci": r"\besci\b",                   # Via Brescia
+    "zjazd": r"\bzjazd(?:em|om|u|y|e|ów|owi|ami|ach)?\b",   # Zjazdowa
+    "ferry": r"ferry(?! (?:road|street|lane)\b)",           # the Ferry Road
+    "prom": r"\bprom(?:em|om|u|ie|y|ów|owi|ami|ach)?\b",    # Promenadeplatz
+    "przepraw": r"\bprzepraw(?:a|ą|ę|y|ie)?\b",             # Przeprawowa
+    "balsa": r"\bbalsas?\b",               # Via Balsamo
+    "přívoz": r"\bpřívoz(?:u|em)?\b",      # Přívozní
+    "ferge": r"ferge(?!ve[ig]|gat)",       # Fergeveien
+    "ferje": r"ferje(?!ve[ig]|gat)",       # Ferjeveien
+    "færge": r"færge(?!vej|gade)",         # Færgevej
+    "lautta": r"lautta(?!saar)",           # Lauttasaarentie
+    "cíl": r"\bcíl(?:e|i|em|ov\w*)?\b",    # Cílkova
+    "ziel": r"ziel(?:e|en|s|ort\w*)?\b",   # Zielona
+}
 
 # ----------------------------------------------------------------------
 # Direction tokens (WORD-BOUNDARY match).
@@ -179,6 +208,33 @@ def _contains_any(s: str, needles: list[str]) -> bool:
     return any(n in s for n in needles)
 
 
+def _contains_token(s: str, tokens: list[str]) -> bool:
+    """Mirrors Swift `containsToken`: `BOUNDED` pattern, else substring."""
+    return any(re.search(BOUNDED[t], s) if t in BOUNDED else t in s for t in tokens)
+
+
+# Swift `Keywords.uTurnLead` / `ferryLead` / `streetAfterOnto`.
+U_TURN_LEAD = r"^\w+\W+"
+FERRY_LEAD = r"\b(?:the|die|le|el|il|de|het|den|det|na(?! \w+u\b)|a|till|til|onto) "
+STREET_AFTER_ONTO = (
+    r"\bonto\b(?! (?:the|an?)\b"
+    r"| (?:ferry|ramp|exit)(?:$|[,.;]| \d| (?:ramp|to|towards?|for|and|then)\b))")
+
+
+def _matches(s: str, tokens: list[str], before_direction: bool = False, behind: str | None = None) -> bool:
+    """Does the instruction, minus its street name, name this family?
+    Mirrors Swift `Keywords.matches`."""
+    onto = re.search(STREET_AFTER_ONTO, s)
+    text = s[:onto.start()] if onto else s
+    if not _contains_token(text, tokens):
+        return False
+    cut = first_index(text, LEFT_TOKENS + RIGHT_TOKENS) if before_direction else None
+    if cut is None or _contains_token(text[:cut], tokens):
+        return True
+    return behind is not None and any(
+        re.search(f"{behind}(?:{BOUNDED.get(t) or re.escape(t)})", text[cut:]) for t in tokens)
+
+
 def first_index(s: str, tokens: list[str]) -> int | None:
     """Offset of the earliest WORD-BOUNDARY match of any token, or None.
     Mirrors Swift `firstIndex` (`\\btoken\\b`, case-insensitive)."""
@@ -192,13 +248,49 @@ def first_index(s: str, tokens: list[str]) -> int | None:
 
 
 # Family predicates (input expected lowercased by caller, as in Swift).
-def is_roundabout(s: str) -> bool: return _contains_any(s, ROUNDABOUT)
-def is_u_turn(s: str) -> bool:     return _contains_any(s, U_TURN)
-def is_merge(s: str) -> bool:      return _contains_any(s, MERGE)
-def is_exit_ramp(s: str) -> bool:  return _contains_any(s, EXIT_RAMP)
-def is_ferry(s: str) -> bool:      return _contains_any(s, FERRY)
-def is_railroad(s: str) -> bool:   return _contains_any(s, RAILROAD)
-def is_arrive(s: str) -> bool:     return _contains_any(s, ARRIVE)
+def is_roundabout(s: str) -> bool: return _matches(s, ROUNDABOUT)
+def is_merge(s: str) -> bool:      return _matches(s, MERGE)
+def is_exit_ramp(s: str) -> bool:  return _matches(s, EXIT_RAMP)
+
+
+def is_u_turn(s: str, before_direction: bool = False) -> bool:
+    return _matches(s, U_TURN, before_direction, U_TURN_LEAD)
+
+
+def is_ferry(s: str, before_direction: bool = False) -> bool:
+    return _matches(s, FERRY, before_direction, FERRY_LEAD)
+
+
+def is_railroad(s: str, before_direction: bool = False) -> bool:
+    return _matches(s, RAILROAD, before_direction)
+
+
+def is_arrive(s: str, before_direction: bool = False) -> bool:
+    return _matches(s, ARRIVE, before_direction)
+
+
+def classify(instruction: str, geo_turn: str | None) -> str:
+    """Mirror of the branch order in Swift `ManeuverKind.classify` (without
+    the side of the handed glyphs and the roundabout exit). `geo_turn` is the
+    turn the geometry reads at the node; None when it can't (an arrival)."""
+    s = instruction.lower()
+    known = geo_turn is not None
+    turns_back = geo_turn in ("sharpLeft", "sharpRight", "uTurnLeft", "uTurnRight")
+    if is_roundabout(s):
+        return "roundabout"
+    if is_u_turn(s, known and not turns_back):
+        return "uTurn"
+    if is_merge(s):
+        return "merge"
+    if is_exit_ramp(s):
+        return "exit"
+    if is_ferry(s, known):
+        return "ferry"
+    if is_railroad(s, known):
+        return "railroad"
+    if is_arrive(s, known):
+        return "arrive"
+    return geo_turn or textual_turn(s)
 
 
 def textual_turn(s: str) -> str:

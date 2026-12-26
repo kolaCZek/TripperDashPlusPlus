@@ -38,7 +38,8 @@ def test_composite_runs_off_main_and_touches_no_cache_state():
     # `@MainActor` closure over `self`.
     bake = decl_body(src, "private func bakeAnchors(")
     assert "group.addTask { @MainActor" not in bake
-    assert bake.count("await RouteTileCache.composite(center: center, zoom: z, gridSide: g, style: style)") == 2
+    assert bake.count("await RouteTileCache.composite(center: center, zoom: z, gridSide: g, style: style, "
+                      "want: want, repairing: missing)?.tile") == 2
     # Results are still installed on the main actor, one batch at a time.
     assert "bakedTileByIndex[idx] = tile" in bake
     assert "await Task.yield()" in bake

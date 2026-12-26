@@ -178,7 +178,8 @@ nonisolated enum K1G {
     /// expiring is that the rider must take the phone out and tap Connect —
     /// exactly what the no-dialog design is meant to avoid. Retrying for
     /// longer is cheap by comparison: the loop is one handshake attempt every
-    /// few seconds, not a busy wait.
+    /// few seconds, not a busy wait. Mid-ride it counts from the last fix at
+    /// riding speed (`AppStatus.keepReconnectingWhileRiding`).
     static let reconnectMaxDuration: TimeInterval = 1800.0
 
     /// How long a reconnected link must stay up before its next drop starts

@@ -2221,14 +2221,19 @@ extension ActiveNavigator {
         if rerouting, !isRerouting { routeRecalculations += 1 }   // ends an average-speed section too
         isRerouting = rerouting
         guard !rerouting, let maneuver else { return }
+        // Where a track's leg ends the ride goes on: a turn, whose node is the
+        // end of the line (measured from the fix it could fall past it).
+        let turn = Self.turnThroughTrackPoint(maneuver, in: plan, leg: currentLegIndex, line: googleRouteLine)
+        let nextTurn = Self.turnThroughTrackPoint(lookahead, in: plan, leg: currentLegIndex, line: googleRouteLine)
+        let text = turn == nil ? instructions : "Follow the track"   // not "your destination"
         distanceToNextStep = distanceToStep
         distanceToSecondNextStep = distanceToStep + (lookaheadGap ?? 0)
         remainingDistance = distanceToDestination
         legArrivalDate = Date(timeIntervalSinceNow: timeToDestination)
         if var kept = googleStep?.keepingNodes(number: stepNumber, epoch: googleRouteEpoch) {
-            kept.maneuver = maneuver
-            kept.instructions = instructions
-            kept.lookahead = lookahead
+            kept.maneuver = turn ?? maneuver
+            kept.instructions = text
+            kept.lookahead = nextTurn ?? lookahead
             googleStep = kept
             return
         }
@@ -2239,12 +2244,33 @@ extension ActiveNavigator {
             ahead += activeRouteCoordsCache[(lastSegmentIndex + 1)...]
         }
         googleStep = GoogleStepState(
-            maneuver: maneuver,
-            instructions: instructions,
-            node: Self.point(along: ahead, meters: distanceToStep),
-            lookahead: lookahead,
-            lookaheadNode: lookaheadGap.flatMap { Self.point(along: ahead, meters: distanceToStep + $0) },
+            maneuver: turn ?? maneuver,
+            instructions: text,
+            node: turn != nil ? activeRouteCoordsCache.last : Self.point(along: ahead, meters: distanceToStep),
+            lookahead: nextTurn ?? lookahead,
+            lookaheadNode: nextTurn != nil ? activeRouteCoordsCache.last
+                : lookaheadGap.flatMap { Self.point(along: ahead, meters: distanceToStep + $0) },
             number: stepNumber, epoch: googleRouteEpoch)
+    }
+
+    /// A leg of a track ends at a point of its shape, usually a corner, not at
+    /// a stop: the SDK reports an arrival there, but the rider rides on
+    /// (Apple's side of the same: `nextLegFirstStep`). The turn there, from
+    /// the leg's `line` into the next leg; nil where what the SDK says stands.
+    /// ponytail: the angle only, so a roundabout at such a point shows as a
+    /// plain turn.
+    static func turnThroughTrackPoint(_ kind: ManeuverKind?, in plan: PlannedRoute?, leg: Int,
+                                      line: MKPolyline?) -> ManeuverKind? {
+        switch kind {
+        case .arrive?, .arriveLeft?, .arriveRight?: break
+        default: return nil
+        }
+        guard let plan, plan.isTrack, plan.legs.indices.contains(leg + 1), let line,
+              let next = plan.legs[leg + 1].selected?.coordinates, next.count > 1,
+              let turn = ManeuverGeometry.turn(previousStepPolyline: line,
+                                               currentStepPolyline: MKPolyline(coordinates: next, count: next.count))
+        else { return nil }
+        return ManeuverKind(turn)
     }
 
     /// The SDK switched route: a reroute (or traffic) installs the new line

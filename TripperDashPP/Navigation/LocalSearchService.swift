@@ -207,6 +207,7 @@ final class LocalSearchService: NSObject {
                  near: CLLocationCoordinate2D? = nil) async -> Destination? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        await GoogleMaps.waitUntilReady()   // Siri or a share may have just launched the app
         if MapProvider.current == .google {
             do { return try await GooglePlaces.searchText(trimmed, near: near) } catch let e as GoogleAPIError where e.handsOverToApple {
                 log.info("Google off: geocoding on Apple")   // falls through to MapKit below

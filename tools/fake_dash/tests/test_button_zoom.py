@@ -24,6 +24,7 @@ from tests.zoom_bias_mirror import (
     ZOOM_BIAS_MAX,
     ZOOM_BIAS_MIN,
     ZOOM_BIAS_STEP,
+    LogThrottle,
     ZoomBias,
 )
 
@@ -320,3 +321,55 @@ def test_swift_zoom_osd_flags_at_limit():
     )
     # drawZoomOsd must render a distinct blocked state (ring + slash).
     assert "if atLimit {" in src, "drawZoomOsd must branch on atLimit"
+
+
+# --- What a TestFlight log says about a dead joystick (#321) ------------
+
+def test_zoom_presses_log_once_a_second_and_none_is_lost():
+    t = LogThrottle(interval=1.0)
+    # Held for 3 s at 10 events a second.
+    counts = [t.hit(now=i / 10) for i in range(30)]
+    lines = [n for n in counts if n is not None]
+    assert lines == [1, 10, 10]
+    # The line written when the zoom eases back covers the rest.
+    assert t.flush() == 9
+    assert t.flush() == 0
+
+
+def _release_code(src: str) -> str:
+    """The source without its `#if DEBUG` branches (`#else` kept)."""
+    out, stack = [], []
+    for line in src.splitlines():
+        word = line.strip()
+        if word.startswith("#if"):
+            stack.append(word == "#if DEBUG")
+        elif word.startswith("#else"):
+            stack[-1] = False
+        elif word.startswith("#endif"):
+            stack.pop()
+        elif not any(stack):
+            out.append(line)
+    return "\n".join(out)
+
+
+def test_swift_zoom_and_undecodable_lines_are_in_a_release_log():
+    import pathlib
+    from tests.swift_source import decl_body, strip_comments
+    app = pathlib.Path(__file__).resolve().parents[3] / "TripperDashPP"
+    zoom = strip_comments((app / "Map" / "MapViewSource.swift").read_text(encoding="utf-8"))
+    press = _release_code(decl_body(zoom, "func applyZoomButton("))
+    gate = decl_body(press, "if let presses = zoomPressLog.hit(at: Date())")
+    assert 'log.info("BTN zoom: ' in gate
+    assert "LogThrottle(interval: 1)" in zoom
+    decay = _release_code(decl_body(zoom, "private func decayZoomBias("))
+    done = decl_body(decay, "if abs(userZoomBias - 1.0) < 0.01")
+    assert 'log.info("BTN zoom: back to automatic' in done
+
+    link = strip_comments((app / "Tripper" / "BikeLink.swift").read_text(encoding="utf-8"))
+    empty = decl_body(_release_code(decl_body(link, "private func startInboundLoop(")), "if segs.isEmpty")
+    capped = decl_body(empty, "if undecodable <= 5")
+    assert "self.log.info(" in capped and "NO decodable segments" in capped
+    # Envelope + first TLV header, not a payload.
+    assert "packet.prefix(12).hexString" in capped
+    # Counted per connection: the counter lives in the loop's own task.
+    assert "var undecodable: UInt64 = 0" in link

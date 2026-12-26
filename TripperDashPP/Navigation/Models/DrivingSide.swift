@@ -109,14 +109,38 @@ nonisolated enum DrivingSide: Equatable, Sendable {
         // West edge ~62°E follows Pakistan; Afghanistan east of 62°E
         // (Kabul, Herat) is included with it and misclassified as LHT.
         GeoBox(minLat: 6.5, maxLat: 37.1, minLon: 62.0, maxLon: 92.8),
+        // North-east India, stepped along the Myanmar and Tibet borders.
+        // Where the border towns touch (Moreh / Tamu) India wins.
+        // Mizoram.
+        GeoBox(minLat: 21.9, maxLat: 23.8, minLon: 92.8, maxLon: 93.35),
+        // Southern Manipur.
+        GeoBox(minLat: 23.8, maxLat: 24.8, minLon: 92.8, maxLon: 94.35),
+        // Northern Manipur, southern Nagaland and Assam.
+        GeoBox(minLat: 24.8, maxLat: 25.8, minLon: 92.8, maxLon: 94.65),
+        // Northern Nagaland, central Assam.
+        GeoBox(minLat: 25.8, maxLat: 27.0, minLon: 92.8, maxLon: 95.3),
+        // Upper Assam, Arunachal. East edge west of Putao (Myanmar).
+        GeoBox(minLat: 27.0, maxLat: 28.3, minLon: 92.8, maxLon: 97.1),
+        // Northern Arunachal, short of the Tibetan valleys.
+        GeoBox(minLat: 28.3, maxLat: 28.9, minLon: 92.8, maxLon: 96.4),
+        // Hong Kong: islands, Kowloon and the south of the New Territories,
+        // then the part between Shenzhen Bay and the Shenzhen river.
+        GeoBox(minLat: 22.15, maxLat: 22.42, minLon: 113.83, maxLon: 114.42),
+        GeoBox(minLat: 22.42, maxLat: 22.505, minLon: 113.96, maxLon: 114.35),
+        // Macau: the peninsula, then Taipa / Coloane east of RHT Hengqin.
+        GeoBox(minLat: 22.17, maxLat: 22.214, minLon: 113.533, maxLon: 113.56),
+        GeoBox(minLat: 22.108, maxLat: 22.17, minLon: 113.548, maxLon: 113.6),
         // Sri Lanka.
         GeoBox(minLat: 5.8, maxLat: 9.9, minLon: 79.6, maxLon: 81.95),
-        // SE Asia LHT bloc: Thailand, Malaysia, Singapore, Indonesia,
-        // Brunei, East Timor. RHT Cambodia, Laos, Vietnam south of
-        // lat 20.5 and southern Myanmar fall INSIDE this box and are
-        // misclassified as LHT;
-        // Hanoi, northern Myanmar and the Philippines sit outside it.
-        GeoBox(minLat: -11.0, maxLat: 20.5, minLon: 95.0, maxLon: 119.5),
+        // SE Asia, south: Malaysia, Singapore, Brunei, western Indonesia.
+        // Top edge between Sabah's northern tip and RHT Palawan.
+        GeoBox(minLat: -11.0, maxLat: 7.5, minLon: 95.0, maxLon: 119.5),
+        // SE Asia, north: Thailand. East edge at its easternmost point; RHT
+        // Cambodia, most of Laos, Vietnam west of that line and southern
+        // Myanmar fall INSIDE and are misclassified as LHT.
+        GeoBox(minLat: 7.5, maxLat: 20.5, minLon: 95.0, maxLon: 105.7),
+        // Eastern Indonesia, East Timor. Stops south of the Philippines.
+        GeoBox(minLat: -11.0, maxLat: 4.5, minLon: 119.5, maxLon: 141.0),
         // Southern Africa: South Africa, Lesotho, Eswatini, Namibia,
         // Botswana, Zimbabwe, southern Mozambique. Top at -16 keeps most
         // of RHT Angola/DRC out.
@@ -125,8 +149,18 @@ nonisolated enum DrivingSide: Equatable, Sendable {
         // northern Mozambique. West edge 28.5 avoids most of RHT DRC; a
         // corner of Rwanda/Burundi is unavoidably included (accepted).
         GeoBox(minLat: -16.0, maxLat: 5.2, minLon: 28.5, maxLon: 42.0),
-        // Guyana (the only LHT country in mainland South America).
+        // Zambia west of that box: the west, the Copperbelt, then two steps
+        // up the DRC border (Kasumbalesa and Lubumbashi stay out).
+        GeoBox(minLat: -16.0, maxLat: -13.0, minLon: 22.0, maxLon: 28.5),
+        GeoBox(minLat: -13.0, maxLat: -12.5, minLon: 24.0, maxLon: 28.5),
+        GeoBox(minLat: -12.5, maxLat: -12.3, minLon: 24.0, maxLon: 27.9),
+        GeoBox(minLat: -12.3, maxLat: -12.0, minLon: 24.0, maxLon: 26.9),
+        // Guyana.
         GeoBox(minLat: 1.0, maxLat: 8.7, minLon: -61.5, maxLon: -56.4),
+        // Suriname: inland west of the Maroni, then the coast up to Albina,
+        // which faces RHT Saint-Laurent-du-Maroni across the river.
+        GeoBox(minLat: 1.8, maxLat: 5.45, minLon: -56.4, maxLon: -54.5),
+        GeoBox(minLat: 5.45, maxLat: 6.1, minLon: -56.4, maxLon: -54.045),
     ]
 
     /// Resolve the driving side at `coordinate`. Right-hand traffic is the

@@ -62,6 +62,7 @@ def test_apply_starts_the_frames_bakes_unless_a_cache_was_installed_meanwhile():
                  "ensurePositionFallbackTile(near:", "positionCache(zoom:"):
         assert guard < apply.index(seam), seam
     for cache in ("routeTileCache", "coarseTileCache", "fineTileCache"):
-        assert f"private var {cache}: RouteTileCache? {{ didSet {{ tileInstallEpoch &+= 1 }} }}" in SRC, cache
+        assert f"private var {cache}: RouteTileCache? {{ didSet {{ tileInstallEpoch &+= 1; " \
+            f"retire(oldValue, for: {cache}) }} }}" in SRC, cache
     frame = _frame_code()
     assert "MapViewSource?" not in frame and "MapViewSource!" not in frame, "the frame must not reach back"

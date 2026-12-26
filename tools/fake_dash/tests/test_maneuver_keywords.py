@@ -20,11 +20,12 @@ from pathlib import Path
 import pytest
 
 from tests.maneuver_keywords import (
-    ARRIVE, EXIT_RAMP, FERRY, LEFT_TOKENS, MERGE, RAILROAD, RIGHT_TOKENS,
-    ROUNDABOUT, SHARP_TOKENS, SLIGHT_TOKENS, U_TURN,
-    first_index, is_arrive, is_exit_ramp, is_ferry, is_merge, is_railroad,
+    ARRIVE, BOUNDED, EXIT_RAMP, FERRY, FERRY_LEAD, LEFT_TOKENS, MERGE, RAILROAD, RIGHT_TOKENS,
+    ROUNDABOUT, SHARP_TOKENS, SLIGHT_TOKENS, STREET_AFTER_ONTO, U_TURN, U_TURN_LEAD,
+    classify, first_index, is_arrive, is_exit_ramp, is_ferry, is_merge, is_railroad,
     is_roundabout, is_u_turn, textual_turn,
 )
+from tests.swift_source import decl_body, strip_comments
 
 
 # ----------------------------------------------------------------------
@@ -158,6 +159,187 @@ def test_road_name_does_not_flip_direction():
 
 
 # ----------------------------------------------------------------------
+# Layer 1d — a street NAME must not change the maneuver family.
+# Each case: (instruction, turn read from the geometry); the result must be
+# that turn. Every one of these was another family with the substring match.
+# ----------------------------------------------------------------------
+
+STREET_NAME_STRINGS = [
+    # arrive
+    ("Skręć w lewo w Zielona", "left"),
+    ("Skręć w prawo w ul. Zielna", "right"),
+    ("Kontynuuj na Zielonogórska", "straight"),
+    ("Odbočte vpravo na Cílkova", "right"),
+    ("Pokračujte na Cílkova", "straight"),
+    ("Gire a la derecha en Calle Destino", "right"),
+    ("Turn left onto Destination Drive", "left"),
+    # ferry
+    ("Turn right onto Ferry Road", "right"),
+    ("Turn right on Ferry Road", "right"),
+    ("Continue onto Ferry Road", "straight"),
+    ("Biegen Sie links ab auf Promenadeplatz", "left"),
+    ("Weiter auf Promenadenstraße", "straight"),
+    ("Svolta a sinistra in Via Balsamo", "left"),
+    ("Continua su Viale Balsamo Crivelli", "straight"),
+    ("Odbočte vlevo na Přívozní", "left"),
+    ("Ta til høyre inn på Ferjeveien", "right"),
+    ("Fortsett på Fergeveien", "straight"),
+    ("Drej til højre ad Færgevej", "right"),
+    ("Käänny oikealle Lauttasaarentielle", "right"),
+    ("Jatka tietä Lauttasaarentie", "straight"),
+    # railroad
+    ("Turn left onto Railway Street", "left"),
+    ("Continue onto Railway Street", "straight"),
+    ("Turn left on Old Railroad Avenue", "left"),
+    # U-turn
+    ("Biegen Sie links ab auf Wendenstraße", "left"),
+    ("Weiter auf Wendenstraße", "straight"),
+    ("Gira a la derecha en Retorno 5", "right"),
+    # roundabout
+    ("Skręć w prawo w Rondowa", "right"),
+    ("Skręć w lewo w Rondelowa", "left"),
+    ("Vire à direita na Avenida Marechal Rondon", "right"),
+    ("Turn right onto Rotary Drive", "right"),
+    # merge
+    ("Rechts abbiegen auf Mergentheimer Straße", "right"),
+    ("Weiter auf Mergentheimer Straße", "straight"),
+    # exit / ramp
+    ("Turn left onto Rampart Street", "left"),
+    ("Turn left on Rampart Street", "left"),
+    ("Continue on Grampian Way", "straight"),
+    ("Svolta a destra in Via Brescia", "right"),
+    ("Continua su Via Brescia", "straight"),
+    ("Skręć w lewo w Zjazdowa", "left"),
+    # What the wider ferry / ramp / "onto" rules must not bring back.
+    ("Turn right onto the Ferry Road", "right"),
+    ("Turn right on the Ferry Lane", "right"),
+    ("Continue on Ferry Street", "straight"),
+    ("Odbočte vlevo na Na Přívozu", "left"),
+    ("Odbočte vpravo na Přívozní", "right"),
+    ("Biegen Sie rechts ab auf die Promenade", "right"),
+    ("Skręć w prawo na Promenadę", "right"),
+    ("Skręć w lewo na Przeprawowa", "left"),
+    ("Turn left onto Exit Street", "left"),
+    ("Turn right onto A Street", "right"),
+    ("Continue on Brampton Road", "straight"),
+    ("Turn left on Crampton Street", "left"),
+    ("Turn right on Frampton Road", "right"),
+    ("Svolta a destra in Via Ramponi", "right"),
+    ("Turn left on Rampur Road", "left"),
+    ("Weiter auf Trampolinweg", "straight"),
+    ("Turn right on U Turn Lane", "right"),
+]
+
+
+@pytest.mark.parametrize("s,turn", STREET_NAME_STRINGS)
+def test_street_name_does_not_change_the_family(s, turn):
+    assert classify(s, turn) == turn
+
+
+# Genuine maneuvers keep their family, direction words and names included.
+GENUINE_STRINGS = [
+    ("Board the ferry", "straight", "ferry"),
+    ("Take the ferry to Calais", "right", "ferry"),
+    ("Continue onto the ferry", "straight", "ferry"),
+    ("Nehmen Sie die Fähre", "straight", "ferry"),
+    ("Wjedź na prom", "straight", "ferry"),
+    ("Płyń promem do Świnoujścia", "straight", "ferry"),
+    ("Najeďte na trajekt", "left", "ferry"),
+    ("Použijte přívoz", "straight", "ferry"),
+    ("Kjør om bord på fergen", "straight", "ferry"),
+    ("Ta bilfergen til Horten", "straight", "ferry"),
+    ("Kjør til ferjekaien", "straight", "ferry"),
+    ("Tag færgen", "straight", "ferry"),
+    ("Aja lauttaan", "straight", "ferry"),
+    ("Embarque na balsa", "straight", "ferry"),
+    ("Cross the level crossing, then turn left", "left", "railroad"),
+    ("At the roundabout, take the 2nd exit onto Ferry Road", "right", "roundabout"),
+    ("Turn right at the roundabout", "right", "roundabout"),
+    ("Exit the roundabout onto Rampart Street", "right", "roundabout"),
+    ("Na rondzie skręć w prawo", "right", "roundabout"),
+    ("Wjedź na rondo", "slightRight", "roundabout"),
+    ("Ta den andra avfarten i rondellen", "right", "roundabout"),
+    ("Tournez à gauche au rond-point", "left", "roundabout"),
+    ("Merge onto I-280 South", "slightLeft", "merge"),
+    ("Keep left to merge onto A4", "slightLeft", "merge"),
+    ("Flett inn på E6", "slightLeft", "merge"),
+    ("Take the ramp onto I-280", "slightRight", "exit"),
+    ("Turn right onto the ramp", "right", "exit"),
+    ("Keep right to take exit 12", "slightRight", "exit"),
+    ("Nehmen Sie die Autobahnrampe", "slightRight", "exit"),
+    ("Prendi la rampa", "slightRight", "exit"),
+    ("Kjør på rampen", "slightRight", "exit"),
+    ("Mantieni la destra ed esci", "slightRight", "exit"),
+    ("Zjedź zjazdem 12", "slightRight", "exit"),
+    ("Bitte wenden", "uTurnLeft", "uTurn"),
+    ("Make a left U-turn", "uTurnLeft", "uTurn"),
+    ("Vire à esquerda no retorno", "sharpLeft", "uTurn"),
+    # The keyword behind the left/right word.
+    ("Turn right to board the ferry", "right", "ferry"),
+    ("Turn right onto the ferry", "right", "ferry"),
+    ("Turn left onto ferry", "left", "ferry"),
+    ("Continue onto ferry", "straight", "ferry"),
+    ("Biegen Sie rechts ab auf die Fähre", "right", "ferry"),
+    ("Tournez à droite et prenez le ferry", "right", "ferry"),
+    ("Gire a la derecha y tome el transbordador", "right", "ferry"),
+    ("Svolta a destra e prendi il traghetto", "right", "ferry"),
+    ("Sla rechtsaf naar de veerboot", "right", "ferry"),
+    ("Skręć w prawo na prom", "right", "ferry"),
+    ("Odbočte vpravo na trajekt", "right", "ferry"),
+    ("Ta til høyre til ferjekaien", "right", "ferry"),
+    ("Sväng höger till färjan", "right", "ferry"),
+    ("Make a left U-turn", "left", "uTurn"),
+    ("Make a right U-turn", "right", "uTurn"),
+    # Inflections.
+    ("Przeprawa promowa do Świnoujścia", "straight", "ferry"),
+    ("Płyń promami", "straight", "ferry"),
+    ("Wjedź na rampę", "slightRight", "exit"),
+    ("Najeďte na rampu", "slightRight", "exit"),
+    ("Aja rampille", "slightRight", "exit"),
+    ("Ota ramppi", "slightRight", "exit"),
+    ("Take the ramps on the right", "slightRight", "exit"),
+    ("Zíďte zjazdom 12", "slightRight", "exit"),
+    ("Turn right onto ramp", "right", "exit"),
+    ("Turn right onto exit 12", "right", "exit"),
+    ("Turn right onto an exit ramp", "right", "exit"),
+    ("Flette inn på E6", "slightLeft", "merge"),
+    # Arrivals: the last step has no outgoing leg, so no angle.
+    ("Arrive at your destination on the left", None, "arrive"),
+    ("On the right, your destination", None, "arrive"),
+    ("Ihr Ziel liegt rechts", None, "arrive"),
+    ("Rechts liegt Ihr Ziel", None, "arrive"),
+    ("Sie haben Ihr Reiseziel erreicht", None, "arrive"),
+    ("Vlevo je cíl vaší cesty", None, "arrive"),
+    ("Dorazili jste do cíle", None, "arrive"),
+    ("À droite se trouve votre destination", None, "arrive"),
+]
+
+
+@pytest.mark.parametrize("s,turn,family", GENUINE_STRINGS)
+def test_genuine_maneuver_keeps_its_family(s, turn, family):
+    assert classify(s, turn) == family
+
+
+def test_swift_classify_has_the_mirrored_order_and_arguments():
+    src = (_models_dir() / "ManeuverIcon.swift").read_text(encoding="utf-8")
+    body = strip_comments(decl_body(src, "static func classify(arrivingStep:"))
+    steps = [
+        "if Keywords.isRoundabout(s) {",
+        "let turnKnown = geoTurn != nil",
+        "case .sharpLeft, .sharpRight, .uTurnLeft, .uTurnRight: turnsBack = true",
+        "if Keywords.isUTurn(s, beforeDirection: turnKnown && !turnsBack) {",
+        "if Keywords.isMerge(s) {",
+        "if Keywords.isExitRamp(s) {",
+        "if Keywords.isFerry(s, beforeDirection: turnKnown)",
+        "if Keywords.isRailroad(s, beforeDirection: turnKnown)",
+        "if Keywords.isArrive(s, beforeDirection: turnKnown)",
+        "return Keywords.textualTurn(s)",
+    ]
+    positions = [body.index(c) for c in steps]
+    assert positions == sorted(positions)
+
+
+# ----------------------------------------------------------------------
 # Layer 2 — Swift ↔ Python sync.
 # ----------------------------------------------------------------------
 
@@ -178,12 +360,32 @@ _TABLES = {
 _STRING_RE = re.compile(r'"([^"]+)"')
 
 
+def _models_dir() -> Path:
+    return Path(__file__).resolve().parents[3] / "TripperDashPP" / "Navigation" / "Models"
+
+
 def _swift_source() -> str:
-    here = Path(__file__).resolve()
-    repo_root = here.parents[3]
-    swift = (repo_root / "TripperDashPP" / "Navigation" / "Models"
-             / "ManeuverKeywords.swift")
-    return swift.read_text(encoding="utf-8")
+    return (_models_dir() / "ManeuverKeywords.swift").read_text(encoding="utf-8")
+
+
+def test_swift_bounded_patterns_match_python():
+    src = _swift_source()
+    m = re.search(r"static let bounded: \[String: String\] = \[\n(.*?)\n    \]",
+                  src, flags=re.DOTALL)
+    assert m, "Could not find `Keywords.bounded`"
+    assert dict(re.findall(r'"(\w+)": #"(.*?)"#,', m.group(1))) == BOUNDED
+    # A key that is in no table would never be looked up.
+    families = ROUNDABOUT + U_TURN + MERGE + EXIT_RAMP + FERRY + RAILROAD + ARRIVE
+    assert set(BOUNDED) <= set(families)
+    for name, pattern in (("uTurnLead", U_TURN_LEAD), ("ferryLead", FERRY_LEAD),
+                          ("streetAfterOnto", STREET_AFTER_ONTO)):
+        assert f'static let {name} = #"{pattern}"#' in src, name
+    matcher = decl_body(src, "private static func matches(")
+    assert "s.range(of: streetAfterOnto, options: .regularExpression)" in matcher
+    assert "bounded[token] ?? NSRegularExpression.escapedPattern(for: token)" in matcher
+    assert 'tail.range(of: behind + "(?:" + word + ")", options: .regularExpression)' in matcher
+    assert "behind: uTurnLead)" in decl_body(src, "static func isUTurn(")
+    assert "behind: ferryLead)" in decl_body(src, "static func isFerry(")
 
 
 def _swift_array(name: str, src: str) -> set[str]:

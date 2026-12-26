@@ -84,7 +84,9 @@ def test_swift_image_memo_is_keyed_by_anchor_index_and_not_purged():
     assert "imageCache.removeAllObjects()" not in bake
     assert "tileAnchorIndex = sortedIdxs" in bake
     image = decl_body(cache, "func image(for tile: RouteTile, atIndex idx: Int)")
-    assert "let key = NSNumber(value: tileAnchorIndex[idx])" in image
+    assert "let key = Self.imageKey(anchor: tileAnchorIndex[idx], tile: tile)" in image
+    # A repaired composite misses fewer tiles than the one it replaces: another key.
+    assert "NSNumber(value: anchor * 64 + tile.missing.count)" in decl_body(cache, "static func imageKey(")
     assert "NSNumber(value: idx)" not in image
     # A new route on the same instance invalidates anchor indices.
     for anchor in ["func prerender(\n        route: MKPolyline,\n        firstBatch:",

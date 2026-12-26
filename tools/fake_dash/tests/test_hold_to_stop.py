@@ -38,14 +38,14 @@ def test_ride_stop_buttons_use_the_hold_component():
     assert 'HoldToConfirmButton(title: "Hold to stop navigation"' in nav
     assert "{ stopNavigation() }" in nav
     assert 'HoldToConfirmButton(title: "Hold to stop free ride"' in free
-    assert "{ status.stopFreeRide() }" in free
+    assert re.search(r"\{\s*status\.cancelWaitingStarts\(\)\s*status\.stopFreeRide\(\)\s*\}", free)
 
 
 def test_no_plain_button_stops_a_ride():
     # Any `Button` whose action closure calls a ride stop is a one-tap stop.
     # `stopFreeRide` is public on AppStatus, so check every UI file.
     one_tap_re = re.compile(
-        r"(?<!\w)Button\b[^{}]*\{\s*(?:status\.)?(?:stopNavigation|stopFreeRide)\(\)")
+        r"(?<!\w)Button\b[^{}]*\{[^{}]*\b(?:stopNavigation|stopFreeRide)\(\)")
     free_ride_calls = 0
     for f in sorted(UI.rglob("*.swift")):
         src = strip_comments(f.read_text(encoding="utf-8"))

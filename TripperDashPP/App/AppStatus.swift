@@ -115,6 +115,7 @@ final class AppStatus {
         // tap renews the budget like the shortcut wake does.
         let rejoin = bikeLink.state == .reconnecting
         let joining: BikeLink.LinkState = rejoin ? .reconnecting : .connecting
+        if !rejoin { limitConnectHold() }
         if rejoin {
             connectLog.info("Hand Connect mid-reconnect — joining \(bike.ssid, privacy: .public), then retry now")
             rejoinFailure = nil
@@ -445,6 +446,7 @@ final class AppStatus {
                 // the phone. A failed or cancelled connect drops it.
                 switch state {
                 case .idle, .error:
+                    self.rideWithoutDash = nil
                     // A shortcut's navigation whose connect failed (bike off at
                     // home): drop its plan, or it would block the bike's Wi-Fi
                     // automation later ("A planned route is…").
@@ -454,11 +456,14 @@ final class AppStatus {
                     self.shortcutConnect = false
                     self.handConnect = false
                     self.handSession = false
+                    self.endConnectHold()
                 case .connected:
+                    self.rideWithoutDash = nil
                     // Not when the connect resumed a ride already running.
                     if self.handConnect && !self.hasStreamingIntent { self.handSession = true }
                     self.handConnect = false
                     self.shortcutConnect = false
+                    self.endConnectHold()
                     if self.pendingRideRequest == .freeRide {
                         self.pendingRideRequest = nil
                         if !self.rideActive && self.plannedRoute == nil { await self.startFreeRide() }
@@ -732,7 +737,7 @@ final class AppStatus {
             voiceNavigator.stop()
             mapViewSource.stop()
             demoDashModel.clear()
-            rideStats.end()
+            endOrHoldRideStats()
             metrics = .zero
             applyKeepAwake()
             return
@@ -754,12 +759,20 @@ final class AppStatus {
         Task { await link.sendNavStop() }
         streamer?.stop()
         streamer = nil
-        rideStats.end()   // drop the fix subscription; totals stay on screen
+        endOrHoldRideStats()
         // mapViewSource is intentionally NOT released — its tile cache
         // should survive stop/start cycles so the next ride doesn't have
         // to re-bake.
         metrics = .zero
         applyKeepAwake()
+    }
+
+    /// The stream went down. With the ride still on it was the link: the
+    /// trip computer goes on (`observeStreamingIntent` ends it if the rider
+    /// stops or arrives before the link is back). Every stop path clears the
+    /// ride intent before it stops the stream.
+    private func endOrHoldRideStats() {
+        if hasStreamingIntent { rideStats.linkDropped() } else { rideStats.end() }
     }
 
     // MARK: - Free ride (map projection without a planned route)
@@ -962,6 +975,8 @@ final class AppStatus {
                 self?.refreshFreeRideAlerts(near: fix.coordinate)
                 self?.updateTrackBackLine(near: fix.coordinate)
                 self?.mapViewSource.extendTileCache(near: fix.coordinate)   // a track's corridor
+                self?.maybeUpdateMapStyle(fix)   // Auto: `navigatorIngest` does it while navigating
+                self?.keepReconnectingWhileRiding(fix)
             }
         }
     }
@@ -1142,9 +1157,13 @@ final class AppStatus {
     ///      its music controls and phone-status cards keep working with the
     ///      phone locked; or the link is up, reconnecting or coming up for a
     ///      wanted ride (streaming, `hasStreamingIntent`, `pendingRideRequest`,
-    ///      `pendingFollowTrack`) or a shortcut's own connect (`shortcutConnect`). Otherwise we'd be
+    ///      `pendingFollowTrack`), or a connect is running (`handConnect`,
+    ///      `shortcutConnect`; for `connectHoldSeconds` at most). Otherwise we'd be
     ///      shoving UDP into a black hole and holding the app alive for no
     ///      reason.
+    /// While a ride is on it asks for precise fixes too: with the link down
+    /// `MapViewSource` has let go of its slot, and the phone's navigation and
+    /// the trip computer live on this one.
     private func applyKeepAwake() {
         // `isStreaming` alone is the WRONG gate here, and it caused a
         // self-sustaining deadlock in the field (log 1/9/2026):
@@ -1181,7 +1200,9 @@ final class AppStatus {
         // runs through these: a phone pocketed meanwhile was suspended
         // mid-handshake and the ride never started. A pending request holds
         // it on to the ride's start (a navigation's clears when it runs).
-        let linkComingUp = bikeLink.state == .connecting || bikeLink.state == .handshaking
+        // Bounded, see `connectHoldSeconds`.
+        let connecting = bikeLink.state == .connecting || bikeLink.state == .handshaking
+        let linkComingUp = connecting && !connectHoldExpired
         let rideWanted = isStreaming || hasStreamingIntent || pendingRideRequest != nil || pendingFollowTrack != nil
         // A real dash connected without a ride is held too (#286): a locked
         // phone is suspended within seconds and the dash drops, taking its
@@ -1195,15 +1216,21 @@ final class AppStatus {
         let shouldRun = keepAwakeWhileStreaming
             && (idleDashUp
                 || (rideWanted && (linkWorthStayingAwakeFor || linkComingUp))
+                // The rider tapped Connect and pocketed the phone. Taken on
+                // `.connecting`, still in the foreground, as While Using needs.
+                || (handConnect && linkComingUp)
                 || (shortcutConnect && (linkComingUp || bikeLink.state == .reconnecting)))
         // The audio session follows the wakelock EDGES, not every call: a
         // re-assert here would run `setCategory` without `.duckOthers` and
         // un-duck music mid-prompt (e.g. the arrival prompt, spoken just
         // before the intent observer lands here).
         if shouldRun {
+            let mode: LocationMode = hasStreamingIntent ? .mapping : .wakelock
             if wakelockToken == nil {
-                wakelockToken = locationService.start(mode: .wakelock)
+                wakelockToken = locationService.start(mode: mode)
                 voiceNavigator.startSession()
+            } else if let held = wakelockToken {
+                locationService.setMode(mode, token: held)
             }
             // Screen kept on only for a ride (as before): an idle connected
             // app in the foreground still auto-locks.
@@ -1272,14 +1299,9 @@ final class AppStatus {
     /// "Currently: Dark" under the Auto picker.
     private(set) var effectiveMapStyle: MapStyle = .light
 
-    /// When the effective palette last changed — feeds the resolver's
-    /// dwell lock so Auto can't strobe.
-    @ObservationIgnored private var lastStyleSwitchAt: Date?
-
-    /// Throttle for the solar re-evaluation: the sun moves ~0.25°/min, so
-    /// re-checking once a minute is ample and keeps us off the per-fix
-    /// hot path.
-    @ObservationIgnored private var lastStyleEvalAt: Date?
+    /// When the palette was last checked against the sun (once a minute) and
+    /// last changed (the resolver's dwell lock, so Auto can't strobe).
+    @ObservationIgnored private var styleClock = MapStyleResolver.Clock()
 
     /// Active-nav 1 Hz pump. Created when streaming starts (real or demo)
     /// and held here so `stopStreaming()` can stop it.
@@ -1638,6 +1660,11 @@ final class AppStatus {
             return true
 
         case .waypoints(var resolved):
+            // Launched cold by the share, location has only just started:
+            // wait for a fix so a route starting at the rider (e.g. Home)
+            // drops that first stop below instead of keeping a 0 m leg. Before
+            // the cap, which is the engine's.
+            await waitForFirstFix()
             // A long Kurviger route (kurv.gr/LbLaJ: 50 points) is one
             // MKDirections call per leg and Apple throttles them: thin it like
             // a GPX track. `reduce` keeps named points (Kurviger's real stops;
@@ -1657,10 +1684,6 @@ final class AppStatus {
             // full route — not just the located legs — is planned. Bias each
             // geocode to the previous located stop (or the live fix) so an
             // ambiguous name resolves near the route.
-            // Launched cold by the share, location has only just started:
-            // wait for a fix so a route starting at the rider (e.g. Home)
-            // drops that first stop below instead of keeping a 0 m leg.
-            await waitForFirstFix()
             var stops: [Waypoint] = []
             var lastCoord = locationService.lastFix?.coordinate
             for r in resolved {
@@ -1754,13 +1777,33 @@ final class AppStatus {
     /// Give a fix that isn't there yet up to 3 s, for callers launched
     /// cold (the picker starts location only as it appears): a shared
     /// route, or a Shortcuts intent, so a route is joined where the rider
-    /// is rather than at its start.
+    /// is rather than at its start. In the same 3 s Google gets ready for a
+    /// rider who chose it: read `MapProvider.current` only after this.
     private func waitForFirstFix() async {
         // ponytail: polls up to 3 s; an async first-fix API on LocationService if more callers need one
         func fresh() -> Bool { (locationService.lastFix.map { -$0.timestamp.timeIntervalSinceNow < 30 }) ?? false }
-        for _ in 0..<30 where !fresh() {
+        let ends = ContinuousClock.now.advanced(by: .seconds(3))
+        await GoogleMaps.waitUntilReady()
+        while !fresh(), !Task.isCancelled, ContinuousClock.now < ends {
             try? await Task.sleep(for: .milliseconds(100))
         }
+    }
+
+    /// Widget and Shortcuts starts still waiting for a fix, for Google or for
+    /// the fuel search; a start no longer in it gives up.
+    @ObservationIgnored private var waitingStarts: Set<UUID> = []
+    /// Only for the rider's own Stop, Cancel or dash Exit. The app's own
+    /// `stopFreeRide()` / `cancelPlanning()` make room for a start or clean up
+    /// after one; another start still waiting must survive them.
+    func cancelWaitingStarts() { waitingStarts = [] }
+    private static let startCancelledReply = "Ride cancelled."
+
+    /// `waitForFirstFix` for a start; false: the rider stopped it meanwhile.
+    private func waitToStart() async -> Bool {
+        let start = UUID()
+        waitingStarts.insert(start)
+        await waitForFirstFix()
+        return waitingStarts.remove(start) != nil
     }
 
     /// A shared stop's name to a place. A Google place share starting with a
@@ -1934,6 +1977,32 @@ final class AppStatus {
     /// A connect the rider started (`connect(to:)` not from a shortcut);
     /// a reconnect after a drop isn't one.
     @ObservationIgnored private var handConnect = false
+    /// How long one connect may hold the wakelock. Longer than
+    /// the slowest connect that still succeeds (~150 s: a 15 s Wi-Fi join,
+    /// then a shortcut's 8 tries of up to 15 s with 2 s between). Past it only
+    /// something that never returns is left, e.g. a system "Join Wi-Fi?"
+    /// dialog on a locked phone, and that must not keep the GPS on. The
+    /// attempt itself goes on once the rider opens the app.
+    static let connectHoldSeconds: TimeInterval = 180
+    @ObservationIgnored private var connectHoldTask: Task<Void, Never>?
+    @ObservationIgnored private var connectHoldExpired = false
+
+    private func limitConnectHold() {
+        endConnectHold()
+        connectHoldTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Self.connectHoldSeconds))
+            guard !Task.isCancelled, let self else { return }
+            connectLog.notice("Still connecting after \(Int(Self.connectHoldSeconds), privacy: .public) s — no longer keeping the phone awake for it")
+            self.connectHoldExpired = true
+            self.applyKeepAwake()
+        }
+    }
+
+    private func endConnectHold() {
+        connectHoldTask?.cancel()
+        connectHoldTask = nil
+        connectHoldExpired = false
+    }
     /// No answer from the dash for this long on a `.connected` link: the app
     /// was suspended and the dash rebooted meanwhile (worst healthy RX gap
     /// measured: 3.5 s; the heartbeat drops it after ~10 s of silence anyway).
@@ -2072,7 +2141,7 @@ final class AppStatus {
     /// `running`: the navigation the intent decided to redirect (nil = it
     /// decided to start one). Acting on any other ride is refused.
     func navigateFromShortcut(to dest: Destination, running: PlannedRoute?, riderOwned: Bool = false) async -> String {
-        await waitForFirstFix()
+        guard await waitToStart() else { return Self.startCancelledReply }
         let origin = Waypoint.currentLocation(locationService.lastFix?.coordinate ?? dest.coordinate)
         return await navigateFromShortcut(PlannedRoute(origin: origin, destination: .from(destination: dest)), running: running,
                                           riderOwned: riderOwned)
@@ -2081,7 +2150,7 @@ final class AppStatus {
     /// Ride a saved route, joining it at the nearest point when that skips
     /// a real part of it (the case where the app's Start asks).
     func navigateFromShortcut(to route: SavedRoute, running: PlannedRoute?) async -> String {
-        await waitForFirstFix()
+        guard await waitToStart() else { return Self.startCancelledReply }
         let decision = RouteStartPlanner.analyze(points: route.points,
                                                  riderLocation: locationService.lastFix?.coordinate)
         guard let plan = savedRoutePlan(route,
@@ -2223,6 +2292,8 @@ final class AppStatus {
                 dest = navigationStore.favorite(in: slot)?.asDestination
                 missing = "\(slot.displayName) isn't set yet. Set it in Quick Access."
             } else if to == "fuel" {
+                let start = UUID()
+                waitingStarts.insert(start)
                 await waitForFirstFix()
                 if let fix = locationService.lastFix, -fix.timestamp.timeIntervalSinceNow < 30 {
                     do {
@@ -2243,6 +2314,10 @@ final class AppStatus {
                     }
                 } else {
                     missing = "No GPS fix yet. Try again in a moment."
+                }
+                guard waitingStarts.remove(start) != nil else {
+                    showNotice(Self.startCancelledReply)
+                    return
                 }
             } else { return }
             if let dest {
@@ -2302,7 +2377,8 @@ final class AppStatus {
     /// "Stop ride": the same teardown as the dash's exit button or the
     /// app's hold-to-stop button, and drops a ride still waiting to start.
     func stopRideFromShortcut() -> String {
-        let hadRequest = pendingRideRequest != nil || pendingFollowTrack != nil
+        let hadRequest = pendingRideRequest != nil || pendingFollowTrack != nil || !waitingStarts.isEmpty
+        cancelWaitingStarts()
         let hadNavigate = pendingRideRequest == .navigate
         pendingRideRequest = nil
         let hadFollow = pendingFollowTrack != nil
@@ -2487,6 +2563,11 @@ final class AppStatus {
                     self.handSession = true
                 }
                 self.hadStreamingIntent = self.hasStreamingIntent
+                // Stopped or arrived while the link was down: there is no
+                // stream teardown left to end the trip computer.
+                if !self.hasStreamingIntent, !self.isStreaming, self.rideStats.state == .running {
+                    self.rideStats.end()
+                }
                 self.applyKeepAwake()
                 self.observeStreamingIntent()
             }
@@ -2665,6 +2746,7 @@ final class AppStatus {
             case .removeWaypoint:
                 Task { await self.activeNavigator.skipCurrentLeg() }
             case .exitNav:
+                self.cancelWaitingStarts()
                 if self.activeNavigator.isNavigating {
                     self.activeNavigator.onExitNavRequested?()
                 } else {
@@ -2688,10 +2770,29 @@ final class AppStatus {
         // navigating with the toggle on; otherwise the
         // pill is cleared so a stale warning doesn't linger.
         refreshWeather(at: fix.coordinate)
+        keepReconnectingWhileRiding(fix)
         Task { @MainActor in
             await activeNavigator.ingest(fix: fix)
         }
     }
+
+    /// The dash is gone but the bike rides on: count the reconnect budget
+    /// from the last fix at riding speed, not from the drop. Giving up ends
+    /// the wakelock and the trip, and that must not happen on the road. A
+    /// parked bike (or a rider walking off, or driving off in a car later:
+    /// `RideWithoutDash`) still ends 30 min after the ride.
+    private func keepReconnectingWhileRiding(_ fix: Fix) {
+        guard bikeLink.state == .reconnecting, hasStreamingIntent else { return }
+        var ride = rideWithoutDash ?? RideWithoutDash(since: Date(timeIntervalSinceNow: -(bikeLink.secondsSinceDrop ?? 0)))
+        let counts = ride.counts(fix)
+        rideWithoutDash = ride
+        guard counts, fix.timestamp.timeIntervalSince(budgetRenewedAt) >= 60 else { return }
+        budgetRenewedAt = fix.timestamp
+        bikeLink.renewReconnectBudget()
+    }
+    @ObservationIgnored private var budgetRenewedAt = Date.distantPast
+    /// From the first fix after a drop until the dash is back or given up on.
+    @ObservationIgnored private var rideWithoutDash: RideWithoutDash?
 
     /// Poll the weather service (throttled) and push the result into the
     /// renderer's weather pill. No-op + cleared pill when the rider has
@@ -3185,18 +3286,17 @@ final class AppStatus {
     /// cache visible until the new palette finishes its first bake.
     private func maybeUpdateMapStyle(_ fix: Fix) {
         let now = Date()
-        if let last = lastStyleEvalAt, now.timeIntervalSince(last) < 60 { return }
-        lastStyleEvalAt = now
+        guard styleClock.isDue(now) else { return }
         let next = MapStyleResolver.resolve(
             mode: mapStyleSettings.mode,
             coord: fix.coordinate,
             date: fix.timestamp,
             current: effectiveMapStyle,
-            lastSwitch: lastStyleSwitchAt
+            lastSwitch: styleClock.lastSwitch
         )
+        styleClock.evaluated(switched: next != effectiveMapStyle, hadFix: true, now: now)
         guard next != effectiveMapStyle else { return }
         effectiveMapStyle = next
-        lastStyleSwitchAt = now
         mapViewSource.setMapStyle(next)
     }
 
@@ -3212,11 +3312,10 @@ final class AppStatus {
             coord: coord,
             date: Date(),
             current: effectiveMapStyle,
-            lastSwitch: lastStyleSwitchAt
+            lastSwitch: styleClock.lastSwitch
         )
+        styleClock.evaluated(switched: next != effectiveMapStyle, hadFix: coord != nil, now: Date())
         effectiveMapStyle = next
-        lastStyleSwitchAt = Date()
-        lastStyleEvalAt = Date()
         mapViewSource.setMapStyle(next)
     }
 
@@ -3234,10 +3333,9 @@ final class AppStatus {
             current: effectiveMapStyle,
             lastSwitch: nil   // manual action bypasses the dwell lock
         )
-        lastStyleEvalAt = Date()
+        styleClock.evaluated(switched: next != effectiveMapStyle, hadFix: coord != nil, now: Date())
         guard next != effectiveMapStyle else { return }
         effectiveMapStyle = next
-        lastStyleSwitchAt = Date()
         mapViewSource.setMapStyle(next)
     }
 

@@ -41,10 +41,12 @@
 //      camera behind (bearing ~180° off) does not chime. When the heading
 //      is unknown (course < 0, e.g. stationary) that check is skipped and
 //      pure proximity decides, so a cold start near a camera still warns.
-//   3. Once per camera — each camera id fires at most once. Tracked in a
-//      fired-id set, cleared by `reset()`: nav stop, free ride / arrival,
-//      and whenever `ActiveNavLoop.setSpeedCameras` installs a fresh set
-//      (including the merged fetch after a reroute or leg advance).
+//   3. Once per pass — a camera fires once, also across a reroute or leg
+//      advance (the merged fetch hands the same cameras again); it is
+//      forgotten once the rider is `forgetMeters` from it or has ridden
+//      `forgetRiddenMeters` since the warning, so the way back, a second
+//      lap or a loop around the block warns again. `reset()` (nav stop,
+//      free ride / arrival) forgets all.
 //   4. Section ends — cameras at the end of an average-speed section being
 //      approached or ridden are filtered out first
 //      (`excludingSectionEnds`), so a section is announced once, at its
@@ -88,9 +90,25 @@ struct SpeedCameraAnnouncer {
     /// off a curve should still warn.
     static let aheadHalfAngleDegrees: Double = 75
 
-    /// Cameras already announced since the last `reset()`. A camera fires
-    /// once; re-riding the same road only re-warns after a `reset()`.
-    private var firedIDs: Set<Int64> = []
+    /// A fired camera is forgotten this far (straight line) from the rider,
+    /// like `RoadHazardAnnouncer.forgetMeters`: well past the warning radius,
+    /// so it can't fire twice on one approach.
+    static let forgetMeters: Double = 700
+
+    /// Or after this much ridden since its warning: a loop that never gets
+    /// `forgetMeters` away. Along the route that is 200 m past the camera.
+    static let forgetRiddenMeters: Double = 600
+
+    /// Riding is counted in steps of at least this, so the GPS jitter of a
+    /// standing bike doesn't add up to a ride.
+    static let minStepMeters: Double = 10
+
+    /// Cameras already announced and not yet left behind, with `ridden` at
+    /// the warning.
+    private var fired: [Int64: (camera: Target, at: Double)] = [:]
+    /// Metres ridden so far, and where the last counted step ended.
+    private var ridden = 0.0
+    private var anchor: (lat: Double, lon: Double)?
 
     init() {}
 
@@ -115,13 +133,14 @@ struct SpeedCameraAnnouncer {
                          cameras: [Target]) -> Target? {
         guard riderLat.isFinite, riderLon.isFinite else { return nil }
 
+        forgetLeftBehind(riderLat, riderLon)
         let headingKnown = headingDegrees.isFinite && headingDegrees >= 0
 
         var best: Target?
         var bestDistance = Double.infinity
 
         for cam in cameras {
-            if firedIDs.contains(cam.id) { continue }
+            if fired[cam.id] != nil { continue }
             let d = Self.haversineMeters(lat1: riderLat, lon1: riderLon,
                                          lat2: cam.latitude, lon2: cam.longitude)
             guard d.isFinite, d <= Self.warnRadiusMeters else { continue }
@@ -140,9 +159,24 @@ struct SpeedCameraAnnouncer {
         }
 
         if let best {
-            firedIDs.insert(best.id)
+            fired[best.id] = (camera: best, at: ridden)
         }
         return best
+    }
+
+    private mutating func forgetLeftBehind(_ lat: Double, _ lon: Double) {
+        let last = anchor ?? (lat: lat, lon: lon)
+        let step = Self.haversineMeters(lat1: last.lat, lon1: last.lon, lat2: lat, lon2: lon)
+        if anchor == nil || step >= Self.minStepMeters {
+            ridden += step
+            anchor = (lat: lat, lon: lon)
+        }
+        guard !fired.isEmpty else { return }
+        fired = fired.filter { _, warned in
+            ridden - warned.at < Self.forgetRiddenMeters
+                && Self.haversineMeters(lat1: lat, lon1: lon, lat2: warned.camera.latitude,
+                                        lon2: warned.camera.longitude) <= Self.forgetMeters
+        }
     }
 
     /// Max lateral offset (metres) a camera's projection may sit off the
@@ -170,8 +204,10 @@ struct SpeedCameraAnnouncer {
     ///   - headingDegrees: only used for the fallback path (see `onTick`).
     ///   - cameras: cameras currently loaded for the route.
     ///
-    /// Firing discipline (once per camera, nearest-first, `reset()` clears)
+    /// Firing discipline (once per pass, nearest-first, `reset()` clears)
     /// is identical to `onTick` — only the ahead/distance test changes.
+    /// A tick with no camera in straight-line range never touches the
+    /// polyline; otherwise the rider is placed on it once (`RiderAhead`).
     mutating func onTickAlongRoute(riderLat: Double,
                                    riderLon: Double,
                                    routeAhead: [(lat: Double, lon: Double)],
@@ -179,30 +215,36 @@ struct SpeedCameraAnnouncer {
                                    cameras: [Target]) -> Target? {
         guard riderLat.isFinite, riderLon.isFinite else { return nil }
 
-        let projection = RouteProjection(
-            coords: routeAhead.map { RouteProjection.Point(latitude: $0.lat, longitude: $0.lon) })
-
         // No usable polyline → fall back to the heading cone. Should not
         // normally happen while navigating, but it's the safe fallback.
-        guard projection.isUsable else {
+        guard routeAhead.count >= 2 else {
             return onTick(riderLat: riderLat, riderLon: riderLon,
                           headingDegrees: headingDegrees, cameras: cameras)
         }
 
-        let rider = RouteProjection.Point(latitude: riderLat, longitude: riderLon)
+        forgetLeftBehind(riderLat, riderLon)
+        // The straight line is never longer than the road, so this cheap cut
+        // (with room for both lateral offsets) drops nothing that could fire.
+        let near = cameras.filter {
+            fired[$0.id] == nil
+                && Self.haversineMeters(lat1: riderLat, lon1: riderLon, lat2: $0.latitude, lon2: $0.longitude)
+                    <= Self.warnRadiusMeters + 2 * Self.maxLateralOffsetMeters
+        }
+        guard !near.isEmpty,
+              let rider = RouteProjection.RiderAhead(
+                rider: .init(latitude: riderLat, longitude: riderLon), routeAhead: routeAhead,
+                reach: Self.warnRadiusMeters + 200)
+        else { return nil }
 
         var best: Target?
         var bestDistance = Double.infinity
 
-        for cam in cameras {
-            if firedIDs.contains(cam.id) { continue }
-            let camTarget = RouteProjection.Target(
-                id: cam.id, latitude: cam.latitude, longitude: cam.longitude)
-            guard let ahead = projection.alongRouteDistanceAhead(
-                rider: rider,
-                target: camTarget,
-                maxLateralMeters: Self.maxLateralOffsetMeters)
+        for cam in near {
+            guard let pass = RouteProjection.firstPass(rider.passes(
+                of: .init(latitude: cam.latitude, longitude: cam.longitude),
+                maxLateralMeters: Self.maxLateralOffsetMeters))
             else { continue }
+            let ahead = pass.alongMeters - rider.alongMeters
             guard ahead <= Self.warnRadiusMeters else { continue }
             if ahead < bestDistance {
                 bestDistance = ahead
@@ -211,7 +253,7 @@ struct SpeedCameraAnnouncer {
         }
 
         if let best {
-            firedIDs.insert(best.id)
+            fired[best.id] = (camera: best, at: ridden)
         }
         return best
     }
@@ -234,11 +276,10 @@ struct SpeedCameraAnnouncer {
         }
     }
 
-    /// Forget all announced cameras (nav stopped, free ride, or a fresh
-    /// camera set installed). Next tick starts fresh so the same road can
-    /// warn again.
+    /// Forget all announced cameras (nav stopped or free ride). Next tick
+    /// starts fresh so the same road can warn again.
     mutating func reset() {
-        firedIDs.removeAll(keepingCapacity: true)
+        fired = [:]
     }
 
     // MARK: - Geometry (pure, testable)
@@ -394,8 +435,9 @@ struct RoadHazardAnnouncer {
 /// Entry = a section's `from` point flips from "ahead on the route" to
 /// "behind" between two ticks while its `to` is still ahead. That also
 /// settles direction: the opposite carriageway's relation has `to` before
-/// `from`, so it never qualifies. Exit = `to` is no longer ahead (passed,
-/// or the rider left the route).
+/// `from`, so it never qualifies (on an out-and-back: not before the way
+/// back, which rides it). Exit = `to` is no longer ahead (passed, or the
+/// rider left the route); its LATER pass, on the way back, doesn't count.
 ///
 /// The average is a GPS estimate — distance along the route since `from`
 /// over elapsed time — not what the enforcement cameras measure.
@@ -412,13 +454,17 @@ struct SpeedSectionTracker {
     }
 
     /// Only sections whose `from` is within this straight-line distance
-    /// get projected each tick — keeps the tick cheap on long routes.
+    /// get projected each tick — keeps the tick cheap on long routes. With
+    /// none, and not inside one, the polyline isn't touched at all.
     static let lookaheadMeters: Double = 2_000
+    /// How much farther than on the last tick `to` may read and still be the
+    /// same pass of it (GPS error, a short roll back).
+    static let samePassSlackMeters: Double = 200
     /// Hide the average until this many seconds into the section.
     static let minElapsedSeconds: Double = 3
 
     private struct Approach { let section: SpeedSection; let fromAhead: Double; let toAhead: Double; let time: Date }
-    private struct Inside { let section: SpeedSection; let length: Double; let start: Date }
+    private struct Inside { let section: SpeedSection; let length: Double; let start: Date; var remaining: Double }
 
     private var approaching: [Int64: Approach] = [:]
     private var inside: Inside?
@@ -438,35 +484,55 @@ struct SpeedSectionTracker {
     mutating func onTick(riderLat: Double, riderLon: Double, time: Date,
                          routeAhead: [(lat: Double, lon: Double)],
                          sections: [SpeedSection]) -> Reading? {
-        let projection = RouteProjection(coords: routeAhead.map {
-            RouteProjection.Point(latitude: $0.lat, longitude: $0.lon)
-        })
-        let rider = RouteProjection.Point(latitude: riderLat, longitude: riderLon)
-        func ahead(_ lat: Double, _ lon: Double) -> Double? {
-            projection.alongRouteDistanceAhead(
-                rider: rider,
-                target: .init(id: 0, latitude: lat, longitude: lon),
-                maxLateralMeters: SpeedCameraAnnouncer.maxLateralOffsetMeters)
+        let near = sections.filter {
+            RouteProjection.haversineMeters(lat1: riderLat, lon1: riderLon,
+                                            lat2: $0.fromLat, lon2: $0.fromLon) <= Self.lookaheadMeters
+        }
+        // Enough route to see `to` of every section in play; the road between
+        // its ends winds, hence the factor.
+        var longest = 0.0
+        for s in near + [inside?.section].compactMap({ $0 }) {
+            longest = max(longest, RouteProjection.haversineMeters(
+                lat1: s.fromLat, lon1: s.fromLon, lat2: s.toLat, lon2: s.toLon))
+        }
+        guard inside != nil || !near.isEmpty,
+              let rider = RouteProjection.RiderAhead(
+                rider: .init(latitude: riderLat, longitude: riderLon), routeAhead: routeAhead,
+                reach: Self.lookaheadMeters + 1_000 + 3 * longest)
+        else {
+            reset()
+            return nil
+        }
+        func passes(_ lat: Double, _ lon: Double) -> [RouteProjection.Projection] {
+            rider.passes(of: .init(latitude: lat, longitude: lon),
+                         maxLateralMeters: SpeedCameraAnnouncer.maxLateralOffsetMeters)
         }
 
         // Exit first, so a section starting exactly where this one ends
         // can be entered on the same tick.
-        if let cur = inside, ahead(cur.section.toLat, cur.section.toLon) == nil {
-            inside = nil
+        if let cur = inside {
+            let limit = rider.alongMeters + cur.remaining + Self.samePassSlackMeters
+            let to = RouteProjection.firstPass(
+                passes(cur.section.toLat, cur.section.toLon).filter { $0.alongMeters <= limit })
+            if let to {
+                inside?.remaining = to.alongMeters - rider.alongMeters
+            } else {
+                inside = nil
+            }
         }
 
         // Keep tracking approaches even while inside, for the same reason.
         var next: [Int64: Approach] = [:]
-        for s in sections where s.id != inside?.section.id {
-            guard RouteProjection.haversineMeters(lat1: riderLat, lon1: riderLon,
-                                                  lat2: s.fromLat, lon2: s.fromLon) <= Self.lookaheadMeters,
-                  let toAhead = ahead(s.toLat, s.toLon)
-            else { continue }
-            if let fromAhead = ahead(s.fromLat, s.fromLon) {
-                if toAhead > fromAhead {
-                    next[s.id] = Approach(section: s, fromAhead: fromAhead, toAhead: toAhead, time: time)
-                }
-            } else if inside == nil, let prev = approaching[s.id] {
+        for s in near where s.id != inside?.section.id {
+            guard let to = RouteProjection.firstPass(passes(s.toLat, s.toLon)) else { continue }
+            let toAhead = to.alongMeters - rider.alongMeters
+            // The section starts at the last pass of `from` before that `to`.
+            let froms = passes(s.fromLat, s.fromLon).filter { $0.alongMeters < to.alongMeters }
+            if let from = RouteProjection.firstPass(froms.reversed()) {
+                next[s.id] = Approach(section: s, fromAhead: from.alongMeters - rider.alongMeters,
+                                      toAhead: toAhead, time: time)
+            } else if inside == nil, let prev = approaching[s.id],
+                      toAhead <= prev.toAhead + Self.samePassSlackMeters {
                 // Crossed `from` since the last tick. Interpolate the
                 // crossing time from the distance covered so the first
                 // averages aren't skewed by up to a tick of latency.
@@ -475,21 +541,20 @@ struct SpeedSectionTracker {
                 inside = Inside(
                     section: s,
                     length: prev.toAhead - prev.fromAhead,
-                    start: prev.time.addingTimeInterval(time.timeIntervalSince(prev.time) * frac))
+                    start: prev.time.addingTimeInterval(time.timeIntervalSince(prev.time) * frac),
+                    remaining: toAhead)
             }
         }
         approaching = next
         endPoints = (approaching.values.map(\.section) + [inside?.section].compactMap { $0 })
             .map { (lat: $0.toLat, lon: $0.toLon) }
 
-        guard let cur = inside,
-              let remaining = ahead(cur.section.toLat, cur.section.toLon)
-        else { return nil }
+        guard let cur = inside else { return nil }
         let elapsed = time.timeIntervalSince(cur.start)
-        let travelled = max(0, cur.length - remaining)
+        let travelled = max(0, cur.length - cur.remaining)
         return Reading(
             averageKmh: elapsed >= Self.minElapsedSeconds ? travelled / elapsed * 3.6 : nil,
-            remainingMeters: remaining,
+            remainingMeters: cur.remaining,
             lengthMeters: cur.length,
             limitKmh: cur.section.maxspeedKmh)
     }

@@ -20,6 +20,7 @@
 
 import CoreLocation
 import Foundation
+import MapKit
 import Testing
 @testable import TripperDashPP
 
@@ -381,6 +382,196 @@ struct SpeedCameraAnnouncerTests {
         let covered = SpeedCameraService.BBox(south: 50.0, west: 14.0, north: 50.1, east: 14.1)
         #expect(covered.contains(.init(south: 50.02, west: 14.02, north: 50.08, east: 14.08)))
         #expect(!covered.contains(.init(south: 50.02, west: 14.02, north: 50.2, east: 14.08)))
+    }
+}
+
+/// Cameras and sections on routes that pass the same place twice, ridden with
+/// the navigator's own cursor (`PolylineMath.nearestSegment`) so `routeAhead`
+/// is what the app hands over. x = metres east, y = metres north of 50°N 14°E.
+struct AlertsAlongRouteTests {
+
+    private typealias Target = SpeedCameraAnnouncer.Target
+
+    /// 3 km north, 3 m across, back south: 6,003 m.
+    private let outAndBack: [(Double, Double)] = [(0, 0), (0, 3000), (3, 3000), (3, 0)]
+
+    private func pt(_ x: Double, _ y: Double) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: 50 + y / 111_195,
+                               longitude: 14 + x / (111_195 * cos(50 * .pi / 180)))
+    }
+
+    private func camera(_ id: Int64, _ x: Double, _ y: Double) -> Target {
+        Target(id: id, latitude: pt(x, y).latitude, longitude: pt(x, y).longitude)
+    }
+
+    /// Point `s` metres along `corners`, and the course there.
+    private func position(_ corners: [(Double, Double)], _ s: Double) -> (at: CLLocationCoordinate2D, course: Double) {
+        var left = s
+        for i in 0..<(corners.count - 1) {
+            let a = corners[i], b = corners[i + 1]
+            let len = hypot(b.0 - a.0, b.1 - a.1)
+            if left <= len || i == corners.count - 2 {
+                let t = min(1, left / len)
+                let course = atan2(b.0 - a.0, b.1 - a.1) * 180 / .pi
+                return (pt(a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t), course < 0 ? course + 360 : course)
+            }
+            left -= len
+        }
+        return (pt(corners[0].0, corners[0].1), 0)
+    }
+
+    private func length(_ corners: [(Double, Double)]) -> Double {
+        var total = 0.0
+        for (a, b) in zip(corners, corners.dropFirst()) { total += hypot(b.0 - a.0, b.1 - a.1) }
+        return total
+    }
+
+    /// A fix at each of `alongs` (default: 20 m/s, 1 Hz), the route's
+    /// vertices ~50 m apart.
+    private func ride(_ corners: [(Double, Double)], alongs: [Double]? = nil,
+                      _ tick: (_ along: Double, _ time: Date, _ fix: CLLocationCoordinate2D,
+                               _ ahead: [(lat: Double, lon: Double)]) -> Void) {
+        let total = length(corners)
+        var coords: [CLLocationCoordinate2D] = []
+        for s in stride(from: 0.0, to: total, by: 50) { coords.append(position(corners, s).at) }
+        coords.append(position(corners, total).at)
+        let line = MKPolyline(coordinates: coords, count: coords.count)
+        var cursor = 0
+        for (i, s) in (alongs ?? Array(stride(from: 20.0, to: total - 20, by: 20))).enumerated() {
+            let p = position(corners, s)
+            cursor = PolylineMath.nearestSegment(on: line, from: cursor, to: p.at,
+                                                 preferContinuity: true, course: p.course).segmentIndex
+            tick(s, Date(timeIntervalSince1970: Double(i)), p.at,
+                 coords[cursor...].map { (lat: $0.latitude, lon: $0.longitude) })
+        }
+    }
+
+    /// Metres along the ride of every callout.
+    private func callouts(_ corners: [(Double, Double)], _ cameras: [Target], alongs: [Double]? = nil) -> [Double] {
+        var announcer = SpeedCameraAnnouncer()
+        var said: [Double] = []
+        ride(corners, alongs: alongs) { along, _, fix, ahead in
+            let hit = announcer.onTickAlongRoute(riderLat: fix.latitude, riderLon: fix.longitude,
+                                                 routeAhead: ahead, headingDegrees: 0, cameras: cameras)
+            if hit != nil { said.append(along) }
+        }
+        return said
+    }
+
+    @Test func outAndBackWarnsOnBothPasses() {
+        // Mapped on the return line, 3 m from the way out.
+        let said = callouts(outAndBack, [camera(1, 3, 1500)])
+        #expect(said.count == 2)
+        #expect(abs((said.first ?? 0) - 1100) <= 25)
+        #expect(abs((said.last ?? 0) - 4103) <= 25)
+    }
+
+    @Test func eachLapOfALoopWarns() {
+        let lap: [(Double, Double)] = [(0, 0), (0, 1000), (1000, 1000), (1000, 0), (0, 0)]
+        let said = callouts(lap + lap.dropFirst(), [camera(1, 5, 700)])
+        #expect(said.count == 2)
+        #expect(abs((said.last ?? 0) - 4300) <= 25)
+    }
+
+    @Test func figureEightWarnsForTheBranchTheCameraStandsOn() {
+        // Up the south-north road, a loop round, then west-east across it;
+        // the camera is 200 m east of the crossing.
+        let eight: [(Double, Double)] = [(0, -1500), (0, 1000), (-1500, 1000), (-1500, 0), (1500, 0)]
+        let said = callouts(eight, [camera(1, 200, 0)])
+        #expect(said.count == 1)
+        #expect(abs((said.first ?? 0) - 6300) <= 25)
+    }
+
+    @Test func gpsGapWarnsOnlyForWhatIsStillAhead() {
+        let before = Array(stride(from: 20.0, through: 500, by: 20))
+        let after = Array(stride(from: 2250.0, to: 2900, by: 20))
+        let said = callouts(outAndBack, [camera(1, 0, 1500), camera(2, 0, 2600)], alongs: before + after)
+        let expected: [Double] = [2250]
+        #expect(said == expected)
+    }
+
+    @Test func aRiderFarFromTheFirstSegmentIsFoundOnTheFirstPass() throws {
+        let ahead = outAndBack.map { (lat: pt($0.0, $0.1).latitude, lon: pt($0.0, $0.1).longitude) }
+        // The route's first 100 m are a side road: the rider is 2 km past it.
+        let start = pt(-100, 0)
+        let rider = try #require(RouteProjection.RiderAhead(
+            rider: .init(latitude: pt(1, 2030).latitude, longitude: pt(1, 2030).longitude),
+            routeAhead: [(lat: start.latitude, lon: start.longitude)] + ahead, reach: 600))
+        #expect(abs(rider.alongMeters - 2130) < 5)
+    }
+
+    @Test func passedCameraWarnsAgainOnlyAfterItWasLeftBehind() {
+        var a = SpeedCameraAnnouncer()
+        let cam = camera(1, 0, 300)
+        func tick(_ y: Double) -> Bool {
+            let p = pt(0, y), end = pt(0, 5000)
+            return a.onTickAlongRoute(riderLat: p.latitude, riderLon: p.longitude,
+                                      routeAhead: [(lat: p.latitude, lon: p.longitude),
+                                                   (lat: end.latitude, lon: end.longitude)],
+                                      headingDegrees: 0, cameras: [cam]) != nil
+        }
+        let first = tick(0), reroute = tick(20), away = tick(1100), again = tick(0)
+        #expect(first && !reroute && !away && again)
+    }
+
+    @Test func aBlockRiddenRoundWarnsOnBothPasses() {
+        // Past the camera, once round the block and past it again, never
+        // 700 m away from it.
+        for side in [200.0, 400.0] {
+            let block: [(Double, Double)] = [(0, -1500), (0, side), (-side, side), (-side, 0), (1500, 0)]
+            let said = callouts(block, [camera(1, -30, 0)])
+            let secondPass = 1500 + 4 * side - 30
+            #expect(said.count == 2, "side \(side)")
+            #expect(abs((said.first ?? 0) - 1100) <= 25)
+            #expect((said.last ?? 0) < secondPass - 60)
+        }
+    }
+
+    @Test func standingNextToACameraDoesNotRepeatTheWarning() {
+        var a = SpeedCameraAnnouncer()
+        let cam = camera(1, 0, 300), end = pt(0, 5000)
+        func warns(_ x: Double, _ y: Double) -> Bool {
+            let p = pt(x, y)
+            return a.onTickAlongRoute(riderLat: p.latitude, riderLon: p.longitude,
+                                      routeAhead: [(lat: pt(0, 0).latitude, lon: pt(0, 0).longitude),
+                                                   (lat: end.latitude, lon: end.longitude)],
+                                      headingDegrees: 0, cameras: [cam]) != nil
+        }
+        let first = warns(0, 200)
+        var repeated = 0
+        for k in 0..<600 where warns(4 * sin(Double(k) * 2.1), 200 + 4 * cos(Double(k) * 1.7)) { repeated += 1 }
+        #expect(first)
+        #expect(repeated == 0)
+    }
+
+    @Test func outAndBackRidesEachDirectionOfASectionOnce() {
+        let a = pt(2, 1000), b = pt(2, 2000)
+        let up = SpeedSection(id: 10, fromLat: a.latitude, fromLon: a.longitude,
+                              toLat: b.latitude, toLon: b.longitude, maxspeedKmh: 80)
+        let down = SpeedSection(id: 11, fromLat: b.latitude, fromLon: b.longitude,
+                                toLat: a.latitude, toLon: a.longitude, maxspeedKmh: 70)
+        var tracker = SpeedSectionTracker()
+        var announcer = SpeedCameraAnnouncer()
+        var insideUp: [Double] = [], insideDown: [Double] = [], averages: [Double] = [], said: [Int64] = []
+        ride(outAndBack) { along, time, fix, ahead in
+            if let r = tracker.onTick(riderLat: fix.latitude, riderLon: fix.longitude, time: time,
+                                      routeAhead: ahead, sections: [up, down]) {
+                if r.limitKmh == 80 { insideUp.append(along) } else { insideDown.append(along) }
+                if let avg = r.averageKmh { averages.append(avg) }
+            }
+            let targets = SpeedCameraAnnouncer.excludingSectionEnds(
+                [camera(1, 2, 1000), camera(2, 2, 2000)], ends: tracker.endPoints)
+            if let hit = announcer.onTickAlongRoute(riderLat: fix.latitude, riderLon: fix.longitude,
+                                                    routeAhead: ahead, headingDegrees: 0, cameras: targets) {
+                said.append(hit.id)
+            }
+        }
+        #expect(abs((insideUp.first ?? 0) - 1000) <= 40 && abs((insideUp.last ?? 0) - 2000) <= 40)
+        #expect(abs((insideDown.first ?? 0) - 4003) <= 40 && abs((insideDown.last ?? 0) - 5003) <= 40)
+        #expect(!averages.isEmpty && averages.allSatisfy { abs($0 - 72) < 4 })
+        // Each direction is announced at its own start, never at its end.
+        let expected: [Int64] = [1, 2]
+        #expect(said == expected)
     }
 }
 
