@@ -440,6 +440,15 @@ struct GPXImportDistanceTests {
 
     /// Exporters that name every point ("RPT001") had no cap at all: hundreds
     /// of legs, more than Apple answers.
+    @Test func aFewStopsTooManyDoNotCostMostOfThem() {
+        let stops: [RoutePoint] = (0..<51).map { i -> RoutePoint in
+            RoutePoint(latitude: 50 + Double(i) * 0.01, longitude: 14, name: "Stop \(i)")
+        }
+        let kept = GPXGeometry.reduce(stops, cap: 40)
+        #expect(kept.count == 40 + GPXGeometry.stopsOverCap)
+        #expect(kept.first == stops.first && kept.last == stops.last)
+    }
+
     @Test func aTrackWithEveryPointNamedIsStillReduced() {
         let all: [RoutePoint] = (0..<313).map { i -> RoutePoint in
             let lat: Double = 50 + Double(i) * 0.002

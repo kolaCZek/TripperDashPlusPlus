@@ -511,6 +511,10 @@ final class AppStatus {
     }
 
     private func observeAppInBackground() {
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification,
+                                                   object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { LiveActivityController.endAllBeforeTermination() }
+        }
         let changes = [(UIApplication.didEnterBackgroundNotification, true),
                        (UIApplication.willEnterForegroundNotification, false),
                        (UIApplication.didBecomeActiveNotification, false)]
@@ -1810,8 +1814,9 @@ final class AppStatus {
                 }
                 // Search opens for the destination, never a route to the stop
                 // before it. The note says so, and whether other stops are lost.
-                pendingSearchNote = "Couldn't find “\(destination)”, the destination of the shared route. Pick it here"
-                    + (resolved.count > 1 ? ", then add the route's other stops again." : ".")
+                pendingSearchNote = resolved.count > 1
+                    ? "Couldn't find “\(destination)”, the destination of the shared route. Pick it here, then add the route's other stops again."
+                    : "Couldn't find “\(destination)” from the shared link. Pick it here."
                 pendingSearchHint = destination
                 return true
             case .plan(let names):

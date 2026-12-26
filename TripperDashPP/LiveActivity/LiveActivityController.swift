@@ -134,7 +134,9 @@ final class LiveActivityController {
         RideActivityAttributes.ContentState(
             maneuverSymbol: "wifi.exclamationmark", distanceText: "Reconnecting",
             maneuverText: "Waiting for the dash", etaText: nil, remainingText: nil,
-            progress: 0, isRerouting: false, destinationName: last?.destinationName)
+            progress: 0, isRerouting: false,
+            // "Map on the dash" would be untrue while the dash is off.
+            destinationName: last?.destinationName == freeRide.destinationName ? "Free ride" : last?.destinationName)
     }
 
     /// Both push once; repeated calls (1 Hz in free ride) send nothing.
@@ -181,6 +183,20 @@ final class LiveActivityController {
                 await orphan.end(nil, dismissalPolicy: .immediate)
             }
         }
+    }
+
+    /// The app is being closed (swiped away while it waits for the dash):
+    /// nothing would end the card until the next launch. Blocks briefly, the
+    /// process is gone when this returns.
+    static func endAllBeforeTermination() {
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            for card in Activity<RideActivityAttributes>.activities {
+                await card.end(nil, dismissalPolicy: .immediate)
+            }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 2)
     }
 
     // MARK: - Throttling

@@ -494,7 +494,11 @@ enum GPXGeometry {
                 .filter { forced.contains($0.offset) }
                 .map { $0.element }
             if hardCap { return evenlySample(named, cap: cap) }
-            guard named.count > cap + stopsOverCap else { return named }
+            let most = cap + stopsOverCap
+            guard named.count > most else { return named }
+            // Somewhat over: likely real stops, which shape reduction would
+            // drop wholesale on a straight road.
+            if named.count <= 2 * most { return evenlySample(named, cap: most) }
             let bare = named.map { RoutePoint(id: $0.id, latitude: $0.latitude, longitude: $0.longitude) }
             let kept = Set(reduce(bare, cap: cap).map(\.id))
             return named.filter { kept.contains($0.id) }

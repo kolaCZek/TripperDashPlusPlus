@@ -52,17 +52,24 @@ def corridor(length, pos, fixes, resume=True):
         d, o = min(near, default=(math.inf, None))
         return o if d < limit else None
 
+    pending = None
+
     def rider_offset(x):
+        nonlocal pending
         if not resume:
             held = snap(x, HOLD)
             return last if held is None else held
-        for found in (lambda: snap(x, REACH),
-                      lambda: resume_offset([(o, math.dist(pos(o), x)) for o in offsets], last, STRIDE),
-                      lambda: snap(x, HOLD)):
-            o = found()
-            if o is not None:
-                return o
-        return last
+        near = snap(x, REACH)
+        if near is not None:
+            pending = None
+            return near
+        found = resume_offset([(o, math.dist(pos(o), x)) for o in offsets], last, STRIDE)
+        first, pending = pending, found
+        if found is not None and first is not None and abs(found - first) <= 2 * STRIDE:
+            pending = None
+            return found
+        held = snap(x, HOLD)
+        return last if held is None else held
 
     for f in fixes:
         x = f if isinstance(f, tuple) else pos(f)
@@ -102,7 +109,8 @@ def test_the_corridor_goes_on_after_a_gap_of_any_length():
         fixes = steps(0, 10_000) + steps(10_000 + gap, 50_000)
         after = len(steps(0, 10_000))
         new = corridor(LONG, straight, fixes)
-        assert max(new["tile"][after:]) < REACH, gap
+        # From the second fix: a jump takes two that agree (2 s).
+        assert max(new["tile"][after + 1:]) < REACH, gap
         # One cap's worth per pass, and what is held stays bounded.
         assert new["most"] <= CAP and new["peak"] <= 60, (gap, new["peak"])
         assert new["composites"] <= 3 * (LONG / STRIDE + 1), gap
@@ -152,6 +160,13 @@ def test_a_wrong_jump_ahead_is_taken_back():
     assert new["peak"] <= 60
 
 
+def test_one_wild_fix_does_not_move_the_corridor():
+    legs = lambda o: (o, 0.0) if o <= 25_000 else (50_000 - o, 2_300.0)
+    clean = corridor(50_000, legs, steps(0, 20_000))
+    wild = corridor(50_000, legs, steps(0, 10_000) + [(10_000.0, 2_200.0)] + steps(10_000, 20_000))
+    assert max(wild["at"]) <= max(clean["at"])
+
+
 def test_off_the_route_the_corridor_holds_still():
     # Nowhere near any stretch: the reroute's job, nothing is baked meanwhile.
     away = [(10_000.0, float(y)) for y in range(0, 9_000, 40)]
@@ -164,9 +179,11 @@ def test_swift_matches_the_mirror():
     src = strip_comments(CACHE.read_text(encoding="utf-8"))
     rider = decl_body(src, "private func riderOffset(")
     nav = rider[:rider.index("return snapToMainAnchor(coord: coord, maxDistance: Self.trackSnapMeters)")]
-    order = ("snapToMainAnchor(coord: coord, maxDistance: Self.maxTileCentreDistance) { return near }",
+    order = ("snapToMainAnchor(coord: coord, maxDistance: Self.maxTileCentreDistance) { pendingResume = nil return near }",
              "Self.resumeOffset(route, last: lastRiderRouteOffset, reach: anchorStride)",
+             "if let resumed, let first, abs(resumed - first) <= 2 * anchorStride {",
              "return snapToMainAnchor(coord: coord) ?? lastRiderRouteOffset")
+    nav = " ".join(nav.split())
     at = [nav.index(s) for s in order]
     assert at == sorted(at)
     assert "allAnchors.filter { $0.lateralRow == 0 }" in nav

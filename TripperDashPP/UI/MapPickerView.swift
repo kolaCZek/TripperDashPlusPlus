@@ -435,7 +435,11 @@ struct MapPickerView: View {
                 status.requestDismissSavedRoutes = false
             }
         }
-        .onChange(of: status.pendingSearchHint) { _, _ in consumePendingShare() }
+        .onChange(of: status.pendingSearchHint) { _, hint in
+            // Also with a sheet up: the old plan must not start meanwhile.
+            if hint?.isEmpty == false { disarmAutoStart() }
+            consumePendingShare()
+        }
         .onChange(of: status.pendingShare) { _, _ in consumePendingShare() }
         .onChange(of: [shareGateOpen, isPlanning], initial: true) { _, _ in
             // Let a just-dismissed sheet finish animating out first, or the
@@ -1423,6 +1427,7 @@ struct MapPickerView: View {
         // on the home map (not on screen) it would do nothing visible and leave
         // the old destination ready to start.
         if isPlanning {
+            disarmAutoStart()   // the pick is only a preview until Start
             status.beginPlanning(to: dest)
             return
         }

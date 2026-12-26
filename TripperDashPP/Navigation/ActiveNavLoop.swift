@@ -662,7 +662,8 @@ final class ActiveNavLoop {
         // The prompts about the route itself, each once per episode.
         let say = reroutePrompts.due(recalculating: isRerouting,
                                      offRoute: navigator?.isOffRoute == true,
-                                     wrongWay: isWrongWay)
+                                     wrongWay: isWrongWay,
+                                     route: navigator?.routeIdentity)
         if say != .turns {
             let phrase: String?
             switch say {

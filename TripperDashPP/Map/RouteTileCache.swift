@@ -557,7 +557,9 @@ final class RouteTileCache {
     /// `snapForwardWindow` (5 km) + `maxTileCentreDistance` (1.8 km): where
     /// a route passes near itself the snap can falsely jump up to 5 km
     /// ahead of the real rider (review C3, not fixed), and the tiles around
-    /// the real position must survive that (review L2). That also covers
+    /// the real position must survive that (review L2). (`resumeOffset` can
+    /// jump farther, after two agreeing fixes; those tiles are re-baked from
+    /// disk if it was wrong.) That also covers
     /// `snapBackwardWindow` (1.5 km). Costs 5 km more of composites held
     /// than the old 2 km window: ~21 base (main row every 700 m + a wing on
     /// each side) and ~7 fine, ~20 MB of PNG at the sizes measured on a
@@ -759,6 +761,8 @@ final class RouteTileCache {
     private var lastRiderRouteOffset: CLLocationDistance = 0 {
         didSet { window.move(to: lastRiderRouteOffset) }
     }
+    /// Where the previous fix would have resumed the corridor (`riderOffset`).
+    private var pendingResume: CLLocationDistance?
 
     /// What this cache still wants from the network, given where the rider
     /// is: a queued tile outside it is dropped (`OSMTileFetcher`).
@@ -911,6 +915,7 @@ final class RouteTileCache {
         retryAt.removeAll()
         allAnchors = computeAllAnchors(for: route)
         lastRiderRouteOffset = 0
+        pendingResume = nil
         log.info("Route has \(self.allAnchors.count, privacy: .public) total anchors (main + wings); fast-start window = \(self.bakeAheadMeters, privacy: .public) m")
         progress(0)
 
@@ -995,10 +1000,18 @@ final class RouteTileCache {
         // they are off the route: a miss holds the last offset, and a real
         // excursion is the reroute's job (it re-bakes with `allowJump: true`).
         guard followsTrack else {
-            if let near = snapToMainAnchor(coord: coord, maxDistance: Self.maxTileCentreDistance) { return near }
+            if let near = snapToMainAnchor(coord: coord, maxDistance: Self.maxTileCentreDistance) {
+                pendingResume = nil
+                return near
+            }
             let route = allAnchors.filter { $0.lateralRow == 0 }
                 .map { (offset: $0.routeOffsetMeters, meters: PolylineMath.haversine(coord, $0.coord)) }
-            if let resumed = Self.resumeOffset(route, last: lastRiderRouteOffset, reach: anchorStride) {
+            let resumed = Self.resumeOffset(route, last: lastRiderRouteOffset, reach: anchorStride)
+            // Two fixes in a row: one wild fix after a tunnel moves nothing.
+            let first = pendingResume
+            pendingResume = resumed
+            if let resumed, let first, abs(resumed - first) <= 2 * anchorStride {
+                pendingResume = nil
                 log.info("Corridor goes on at \(Int(resumed), privacy: .public) m, was at \(Int(self.lastRiderRouteOffset), privacy: .public) m")
                 return resumed
             }

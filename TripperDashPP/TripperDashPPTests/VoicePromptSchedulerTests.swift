@@ -46,6 +46,17 @@ struct ReroutePromptsTests {
         #expect(second == .recalculating)
     }
 
+    @Test func aNewRouteEndsTheEpisodeBeforeATickIsOnIt() {
+        var p = ReroutePrompts()
+        let old = NSObject(), new = NSObject()
+        _ = p.due(recalculating: true, offRoute: true, wrongWay: false, route: old)
+        p.spoken(.recalculating)
+        let between = p.due(recalculating: false, offRoute: true, wrongWay: false, route: old)
+        let rerouted = p.due(recalculating: false, offRoute: true, wrongWay: false, route: new)
+        #expect(between == .quiet)
+        #expect(rerouted == .turns)
+    }
+
     @Test func oneTheBusyVoiceDroppedIsSaidLater() {
         var p = ReroutePrompts()
         let dropped = tick(&p, asking: true, off: true, busy: true)

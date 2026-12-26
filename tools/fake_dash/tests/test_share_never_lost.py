@@ -42,8 +42,10 @@ class SearchHintWaitsForGate(unittest.TestCase):
                         consume.index("status.pendingSearchHint = nil"))
         self.assertIn("status.beginPlanningFromShared(share", consume)
         # The hint onChange must not present Search / clear the hint itself.
-        self.assertIn(".onChange(of: status.pendingSearchHint) { _, _ in consumePendingShare() }",
-                      self.src)
+        hint = decl_body(self.src, ".onChange(of: status.pendingSearchHint)")
+        self.assertIn("if hint?.isEmpty == false { disarmAutoStart() } consumePendingShare()",
+                      " ".join(hint.split()))
+        self.assertNotIn("showSearch", hint)
         self.assertIn(".onChange(of: status.pendingShare) { _, _ in consumePendingShare() }",
                       self.src)
 

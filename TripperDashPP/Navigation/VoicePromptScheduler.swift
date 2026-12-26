@@ -50,9 +50,16 @@ struct ReroutePrompts {
 
     private var saidRecalculating = false
     private var saidUTurn = false
+    private var route: AnyObject?
 
     /// `recalculating`: a request is in flight, or there is no route yet.
-    mutating func due(recalculating: Bool, offRoute: Bool, wrongWay: Bool) -> Say {
+    /// `route`: the line being navigated; another one ends the episode, also
+    /// when the rider is off the new one before any tick saw them on it.
+    mutating func due(recalculating: Bool, offRoute: Bool, wrongWay: Bool, route: AnyObject? = nil) -> Say {
+        if route !== self.route {
+            self.route = route
+            saidRecalculating = false
+        }
         if recalculating {
             // Not while the U-turn is up: the rider already has the
             // instruction, and a U-turn retry comes every ~12 s.

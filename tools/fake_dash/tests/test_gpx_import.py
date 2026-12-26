@@ -209,12 +209,20 @@ class TestReduce:
         assert all(p.name for p in out)                      # with their names
         assert len(reduce(pts, 10, hard_cap=True)) == 10
 
+    def test_a_few_stops_too_many_do_not_cost_most_of_them(self):
+        # Straight road: shape reduction would keep two of 51 real stops.
+        pts = [Pt(50 + i * 0.01, 14, f"Stop {i}") for i in range(51)]
+        out = reduce(pts, NAVIGABLE_CAP)
+        assert len(out) == NAVIGABLE_CAP + STOPS_OVER_CAP
+        assert out[0] is pts[0] and out[-1] is pts[-1]
+
     def test_swift_reduce_has_the_same_limit(self):
         src = strip_comments((APP / "Navigation" / "GPXParser.swift").read_text("utf-8"))
         assert f"static let stopsOverCap = {STOPS_OVER_CAP}" in src
         body = decl_body(src, "static func reduce(")
         assert body.index("if hardCap { return evenlySample(named, cap: cap) }") \
-            < body.index("guard named.count > cap + stopsOverCap else { return named }") \
+            < body.index("guard named.count > most else { return named }") \
+            < body.index("if named.count <= 2 * most { return evenlySample(named, cap: most) }") \
             < body.index("reduce(bare, cap: cap)") < body.index("return named.filter { kept.contains($0.id) }")
 
 

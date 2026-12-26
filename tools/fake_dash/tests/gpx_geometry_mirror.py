@@ -228,8 +228,11 @@ def reduce(points: list[Pt], cap: int = NAVIGABLE_CAP, hard_cap: bool = False) -
         named = [points[i] for i in range(n) if i in forced]
         if hard_cap:
             return evenly_sample(named, cap)
-        if len(named) <= cap + STOPS_OVER_CAP:
+        most = cap + STOPS_OVER_CAP
+        if len(named) <= most:
             return named
+        if len(named) <= 2 * most:
+            return evenly_sample(named, most)
         # Swift maps back by id; the index does that here.
         bare = [Pt(p.lat, p.lon) for p in named]
         index = {id(p): i for i, p in enumerate(bare)}

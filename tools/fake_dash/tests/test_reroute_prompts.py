@@ -25,8 +25,11 @@ def _src(rel: str) -> str:
 class Prompts:
     def __init__(self):
         self.recalculating = self.u_turn = False
+        self.route = None
 
-    def due(self, recalculating, off_route, wrong_way):
+    def due(self, recalculating, off_route, wrong_way, route=None):
+        if route is not self.route:
+            self.route, self.recalculating = route, False
         if recalculating:
             return "quiet" if self.recalculating or wrong_way else "recalculating"
         if not off_route:
@@ -44,10 +47,10 @@ class Prompts:
 class OldPrompts(Prompts):
     """Re-armed whenever no request was in flight."""
 
-    def due(self, recalculating, off_route, wrong_way):
+    def due(self, recalculating, off_route, wrong_way, route=None):
         if not recalculating:
             self.recalculating = False
-        say = super().due(recalculating, off_route, wrong_way)
+        say = super().due(recalculating, off_route, wrong_way, route)
         if say == "recalculating":
             self.recalculating = True           # even if the voice drops it
         return say
@@ -101,6 +104,14 @@ def test_a_new_episode_is_announced_again():
     assert ride(NO_SIGNAL + [ASK, ASK_ON, ON])[-1] == "turns"
 
 
+def test_a_new_route_ends_the_episode_before_any_tick_is_on_it():
+    # Rerouted, but the new line is off too before the next tick.
+    old, new = object(), object()
+    ticks = [(*t, old) for t in NO_SIGNAL] + [(*t, new) for t in [OFF] * 3 + [ASK] * 3]
+    assert prompts_only(ride(ticks)) == ["recalculating"] * 2
+    assert ride(ticks[:len(NO_SIGNAL) + 1])[-1] == "turns"      # the new route's turns
+
+
 def test_a_missing_first_route_is_announced_once():
     assert prompts_only(ride([ASK_ON] * 60 + [ON])) == ["recalculating"]
 
@@ -126,7 +137,8 @@ def test_the_u_turn_is_said_once_and_never_swallowed():
 def test_swift_matches_the_mirror():
     swift = decl_body(_src("Navigation/VoicePromptScheduler.swift"), "struct ReroutePrompts")
     due = re.sub(r"\s+", " ", decl_body(swift, "mutating func due("))
-    steps = ("if recalculating { return saidRecalculating || wrongWay ? .quiet : .recalculating }",
+    steps = ("if route !== self.route { self.route = route saidRecalculating = false }",
+             "if recalculating { return saidRecalculating || wrongWay ? .quiet : .recalculating }",
              "if !offRoute { saidRecalculating = false }",
              "if wrongWay { return saidUTurn ? .quiet : .uTurn }",
              "saidUTurn = false",
@@ -140,6 +152,7 @@ def test_swift_matches_the_mirror():
     loop = _src("Navigation/ActiveNavLoop.swift")
     emit = decl_body(loop, "private func emitVoice(")
     assert "offRoute: navigator?.isOffRoute == true" in emit
+    assert "route: navigator?.routeIdentity" in emit
     assert "case .recalculating: phrase = VoicePhrase.rerouting(lang)" in emit
     assert "case .uTurn: phrase = VoicePhrase.maneuver(kind, tier: .now, language: lang)" in emit
     # Marked only when the voice took it; a turn prompt never follows either.
