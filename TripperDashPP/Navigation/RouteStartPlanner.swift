@@ -130,11 +130,19 @@ enum RouteStartPlanner {
     /// the moment guidance starts. Typical case: a round trip planned at
     /// home (home saved as its first stop) started at the bike. A single
     /// point is never dropped.
+    ///
+    /// A TRACK (`isTrack`) has a point every few dozen metres: all its
+    /// leading points within the threshold go, or the ride would start back
+    /// at one behind the rider. Only the leading run, so a loop keeps its
+    /// end; of a track that lies within the threshold the last point stays.
     static func droppingReachedStart(_ points: [RoutePoint],
-                                     riderLocation: CLLocationCoordinate2D?) -> [RoutePoint] {
+                                     riderLocation: CLLocationCoordinate2D?,
+                                     isTrack: Bool = false) -> [RoutePoint] {
         guard points.count > 1, let rider = riderLocation,
               GPXGeometry.haversine(rider, points[0].coordinate) <= promptThresholdMeters
         else { return points }
-        return Array(points.dropFirst())
+        guard isTrack else { return Array(points.dropFirst()) }
+        let ahead: ArraySlice<RoutePoint> = points.drop { GPXGeometry.haversine(rider, $0.coordinate) <= promptThresholdMeters }
+        return Array(ahead.isEmpty ? points.suffix(1) : ahead)
     }
 }

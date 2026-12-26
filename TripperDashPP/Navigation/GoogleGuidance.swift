@@ -34,6 +34,15 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
     /// The SDK guides to `pending`. Until its route is there the SDK goes on
     /// guiding to the stop before it: those turns are not for this leg.
     private var isGuiding = false
+    /// Google has answered the latest request with a route: nothing is being
+    /// asked or retried.
+    private var isAnswered = false
+    /// See `pause()`.
+    private var isPaused = false
+    /// The first route change after a `resume()` may be the same road again.
+    private var justResumed = false
+    /// The line of the SDK's last route change.
+    private var knownRoute: [CLLocationCoordinate2D] = []
     /// Bumped by every request and by `stop()`: an answer to an older one is
     /// not acted on.
     private var requestID = 0
@@ -69,6 +78,8 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
 
     private func request() {
         waiting?.cancel()
+        isAnswered = false
+        justResumed = false
         guard let p = pending else { return }
         guard let nav = startSession() else {
             log.error("no Navigation SDK session (terms not accepted?)")
@@ -143,13 +154,69 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         session = nil
         pending = nil
         isGuiding = false
+        isAnswered = false
+        isPaused = false
         #if DEBUG
         AppStatus.shared.locationService.simulating = false
         #endif
     }
 
+    /// The dash is given up and the phone put away (`AppStatus.applyGooglePause`):
+    /// stop the SDK's own background location, which would keep a parked phone
+    /// awake for good. The destination, the route and the ride's plan stay.
+    /// Not while Google is still being asked for a route.
+    func pause() {
+        guard !isPaused, isGuiding, isAnswered, let session else { return }
+        log.info("paused: the dash is given up and the app is in the background")
+        waiting?.cancel()
+        isPaused = true
+        session.roadSnappedLocationProvider?.stopUpdatingLocation()
+        session.isStarted = false
+    }
+
+    /// Guidance goes on with the route it had: no new request, so nothing is
+    /// charged. The SDK's header doesn't promise that the route outlives the
+    /// pause, so a session without one goes on with Apple, which costs nothing.
+    func resume() {
+        guard isPaused, let session else { return }
+        log.info("resumed")
+        restart(session)
+        justResumed = true
+        session.navigator?.isGuidanceActive = true
+        // A route change that arrived while paused was ignored: take it now.
+        if let nav = session.navigator, let path = nav.currentRouteLeg?.path, path.count() > 1,
+           !Self.isRest((0..<path.count()).map { path.coordinate(at: $0) }, of: knownRoute) {
+            navigatorDidChangeRoute(nav)
+        }
+        waiting = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.retrySeconds))
+            guard !Task.isCancelled, let self, let nav = self.session?.navigator, nav.currentRouteLeg == nil else { return }
+            self.goOnWithApple("Google lost the route while it was paused, so the ride goes on with Apple Maps.")
+        }
+    }
+
+    private func restart(_ session: GMSNavigationSession) {
+        isPaused = false
+        session.isStarted = true   // the provider needs a started session
+        session.roadSnappedLocationProvider?.startUpdatingLocation()
+    }
+
+    /// `line` is what is left of `route`: it starts at the rider, on the
+    /// route, and keeps the route's own points from there to the end.
+    static func isRest(_ line: [CLLocationCoordinate2D], of route: [CLLocationCoordinate2D]) -> Bool {
+        guard let start = line.first, line.count > 1, route.count >= line.count else { return false }
+        let ahead = Array(route.suffix(line.count))   // the segment the rider is on, and the rest
+        let kept = zip(line, ahead).dropFirst().allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude }
+        let p = [start, ahead[0], ahead[1]].map { RouteProjection.Point(latitude: $0.latitude, longitude: $0.longitude) }
+        guard kept, let on = RouteProjection(coords: [p[1], p[2]]).project(p[0]) else { return false }
+        return on.lateralMeters <= 30
+    }
+
     private func startSession() -> GMSNavigator? {
-        if let nav = session?.navigator { return nav }
+        if let session, let nav = session.navigator {
+            if isPaused { restart(session) }
+            return nav
+        }
         guard GMSNavigationServices.areTermsAndConditionsAccepted(),
               let s = GMSNavigationServices.createNavigationSession(), let nav = s.navigator else { return nil }
         nav.add(self)
@@ -196,6 +263,7 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         failedTries = 0
         unclearTries = 0
         isGuiding = true
+        isAnswered = true
         navigator?.routeFound()
         session?.navigator?.isGuidanceActive = true
         #if DEBUG
@@ -204,13 +272,14 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
             sim.simulateLocationsAlongExistingRoute()
         }
         #endif
+        AppStatus.shared.applyGooglePause()   // answered only after the dash was given up
     }
 
     // MARK: - GMSNavigatorListener (main queue per the SDK)
 
     nonisolated func navigator(_ navigator: GMSNavigator, didUpdate navInfo: GMSNavigationNavInfo) {
         MainActor.assumeIsolated {
-            guard self.isGuiding else { return }
+            guard self.isGuiding, !self.isPaused else { return }
             let rerouting = navInfo.navState == .rerouting
             let step = navInfo.currentStep
             let next = navInfo.remainingSteps.first
@@ -229,18 +298,23 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
 
     nonisolated func navigatorDidChangeRoute(_ navigator: GMSNavigator) {
         MainActor.assumeIsolated {
-            guard let path = navigator.currentRouteLeg?.path else { return }   // cleared, not changed
+            guard !self.isPaused, let path = navigator.currentRouteLeg?.path else { return }   // cleared, not changed
+            let coords = (0..<path.count()).map { path.coordinate(at: $0) }
+            let sameRoad = self.justResumed && Self.isRest(coords, of: self.knownRoute)
+            self.justResumed = false
+            if sameRoad { return }   // the pause was no reroute
+            self.knownRoute = coords
             // The route we asked for with a token is the one the plan already
             // shows; without one (skipped stop, retry) it's new geometry.
             let first = self.awaitingFirstRoute && self.pending?.token != nil
             self.awaitingFirstRoute = false
-            let coords = (0..<path.count()).map { path.coordinate(at: $0) }
             Task { await self.navigator?.googleRouteChanged(coords, isReroute: !first) }
         }
     }
 
     nonisolated func navigator(_ navigator: GMSNavigator, didArriveAt waypoint: GMSNavigationWaypoint) {
         MainActor.assumeIsolated {
+            guard !self.isPaused else { return }
             self.log.info("arrived at \(waypoint.title, privacy: .public)")
             self.session?.locationSimulator?.stopSimulation()
             Task { await self.navigator?.googleArrived() }

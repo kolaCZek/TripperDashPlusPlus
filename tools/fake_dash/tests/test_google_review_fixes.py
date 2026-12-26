@@ -49,7 +49,7 @@ def test_a_failed_google_route_retries_without_the_token_then_goes_to_apple():
     assert no_token.index("pending?.token = nil") < no_token.index("request()")
     assert "goOnWithApple(\"Google has no route to" in body[body.index("case .useApple("):]
     nav = decl_body(g, "func navigatorDidChangeRoute(")
-    assert nav.index("guard let path") < nav.index("self.awaitingFirstRoute = false")
+    assert nav.index("let path = navigator.currentRouteLeg?.path else { return }") < nav.index("self.awaitingFirstRoute = false")
 
 
 def test_maps_picker_shows_the_riders_choice_not_the_engine_in_use():
@@ -170,7 +170,8 @@ def test_auto_start_waits_for_a_running_recompute():
     picker = _src("UI", "MapPickerView.swift")
     auto = decl_body(picker, "private func tryAutoStartNavigation(")
     assert auto.index("status.recomputingLegs.isEmpty else { return }") < auto.index("pendingAutoStart = false")
-    assert "status.plannedRoute?.isComputed == true && status.recomputingLegs.isEmpty" in decl_body(picker, "private var autoStartRouteReady")
+    assert "status.plannedRoute?.isReady(for: status.navigationStore.routePreferences) == true && status.recomputingLegs.isEmpty" \
+        in decl_body(picker, "private var autoStartRouteReady")
     retry = picker.split(".onChange(of: autoStartRouteReady) { _, _ in", 1)[1]
     assert retry.lstrip().startswith("tryAutoStartNavigation()")
 

@@ -492,6 +492,38 @@ class TestAnalyze:
         assert dropping_reached_start(route[:1], route[0]) == route[:1]
         assert dropping_reached_start(route, route[0]) == route[1:]
 
+    def test_a_track_never_leads_back_to_a_point_behind_the_rider(self):
+        # A point every 31 m, 6 km, heading north. The rider stands beside
+        # point 0, 5, 9 (279 m in) or joins at the nearest point, 15 or 19.
+        track = [Pt(50.0 + i * 31 / 111_195, 14.0) for i in range(200)]
+        for at in (0, 5, 9, 15, 19):
+            rider = track[at]
+            d = analyze(track, rider)
+            mode = "from_nearest" if d.should_prompt else "from_first"
+            nav = dropping_reached_start(navigable_points(track, mode, d.nearest_index), rider, is_track=True)
+            behind = track[:at + 1]
+            if at < 11:                 # the first point is within the threshold, no question asked
+                old = dropping_reached_start(navigable_points(track, mode, d.nearest_index), rider)
+                assert at == 0 or old[0] in behind      # the old code led back to point 1
+            assert nav[0] not in behind, at
+            assert haversine(rider, nav[0]) > PROMPT_THRESHOLD_M
+            assert nav == track[track.index(nav[0]):], "nothing after the leading run is lost"
+
+    def test_a_track_loop_keeps_its_end(self):
+        north = [Pt(50.0 + i * 45 / 111_195, 14.0) for i in range(40)]      # 1.8 km out, back beside it
+        loop = north + [Pt(p.lat, 14.001) for p in reversed(north)]
+        nav = dropping_reached_start(loop, loop[0], is_track=True)
+        assert nav[-1] == loop[-1] and haversine(loop[0], nav[-1]) <= PROMPT_THRESHOLD_M
+        assert nav == loop[7:]
+
+    def test_a_track_inside_the_threshold_keeps_its_last_point(self):
+        track = [Pt(50.0 + i * 10 / 111_195, 14.0) for i in range(20)]      # 190 m
+        assert dropping_reached_start(track, track[4], is_track=True) == track[-1:]
+
+    def test_a_list_of_stops_drops_the_first_only(self):
+        stops = [Pt(50.0 + i * 100 / 111_195, 14.0) for i in range(3)]
+        assert dropping_reached_start(stops, stops[0]) == stops[1:]
+
     def test_swift_start_rules(self):
         src = (Path(__file__).resolve().parents[3] / "TripperDashPP" / "Navigation"
                / "RouteStartPlanner.swift").read_text()
@@ -501,10 +533,13 @@ class TestAnalyze:
         assert "!atDestination" in body
         drop = strip_comments(decl_body(src, "static func droppingReachedStart"))
         assert "points.count > 1" in drop and "<= promptThresholdMeters" in drop
+        assert "guard isTrack else { return Array(points.dropFirst()) }" in drop
+        assert "return Array(ahead.isEmpty ? points.suffix(1) : ahead)" in drop
         app = (Path(__file__).resolve().parents[3] / "TripperDashPP" / "App"
                / "AppStatus.swift").read_text()
         begin = strip_comments(decl_body(app, "func savedRoutePlan"))
-        assert begin.index("droppingReachedStart") < begin.index("GPXGeometry.reduce")
+        assert begin.index("droppingReachedStart") < begin.index("isTrack: route.kind == .track") \
+            < begin.index("GPXGeometry.reduce")
 
 
 class TestNavigablePoints:

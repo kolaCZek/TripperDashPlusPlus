@@ -51,6 +51,20 @@ struct SpeedCameraAnnouncerTests {
         #expect(again == nil)
     }
 
+    @Test func aDroppedWarningIsAnnouncedAgain() {
+        var a = SpeedCameraAnnouncer()
+        let dropped = a.onTick(riderLat: riderLat, riderLon: riderLon,
+                               headingDegrees: 0, cameras: [camNorth])
+        a.notSpoken(camNorth)   // the voice was busy
+        let retried = a.onTick(riderLat: riderLat + 0.0002, riderLon: riderLon,
+                               headingDegrees: 0, cameras: [camNorth])
+        let after = a.onTick(riderLat: riderLat + 0.0004, riderLon: riderLon,
+                             headingDegrees: 0, cameras: [camNorth])
+        #expect(dropped?.id == 1)
+        #expect(retried?.id == 1)
+        #expect(after == nil)
+    }
+
     @Test func doesNotFireForCameraBehind() {
         var a = SpeedCameraAnnouncer()
         // Heading north (0°) but the camera is due south (bearing 180°) —

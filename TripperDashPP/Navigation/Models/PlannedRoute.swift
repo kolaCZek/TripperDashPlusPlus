@@ -107,6 +107,13 @@ final class PlannedRoute {
     /// instead of piling up near-identical copies.
     var savedRouteId: UUID?
 
+    /// What the routes were last asked for with (`RoutingService.recompute`);
+    /// nil before that, and for legs carried over from another plan.
+    var preferences: RoutePreferences?
+    /// Its Apple routes were emptied for a preference change: it is still
+    /// Apple's, also when Google is the engine now (see `recompute`).
+    var staysOnApple = false
+
     // MARK: - Init
 
     /// Build from an ordered list of waypoints. Legs start empty —
@@ -150,6 +157,11 @@ final class PlannedRoute {
         legs.count == waypoints.count - 1
             && !legs.isEmpty
             && legs.allSatisfy { $0.selected != nil }
+    }
+
+    /// `isComputed`, and no preference has changed since: the plan may start.
+    func isReady(for current: RoutePreferences) -> Bool {
+        isComputed && (preferences ?? current) == current
     }
 
     /// All leg indices — pass to `recompute` for a full (re)build.

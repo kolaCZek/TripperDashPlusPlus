@@ -200,6 +200,34 @@ struct SavedRouteFromPlanTests {
         #expect(RouteStartPlanner.droppingReachedStart([loop[0]], riderLocation: loop[0].coordinate).count == 1)
     }
 
+    @Test func aTrackDropsEveryLeadingPointTheRiderIsAt() {
+        func line(_ n: Int, metres: Double) -> [RoutePoint] {
+            (0..<n).map { RoutePoint(latitude: 50 + Double($0) * metres / 111_195, longitude: 14) }
+        }
+        let track = line(200, metres: 31)
+        for at in [0, 5, 9] {
+            let nav = RouteStartPlanner.droppingReachedStart(track, riderLocation: track[at].coordinate, isTrack: true)
+            let first = nav.first?.latitude ?? 0
+            #expect(first > track[at].latitude)          // never behind the rider
+            #expect(nav.count == 200 - at - 10)          // 9 points ahead are within 300 m
+        }
+        // Out 1.8 km and back beside it: the end, next to the start, stays.
+        let out = line(40, metres: 45)
+        let loop = out + out.reversed().map { RoutePoint(latitude: $0.latitude, longitude: 14.001) }
+        let round = RouteStartPlanner.droppingReachedStart(loop, riderLocation: loop[0].coordinate, isTrack: true)
+        #expect(round.count == loop.count - 7)
+        #expect(round.last == loop.last)
+        // All of it within 300 m: the end is still a destination.
+        let short = line(20, metres: 10)
+        let rest = RouteStartPlanner.droppingReachedStart(short, riderLocation: short[4].coordinate, isTrack: true)
+        #expect(rest.count == 1)
+        #expect(rest.last == short.last)
+        // A list of stops drops the first one only.
+        let stops = line(3, metres: 100)
+        let left = RouteStartPlanner.droppingReachedStart(stops, riderLocation: stops[0].coordinate)
+        #expect(left.count == 2)
+    }
+
     @Test func loopWithoutOriginStartedAtItsEndDoesNotPrompt() {
         // Review 3 of #151: nearest = the destination the rider stands on →
         // "from nearest" would arrive at once; ride from the first point.
@@ -521,6 +549,88 @@ struct RecomputeWhileEditingTests {
         }
         try await routing.recompute(plan, dirtyLegIndices: [3], preferences: noFilters)
         #expect(plan.legs.count == 3)
+    }
+}
+
+/// `RoutingService.recompute` after a preference change, and when Apple limits
+/// the requests. Python mirror: tools/fake_dash/tests/test_route_retry.py.
+@MainActor
+struct RouteRetryTests {
+
+    private final class Asked { var legs: [String] = [] }
+
+    private let plan = PlannedRoute(waypoints: ["O", "A", "B", "C", "D"].enumerated().map { i, name in
+        Waypoint(name: name, coordinate: CLLocationCoordinate2D(latitude: 50 + Double(i) / 10, longitude: 14))
+    })
+    private let noFilters = RoutePreferences(avoidHighways: false, avoidTolls: false)
+    private let noHighways = RoutePreferences(avoidHighways: true, avoidTolls: false)
+
+    /// An Apple route: a Google one would be asked for again as the other engine's.
+    private static func road() -> RouteOption { RouteOption(index: 0, route: MKRoute()) }
+
+    @Test func applesLimitStopsTheOtherRequestsAndIsNamed() async throws {
+        let asked = Asked()
+        let routing = RoutingService()
+        routing.legStub = { _, to in
+            asked.legs.append(to.name)
+            if to.name == "B" { throw MKError(.loadingThrottled) }
+            return [Self.road()]
+        }
+        do {
+            try await routing.recompute(plan, dirtyLegIndices: plan.allLegIndices, preferences: noFilters)
+            Issue.record("the limit was not reported")
+        } catch RoutingError.throttled {}
+        #expect(asked.legs == ["A", "B"])
+        #expect(!plan.isReady(for: noFilters))
+        // "Try again" asks for the missing legs only.
+        asked.legs = []
+        routing.legStub = { _, to in
+            asked.legs.append(to.name)
+            return [Self.road()]
+        }
+        let missing = Set(plan.legs.indices.filter { !plan.legs[$0].isComputed })
+        try await routing.recompute(plan, dirtyLegIndices: missing, preferences: noFilters)
+        #expect(asked.legs == ["B", "C", "D"])
+        #expect(plan.isReady(for: noFilters))
+    }
+
+    @Test func aChangedPreferenceEmptiesEveryRouteFirst() async throws {
+        let asked = Asked()
+        let routing = RoutingService()
+        routing.legStub = { _, _ in [Self.road(), Self.road()] }
+        try await routing.recompute(plan, dirtyLegIndices: plan.allLegIndices, preferences: noFilters)
+        plan.setSelectedOption(legIndex: 0, optionIndex: 1)
+        #expect(plan.isReady(for: noFilters))
+        #expect(!plan.isReady(for: noHighways))   // before anything was asked for again
+        let running = plan
+        routing.legStub = { _, to in
+            if asked.legs.isEmpty { #expect(running.legs.allSatisfy { !$0.isComputed }) }
+            asked.legs.append(to.name)
+            throw URLError(.notConnectedToInternet)
+        }
+        try? await routing.recompute(plan, dirtyLegIndices: [1], preferences: noHighways)
+        #expect(asked.legs == ["A", "B", "C", "D"])
+        #expect(!plan.isComputed)                 // no old route is left to start
+        #expect(plan.staysOnApple)
+        #expect(plan.legs[0].selectedOptionIndex == 0)
+    }
+
+    @Test func aRecomputeWithTheOldPreferencesStops() async throws {
+        let asked = Asked()
+        let routing = RoutingService()
+        let old = Self.road(), new = Self.road()
+        let running = plan, changed = noHighways
+        routing.legStub = { _, to in
+            asked.legs.append(to.name)
+            guard asked.legs.count == 1 else { return [new] }
+            // Changed while the first leg is under way: its reply comes last.
+            try await routing.recompute(running, dirtyLegIndices: running.allLegIndices, preferences: changed)
+            return [old]
+        }
+        try await routing.recompute(plan, dirtyLegIndices: plan.allLegIndices, preferences: noFilters)
+        #expect(asked.legs == ["A", "A", "B", "C", "D"])
+        #expect(plan.legs.allSatisfy { $0.selected == new })
+        #expect(plan.isReady(for: noHighways))
     }
 }
 

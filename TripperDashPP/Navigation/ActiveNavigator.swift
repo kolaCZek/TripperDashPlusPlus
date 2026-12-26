@@ -465,6 +465,18 @@ final class ActiveNavigator {
     /// so leg-advance wins over a reroute near the waypoint.
     private let legArrivalThreshold: CLLocationDistance = 30
 
+    /// Closest the rider can have come to the current leg's end, along the
+    /// route: measured by the fixes and, over a GPS gap, estimated from the
+    /// speed. Kept across a reroute (same stop), reset by `seed()`.
+    private var legClosest: CLLocationDistance = .greatestFiniteMagnitude
+    /// The last fix ingested on an Apple route, to notice a GPS gap.
+    private var previousFix: Fix?
+    /// What the latest GPS gap may have brought the rider to, kept for a few
+    /// fixes: the first one after a tunnel often has no course or lies off the
+    /// road. Not part of `legClosest`, which holds only what was measured.
+    private var gapEstimate: (closest: CLLocationDistance, at: Date)?
+    private static let gapEstimateSeconds: TimeInterval = 5
+
     /// Arrival radius for the FINAL destination. Kept tight (25 m); the
     /// rider has stopped, so a few metres is plenty. A fix skipping past
     /// this radius at speed is caught by the overshoot guard below, so the
@@ -750,6 +762,7 @@ final class ActiveNavigator {
         self.arrivalArmed = false
         self.minRemainingSinceArmed = .greatestFiniteMagnitude
         self.stationaryInRadiusSince = nil
+        self.previousFix = nil
         self.traveledCoordinates = []   // fresh ride → empty breadcrumb
 
         let leg = plan.legs[self.currentLegIndex]
@@ -832,6 +845,8 @@ final class ActiveNavigator {
         self.activeRoute = route
         self.destination = destination
         self.lastSegmentIndex = 0
+        self.legClosest = .greatestFiniteMagnitude
+        self.gapEstimate = nil
         self.offRouteSince = nil
         self.isOffRoute = false
         resetWrongWay()
@@ -1074,6 +1089,11 @@ final class ActiveNavigator {
     private var isLegFinished: Bool {
         guard let plan, plan.legs.indices.contains(currentLegIndex) else { return false }
         return plan.legs[currentLegIndex].id == finishedLegID
+    }
+
+    /// `GoogleGuidance.pause()` / `resume()`; nothing on a ride Apple guides.
+    func setGooglePaused(_ paused: Bool) {
+        if paused { googleGuidance?.pause() } else { googleGuidance?.resume() }
     }
 
     private func endGoogleGuidance() {
@@ -1388,6 +1408,19 @@ final class ActiveNavigator {
             from: segIdx,
             currentCoord: coord
         )
+        // The estimate over a GPS gap holds for a few seconds only: the rider
+        // may as well have stood still, so only what was measured is kept.
+        let gapSeconds = previousFix.map { fix.timestamp.timeIntervalSince($0.timestamp) } ?? 0
+        var closest = Self.closestToLegEnd(legClosest, before: remainingDistance, now: remaining,
+                                           seconds: gapSeconds,
+                                           speed: max(previousFix?.speed ?? 0, fix.speed))
+        if gapSeconds > 1.5 {
+            gapEstimate = (closest, fix.timestamp)
+        } else if let gap = gapEstimate, fix.timestamp.timeIntervalSince(gap.at) <= Self.gapEstimateSeconds {
+            closest = min(closest, gap.closest)
+        }
+        self.legClosest = min(legClosest, remaining)
+        self.previousFix = fix
         self.remainingDistance = remaining
 
         // F3 auto-switch (Volba 2): if the rider has physically turned onto
@@ -1425,6 +1458,20 @@ final class ActiveNavigator {
         // against the new leg's route.
         if let plan, currentLegIndex < plan.legs.count - 1,
            remaining <= legArrivalThreshold {
+            await advanceToNextLeg(in: plan)
+            return
+        }
+        // A point of a TRACK the rider rode past without a fix that close (a
+        // GPS gap, a corner cut): on to the next one, not back to it. Never a
+        // stop the rider chose; the final point has its own overshoot rule.
+        if let plan, plan.isTrack, currentLegIndex < plan.legs.count - 1,
+           plan.waypoint(id: plan.legs[currentLegIndex].toWaypointId)?.isTrackShape == true,
+           // The whole leg: GPS noise on a serpentine can move `segIdx` ahead.
+           Self.passedTrackPoint(current: activeRouteCoordsCache[...],
+                                 next: plan.legs[currentLegIndex + 1].selected?.coordinates ?? [],
+                                 at: coord, course: fix.usableCourse,
+                                 closest: closest, remaining: remaining) {
+            log.info("Track point of leg \(self.currentLegIndex + 1) passed without a fix at it (closest \(Int(closest)) m)")
             await advanceToNextLeg(in: plan)
             return
         }
@@ -1623,6 +1670,47 @@ final class ActiveNavigator {
             offRouteSince = nil
             self.isOffRoute = false
         }
+    }
+
+    /// `legClosest` after a fix `remaining` m from the leg's end. During a GPS
+    /// gap (`seconds` between two fixes of a 1 Hz source) the rider may have
+    /// come closer than either fix says: as far as the speed allows, with a
+    /// quarter to spare.
+    static func closestToLegEnd(_ closest: CLLocationDistance, before: CLLocationDistance,
+                                now remaining: CLLocationDistance,
+                                seconds: TimeInterval, speed: CLLocationSpeed) -> CLLocationDistance {
+        let measured = min(closest, remaining)
+        guard seconds > 1.5 else { return measured }
+        return min(measured, max(0, before - seconds * max(0, speed) * 1.25))
+    }
+
+    /// Whether the rider has passed the end of the current leg: was near it,
+    /// is getting away from it again, no longer follows that leg (`current`)
+    /// and rides ON the next one (`next`) in its direction.
+    /// The direction is what tells this from the way out of an out-and-back, a
+    /// crossing or a rider who turned off; `current`, from a rider still on
+    /// the way to a side road both legs run along.
+    /// ponytail: looks one leg ahead; two points passed in one GPS gap still
+    /// lead back to the first of them.
+    static func passedTrackPoint(current: ArraySlice<CLLocationCoordinate2D>,
+                                 next: [CLLocationCoordinate2D], at coord: CLLocationCoordinate2D,
+                                 course: CLLocationDirection?, closest: CLLocationDistance,
+                                 remaining: CLLocationDistance) -> Bool {
+        guard let course, closest <= 150, remaining > closest + 15 else { return false }
+        return !follows(current, at: coord, course: course)
+            && follows(next[...], at: coord, course: course)
+    }
+
+    /// Riding on `line` in its direction.
+    private static func follows(_ line: ArraySlice<CLLocationCoordinate2D>, at coord: CLLocationCoordinate2D,
+                                course: CLLocationDirection) -> Bool {
+        for (a, b) in zip(line, line.dropFirst()) {
+            if PolylineMath.perpendicularDistance(point: coord, segmentStart: a, segmentEnd: b) <= 25,
+               abs(ManeuverGeometry.signedDelta(from: course, to: ManeuverGeometry.bearing(from: a, to: b))) <= 60 {
+                return true
+            }
+        }
+        return false
     }
 
     // MARK: - Reroute

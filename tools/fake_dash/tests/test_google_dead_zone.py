@@ -186,7 +186,7 @@ def test_the_sdk_turns_wait_for_the_route_they_belong_to():
     assert answered.index("goOnWithApple(") < answered.index("isGuiding = true") < answered.index("routeFound()")
     assert "isGuiding = false" in decl_body(g, "func stop()")
     update = decl_body(g, "nonisolated func navigator(_ navigator: GMSNavigator, didUpdate")
-    assert update.index("guard self.isGuiding else { return }") < update.index("googleUpdate(")
+    assert update.index("guard self.isGuiding, !self.isPaused else { return }") < update.index("googleUpdate(")
 
 
 def test_an_answer_after_stop_is_counted_but_not_acted_on():

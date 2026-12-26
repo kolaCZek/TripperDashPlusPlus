@@ -122,6 +122,52 @@ struct VoicePromptSchedulerTests {
         #expect(s.onTick(token: 3, distanceMeters: 300) == .near)
     }
 
+    @Test func aDroppedPromptIsAskedForAgain() {
+        var s = VoicePromptScheduler()
+        let prompts: [(VoicePromptTier, Double)] = [(.far, 1000), (.near, 300), (.now, 30)]
+        for (tier, meters) in prompts {
+            let first = s.onTick(token: 1, distanceMeters: meters)
+            s.notSpoken(tier)   // the voice was busy
+            let second = s.onTick(token: 1, distanceMeters: meters - 10)
+            let third = s.onTick(token: 1, distanceMeters: meters - 20)
+            #expect(first == tier)
+            #expect(second == tier)
+            #expect(third == nil)
+        }
+    }
+
+    @Test func aDroppedChainIsForgottenButASpokenOneIsKept() {
+        // Dropped near "…, then …": the next maneuver keeps its near prompt.
+        var s = VoicePromptScheduler()
+        _ = s.onTick(token: 1, distanceMeters: 300)
+        _ = s.chains(.near, nextToken: 2, gap: 120)
+        s.notSpoken(.near)
+        let unnamed = s.onTick(token: 2, distanceMeters: 110)
+        #expect(unnamed == .near)
+        // Spoken near, dropped now: the next maneuver was named already.
+        var t = VoicePromptScheduler()
+        _ = t.onTick(token: 1, distanceMeters: 300)
+        _ = t.chains(.near, nextToken: 2, gap: 120)
+        _ = t.onTick(token: 1, distanceMeters: 30)
+        _ = t.chains(.now, nextToken: 2, gap: 120)
+        t.notSpoken(.now)
+        let named = t.onTick(token: 2, distanceMeters: 110)
+        #expect(named == nil)
+    }
+
+    @Test func aDroppedNearPromptIsNotRetriedCloseToTheTurn() {
+        var s = VoicePromptScheduler()
+        _ = s.onTick(token: 1, distanceMeters: 130)
+        s.notSpoken(.near)
+        let close = s.onTick(token: 1, distanceMeters: 100)
+        let now = s.onTick(token: 1, distanceMeters: 30)
+        #expect(close == nil)
+        #expect(now == .now)
+        // A first near prompt that close is spoken, on the next maneuver too.
+        let next = s.onTick(token: 2, distanceMeters: 100)
+        #expect(next == .near)
+    }
+
     @Test func chainedTokenIsSingleUse() {
         var s = VoicePromptScheduler()
         #expect(s.onTick(token: 1, distanceMeters: 300) == .near)

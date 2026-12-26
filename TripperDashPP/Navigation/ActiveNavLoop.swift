@@ -684,8 +684,8 @@ final class ActiveNavLoop {
         if isWrongWay {
             if !spokeUTurnForEpisode,
                let phrase = VoicePhrase.maneuver(kind, tier: .now, language: lang) {
-                spokeUTurnForEpisode = true
-                voice.speak(phrase, language: lang.rawValue, priority: .critical)
+                // Dropped behind another critical sentence: next tick again.
+                spokeUTurnForEpisode = voice.speak(phrase, language: lang.rawValue, priority: .critical)
             }
             return
         }
@@ -714,10 +714,13 @@ final class ActiveNavLoop {
         }
         guard let phrase = VoicePhrase.maneuver(kind, tier: tier, language: lang,
                                                 imperial: settings.units == .imperial,
+                                                distance: distNext,
                                                 then: chained) else {
             return
         }
-        voice.speak(phrase, language: lang.rawValue, priority: .maneuver)
+        if !voice.speak(phrase, language: lang.rawValue, priority: .maneuver) {
+            promptScheduler.notSpoken(tier)
+        }
     }
 
     // MARK: - Speed-camera voice
@@ -769,11 +772,12 @@ final class ActiveNavLoop {
                 cameras: targets)
         }
         guard let cam else { return }
-        _ = cam   // the phrase is camera-agnostic; the target only drives timing
 
         let lang = settings.voiceLanguage
-        voice.speak(VoicePhrase.speedCamera(lang),
-                    language: lang.rawValue, priority: .maneuver)
+        if !voice.speak(VoicePhrase.speedCamera(lang),
+                        language: lang.rawValue, priority: .maneuver) {
+            cameraAnnouncer.notSpoken(cam)
+        }
     }
 
     /// Speak a road hazard ahead (any `RoadHazard.Kind`); `RoadHazardAnnouncer`

@@ -149,6 +149,9 @@ class NewCameras:
         self.fired[best[1]] = (cams[best[1]], self.ridden)
         return best[1]
 
+    def not_spoken(self, cam):
+        self.fired.pop(cam, None)
+
 
 class OldCameras:
     """The code before the fix."""

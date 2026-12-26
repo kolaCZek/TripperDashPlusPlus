@@ -51,6 +51,10 @@ final class BikeLink {
 
     private(set) var state: LinkState = .idle
 
+    /// The auto-reconnect ran out of its budget (→ `.error`). A new connect, a
+    /// disconnect or the next drop of a link that came back clears it.
+    private(set) var reconnectGaveUp = false
+
     /// Consecutive reconnect attempts where the datagrams left the phone but
     /// the dash never answered. Reset by any attempt that fails differently,
     /// and by a successful connect.
@@ -280,6 +284,7 @@ final class BikeLink {
             socket = nil
             aesKey = nil
             lastError = nil
+            reconnectGaveUp = false   // the rider is back: no longer a parked bike
             state = .idle
         case .reconnecting:
             // User tapped Connect while we're already auto-retrying —
@@ -409,6 +414,7 @@ final class BikeLink {
     /// until the join finally fails/succeeds — looking like nothing happened.
     func beginWifiJoin() {
         lastError = nil
+        reconnectGaveUp = false   // the Connect button comes through here, not through `.error`
         state = .connecting
         log.info("Wi-Fi join starting — state → connecting")
     }
@@ -424,6 +430,7 @@ final class BikeLink {
         patientBootRace = false
         pathDownCheck?.cancel(); pathDownCheck = nil
         shouldAutoReconnect = false
+        reconnectGaveUp = false
         reconnectDeadline = nil
         connectedAt = nil
         reconnectTask?.cancel(); reconnectTask = nil
@@ -1039,6 +1046,7 @@ final class BikeLink {
         Task { [socket] in await socket?.cancel() }
         socket = nil
         aesKey = nil
+        reconnectGaveUp = false
         state = .reconnecting
         // Fresh drop episode — don't inherit a stale silent-attempt run from
         // an earlier one, or the UI could claim the dash is wedged on this
@@ -1102,6 +1110,7 @@ final class BikeLink {
                 if let deadline = self.reconnectDeadline, Date() >= deadline {
                     self.log.warning("Reconnect gave up after \(K1G.reconnectMaxDuration, privacy: .public)s")
                     self.shouldAutoReconnect = false
+                    self.reconnectGaveUp = true
                     self.reconnectDeadline = nil
                     // Derive the user-facing text from the constant rather
                     // than hardcoding a duration: it read "after 10 min" and

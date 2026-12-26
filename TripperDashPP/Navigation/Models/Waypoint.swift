@@ -45,16 +45,22 @@ struct Waypoint: Identifiable, Hashable, Sendable {
     /// .forCurrentLocation()`.
     var isCurrentLocation: Bool
 
+    /// A point of an imported or recorded track: shape, not a stop the rider
+    /// chose, so navigation may move past it (`ActiveNavigator`).
+    var isTrackShape: Bool
+
     init(id: UUID = UUID(),
          name: String,
          addressLine: String? = nil,
          coordinate: CLLocationCoordinate2D,
-         isCurrentLocation: Bool = false) {
+         isCurrentLocation: Bool = false,
+         isTrackShape: Bool = false) {
         self.id = id
         self.name = name
         self.addressLine = addressLine
         self.coordinate = coordinate
         self.isCurrentLocation = isCurrentLocation
+        self.isTrackShape = isTrackShape
     }
 
     // MARK: - Hashable (identity-based, mirrors Destination)

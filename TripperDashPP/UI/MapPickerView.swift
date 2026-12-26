@@ -169,10 +169,11 @@ struct MapPickerView: View {
         return nil
     }
 
-    /// The plan is computed and no recompute is running: the auto-start's
-    /// route trigger. Outside `body`, which is at the type checker's limit.
+    /// The plan is computed (with the current preferences) and no recompute
+    /// is running: the auto-start's route trigger. Outside `body`, which is at
+    /// the type checker's limit.
     private var autoStartRouteReady: Bool {
-        status.plannedRoute?.isComputed == true && status.recomputingLegs.isEmpty
+        status.plannedRoute?.isReady(for: status.navigationStore.routePreferences) == true && status.recomputingLegs.isEmpty
     }
 
     /// The picker (browsing or planning) is on screen, or a ride goes on
@@ -332,13 +333,7 @@ struct MapPickerView: View {
             FavoriteEditorSheet(seed: favoriteEditorSeed)
                 .environment(status.navigationStore)
         }
-        .sheet(isPresented: $showRoutePreferences, onDismiss: {
-            // Preferences (avoid highways/tolls) changed → every leg
-            // must be recomputed against the new constraints.
-            if let plan = status.plannedRoute {
-                Task { await status.recomputeDirtyLegs(plan.allLegIndices, in: plan) }
-            }
-        }) {
+        .sheet(isPresented: $showRoutePreferences, onDismiss: { status.routePreferencesClosed() }) {
             NavigationStack {
                 RoutePreferencesView()
                     .environment(status.navigationStore)
@@ -552,7 +547,7 @@ struct MapPickerView: View {
         guard !showPlanSaveAlert, !showDiscardPlanDialog else { return }
         guard mode == .picking,
               let plan = status.plannedRoute,
-              plan.isComputed,
+              plan.isReady(for: status.navigationStore.routePreferences),
               status.recomputingLegs.isEmpty else { return }   // held: retried when the recompute ends
         pendingAutoStart = false
         startNavigation(plan: plan)
@@ -1128,6 +1123,7 @@ struct MapPickerView: View {
 
         case (.picking, .idle), (.picking, .error):
             VStack(spacing: 8) {
+                if status.planNeedsRetry { retryRoutesButton }
                 connectControl
                 followPlanTrackButton
             }
@@ -1322,17 +1318,31 @@ struct MapPickerView: View {
     @ViewBuilder
     private var startPlanButton: some View {
         let plan = status.plannedRoute
-        let ready = plan?.isComputed ?? false
-        Button {
-            if let plan, ready { startNavigation(plan: plan) }
-        } label: {
-            Label(ready ? "Start navigation" : "Calculating route…",
-                  systemImage: ready ? "play.circle.fill" : "hourglass")
+        let ready = plan?.isReady(for: status.navigationStore.routePreferences) ?? false
+        if status.planNeedsRetry {
+            retryRoutesButton
+        } else {
+            Button {
+                if let plan, ready { startNavigation(plan: plan) }
+            } label: {
+                Label(ready ? "Start navigation" : "Calculating route…",
+                      systemImage: ready ? "play.circle.fill" : "hourglass")
+                    .frame(maxWidth: .infinity).padding()
+                    .background((ready ? Color.red : Color.gray).opacity(0.15))
+            }
+            .buttonStyle(.plain)
+            .disabled(!ready)
+        }
+    }
+
+    /// Some routes couldn't be calculated (the banner says why).
+    private var retryRoutesButton: some View {
+        Button { status.retryMissingRoutes() } label: {
+            Label("Try again", systemImage: "arrow.clockwise")
                 .frame(maxWidth: .infinity).padding()
-                .background((ready ? Color.red : Color.gray).opacity(0.15))
+                .background(Color.orange.opacity(0.15))
         }
         .buttonStyle(.plain)
-        .disabled(!ready)
     }
 
     /// A plan started from Saved routes (also a GPX opened from another
@@ -1725,7 +1735,7 @@ struct MapPickerView: View {
     /// selected option; subsequent legs re-bake via the changed hook.
     private func startNavigation(plan: PlannedRoute) {
         // Google legs (#316) have coordinates, not an MKRoute.
-        guard plan.isComputed, let first = plan.legs.first?.selected,
+        guard plan.isReady(for: status.navigationStore.routePreferences), let first = plan.legs.first?.selected,
               let firstLeg = first.route?.polyline
                 ?? (first.google != nil ? MKPolyline(coordinates: first.coordinates, count: first.coordinates.count) : nil)
         else { return }
