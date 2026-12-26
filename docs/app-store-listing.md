@@ -103,7 +103,7 @@ What you get on the dash:
 • Incoming-call card and phone battery, like the factory app
 • Sunset time on the map when you'll arrive after dark
 • Light / Dark / Auto map themes (Auto follows local sunrise & sunset)
-• Dash buttons zoom the map and control music: track skip, play/pause, volume
+• Dash buttons zoom the map and control Apple Music (not Spotify or YouTube Music): skip, play/pause, volume
 
 On your phone:
 • Search and route with Apple Maps, or Google Maps with two-wheeler routes where Google has them (subscription); share a place from Google or Apple Maps, a route from Kurviger or Calimoto, or a GPX file
@@ -124,9 +124,9 @@ Built to respect you and your bike:
 • Nothing about your rides is uploaded to us - routing is Apple or Google Maps, the dash map is OpenStreetMap, the rest stays on your device
 • Runs with the screen locked and the phone in your pocket, on "Always" or "While Using" location
 
-TripperDash++ connects to your bike's Wi-Fi automatically, reconnects on its own after a call or a fuel stop. Set up a Shortcuts automation and the free ride starts the moment your phone joins the bike. Want to try it first? Demo Mode in Settings runs the whole app without the bike.
+TripperDash++ connects to your bike's Wi-Fi automatically, reconnects on its own after a call or a fuel stop. Set up a Shortcuts automation and the free ride starts the moment your phone joins the bike. Demo Mode in Settings runs the whole app without the bike.
 
-Map tiles, routing and weather use your cellular data; the bike's Wi-Fi carries only the video. Streaming a live map uses noticeable battery on a long ride - keep the phone charging if you can.
+Map tiles, routing and weather use your cellular data; the bike's Wi-Fi carries only the video. Streaming a live map uses noticeable battery - keep the phone charging on long rides.
 
 Requires a Royal Enfield motorcycle with the round, map-capable Tripper Dash (Bear 650, Guerrilla 450 or Himalayan 450/750). Not compatible with the small arrow-only Tripper Navigation Pod.
 
@@ -134,7 +134,7 @@ TripperDash++ is an independent app, not affiliated with or endorsed by Royal En
 
 Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 ```
-[3997]
+[3994]
 
 Why it is shaped this way:
 - The first two lines are what shows before "more" — they carry the whole
