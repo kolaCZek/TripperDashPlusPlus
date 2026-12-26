@@ -237,7 +237,9 @@ struct GoogleMapsTests {
         let otherLeg = rounds.note(.noRoute, leg: 1)
         let silence = rounds.note(.unanswered, leg: 1)
         let again = rounds.note(.noRoute, leg: 1)
-        #expect([first, second, otherLeg, silence, again] == [1, 2, 1, 0, 1])
+        let counted: [Int] = [first, second, otherLeg, silence, again]
+        let expected: [Int] = [1, 2, 1, 0, 1]
+        #expect(counted == expected)
     }
 
     @Test func iosNetworkErrorIsFoundUnderTheSdksOwn() {
