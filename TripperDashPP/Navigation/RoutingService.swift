@@ -288,6 +288,10 @@ final class RoutingService {
     /// none (a deleted stop crashed here). A leg edited away is dropped,
     /// result and error alike; the edit asks for the legs it made.
     ///
+    /// Other `preferences` than the plan's routes were asked for with: they
+    /// are all emptied and asked for again, so none of them can be started
+    /// meanwhile, and a recompute still running with the old ones stops.
+    ///
     /// `timeout` caps each leg's request as in `calculateLeg` (a timed-out
     /// leg counts as failed). nil — the planner — waits as long as MapKit.
     func recompute(_ plan: PlannedRoute,
@@ -297,14 +301,22 @@ final class RoutingService {
                    isStillLive: (@MainActor () -> Bool)? = nil) async throws {
         var dirty = dirtyLegIndices.filter { plan.legs.indices.contains($0) }.sorted()
         guard !dirty.isEmpty else { return }
-        func stillLive() -> Bool { isStillLive?() ?? true }
+        func stillLive() -> Bool { plan.preferences == preferences && (isStillLive?() ?? true) }
 
         // One engine for the whole plan: a leg's Google call can spend the
         // allowance, which must not turn the remaining legs into Apple ones.
         // A plan that already has Apple legs stays on Apple even when Google
         // is the engine now: its stops were not cut to Google's cap.
-        let provider: MapProvider = plan.legs.contains { $0.selected.map { $0.google == nil } ?? false }
-            ? .apple : MapProvider.current
+        let onApple = plan.staysOnApple || plan.legs.contains { $0.selected.map { $0.google == nil } ?? false }
+        let provider: MapProvider = onApple ? .apple : MapProvider.current
+        if plan.preferences != preferences {
+            if plan.preferences != nil {
+                plan.staysOnApple = onApple   // the legs that said so are emptied here
+                for i in plan.legs.indices { plan.setOptions([], forLegIndex: i) }
+                dirty = Array(plan.legs.indices)
+            }
+            plan.preferences = preferences
+        }
         // A leg of the other engine is emptied and every leg is computed again:
         // a leg that then fails can't be started on its old engine (an empty
         // leg keeps `isComputed` false, so Start stays off).
@@ -320,6 +332,7 @@ final class RoutingService {
         let ids = dirty.map { plan.legs[$0].id }
         var failed: [UUID] = []
         var closed: [(leg: UUID, road: String)] = []
+        var throttled = false
         for (n, id) in ids.enumerated() {
             guard stillLive() else { return }
             guard let i = plan.legIndex(id: id) else { continue }
@@ -348,10 +361,18 @@ final class RoutingService {
                 log.error("Leg \(i) recompute timed out — failing the remaining legs")
                 failed += ids[n...]
                 break
+            } catch let e as MKError where e.code == .loadingThrottled {
+                // Apple answers no request for up to a minute: every further
+                // one would only fail too and prolong it.
+                log.error("Leg \(i) recompute throttled by Apple — failing the remaining legs")
+                failed += ids[n...]
+                throttled = true
+                break
             } catch let e as GoogleAPIError where e.handsOverToApple {
                 // A leg spent the allowance or Google refused. Planning: the whole
                 // plan again on Apple (one engine per plan). A ride stays on Google: say why.
                 guard MapProvider.current == .apple else { throw e }
+                guard stillLive() else { return }
                 try await recompute(plan, dirtyLegIndices: plan.allLegIndices, preferences: preferences,
                                     timeout: timeout, isStillLive: isStillLive)
                 return
@@ -367,10 +388,12 @@ final class RoutingService {
 
         guard stillLive() else { return }
         // Numbered as the rider sees the plan now.
+        let failedNow = failed.compactMap { plan.legIndex(id: $0) }.sorted()
+        // Before a closed road, whose way past would be asked for at once.
+        if throttled, !failedNow.isEmpty { throw RoutingError.throttled }
         if let road = closed.first(where: { plan.legIndex(id: $0.leg) != nil })?.road {
             throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: road)
         }
-        let failedNow = failed.compactMap { plan.legIndex(id: $0) }.sorted()
         if !failedNow.isEmpty {
             throw RoutingError.legComputationFailed(legIndices: failedNow)
         }
@@ -443,6 +466,8 @@ private final class DirectionsRace {
 enum RoutingError: LocalizedError {
     case legComputationFailed(legIndices: [Int])
     case timedOut(seconds: TimeInterval)
+    /// Apple refuses requests for a while (too many in a minute).
+    case throttled
     /// Every route Apple offered (also avoiding highways), or every car
     /// route Google fell back to, uses a road closed to motorcycles
     /// (`MotorcycleBans`).
@@ -455,6 +480,8 @@ enum RoutingError: LocalizedError {
             return "Couldn't calculate route segment(s) \(list). Check your connection and try again."
         case .timedOut(let seconds):
             return "No route from Apple within \(Int(seconds)) s. Check your connection and try again."
+        case .throttled:
+            return "Apple Maps is limiting route requests. Try again in a minute."
         case .onlyRoadsClosedToMotorcycles(let road):
             return "No route without roads closed to motorcycles (\(road))."
         }

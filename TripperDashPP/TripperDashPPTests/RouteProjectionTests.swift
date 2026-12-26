@@ -388,6 +388,54 @@ struct RerouteHeadingTests {
     }
 }
 
+/// `ActiveNavigator.passedTrackPoint` / `closestToLegEnd`: a track point ridden
+/// past in a GPS gap ends its leg. Rides over whole tracks: Python,
+/// tools/fake_dash/tests/test_track_point_passed.py.
+@MainActor
+struct PassedTrackPointTests {
+
+    /// Metres east / north of 50° N, 14° E.
+    private func at(_ x: Double, _ y: Double) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: 50 + y / 111_195,
+                               longitude: 14 + x / (111_195 * cos(50 * Double.pi / 180)))
+    }
+
+    private func passed(_ next: [CLLocationCoordinate2D], _ here: CLLocationCoordinate2D, course: Double?,
+                        closest: Double, remaining: Double) -> Bool {
+        ActiveNavigator.passedTrackPoint(next: next, at: here, course: course, closest: closest, remaining: remaining)
+    }
+
+    @Test func onlyOnTheNextLegInItsDirectionAndGettingAway() {
+        // The leg ended at (0, 0), ridden northwards.
+        let onward = [at(0, 0), at(0, 500)]
+        #expect(passed(onward, at(5, 40), course: 10, closest: 20, remaining: 40))
+        #expect(!passed(onward, at(5, 40), course: 10, closest: 30, remaining: 40))     // GPS noise
+        #expect(!passed(onward, at(5, 40), course: nil, closest: 0, remaining: 40))     // standing
+        #expect(!passed(onward, at(5, 40), course: 190, closest: 0, remaining: 40))     // riding back
+        #expect(!passed(onward, at(60, 40), course: 10, closest: 0, remaining: 72))     // another road
+        #expect(!passed(onward, at(5, 400), course: 10, closest: 200, remaining: 400))  // never near it
+        #expect(!passed([], at(5, 40), course: 10, closest: 0, remaining: 40))          // no next route
+        // Out and back: the next leg returns over this one. On the way out it
+        // runs against the rider; turned round short of the point, with them.
+        let back = [at(0, 0), at(0, -500)]
+        #expect(!passed(back, at(0, -80), course: 0, closest: 0, remaining: 80))
+        #expect(passed(back, at(0, -80), course: 180, closest: 50, remaining: 80))
+        // A figure eight: the next leg crosses this one at a right angle.
+        let crossing = [at(0, 0), at(300, 0), at(300, -100), at(-300, -100)]
+        #expect(!passed(crossing, at(0, -100), course: 0, closest: 0, remaining: 100))
+    }
+
+    @Test func aGapCountsTheDistanceTheRiderCanHaveRidden() {
+        func closest(_ seconds: Double, speed: Double) -> Double {
+            ActiveNavigator.closestToLegEnd(400, before: 60, now: 45, seconds: seconds, speed: speed)
+        }
+        #expect(closest(1, speed: 25) == 45)       // no gap: what was measured
+        #expect(closest(3, speed: 25) == 0)        // 3 s at 90 km/h: over the point
+        #expect(closest(2, speed: 10) == 35)
+        #expect(closest(30, speed: -1) == 45)      // speed unknown
+    }
+}
+
 /// `PolylineMath.stepVertices` / `nextStepIndex` and the road distance to a
 /// step. Python mirrors: tools/fake_dash/tests/test_next_step_index.py.
 @MainActor

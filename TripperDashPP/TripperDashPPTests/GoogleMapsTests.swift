@@ -365,6 +365,43 @@ struct GoogleMapsTests {
         #expect(counted == expected)
     }
 
+    /// Google's SDK keeps the app awake with its own GPS. It may let go only
+    /// once the reconnect has given up on the dash, with the phone put away.
+    @Test @MainActor func googleGpsRestsOnlyAfterTheReconnectGaveUp() {
+        func rests(_ link: BikeLink.LinkState, gaveUp: Bool = true, inBackground: Bool = true,
+                   navigating: Bool = true, freeRiding: Bool = false, demo: Bool = false,
+                   startWanted: Bool = false) -> Bool {
+            AppStatus.googleGpsMayRest(link: link, gaveUp: gaveUp, inBackground: inBackground,
+                                       navigating: navigating, freeRiding: freeRiding, demo: demo,
+                                       startWanted: startWanted)
+        }
+        let gone = BikeLink.LinkState.error("Reconnect timed out")
+        #expect(rests(gone))
+        let alive: [BikeLink.LinkState] = [.idle, .connecting, .handshaking, .reconnecting, .connected]
+        for link in alive { #expect(!rests(link)) }
+        #expect(!rests(gone, gaveUp: false))        // a first connect that failed
+        #expect(!rests(gone, inBackground: false))
+        #expect(!rests(gone, navigating: false))
+        #expect(!rests(gone, freeRiding: true))
+        #expect(!rests(gone, demo: true))
+        #expect(!rests(gone, startWanted: true))
+    }
+
+    @Test @MainActor func theRestOfTheSameRoadIsNoReroute() {
+        func at(_ lat: Double, _ lon: Double) -> CLLocationCoordinate2D {
+            CLLocationCoordinate2D(latitude: lat, longitude: lon)
+        }
+        let route = [at(50, 14), at(50.01, 14), at(50.02, 14), at(50.02, 14.02)]
+        #expect(GoogleGuidance.isRest(route, of: route))
+        #expect(GoogleGuidance.isRest([at(50.005, 14.0001), route[1], route[2], route[3]], of: route))
+        #expect(GoogleGuidance.isRest([at(50.015, 14), route[2], route[3]], of: route))
+        // From a side road, over another road, to another end, no route before.
+        #expect(!GoogleGuidance.isRest([at(50.015, 14.01), route[2], route[3]], of: route))
+        #expect(!GoogleGuidance.isRest([at(50.005, 14), at(50.01, 14.01), route[3]], of: route))
+        #expect(!GoogleGuidance.isRest([at(50.015, 14), route[2], at(50.03, 14)], of: route))
+        #expect(!GoogleGuidance.isRest(route, of: []))
+    }
+
     @Test func iosNetworkErrorIsFoundUnderTheSdksOwn() {
         let offline = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
         let wrapped = NSError(domain: "com.google.sdk", code: 1, userInfo: [NSUnderlyingErrorKey: offline])

@@ -305,6 +305,7 @@ final class AppStatus {
         // one observation tick — no point burning battery and shoving
         // UDP into a black hole.
         observeBikeLink()
+        observeAppInBackground()
         wireNavigation()
         wireCallObserver()
         wireDeviceTelemetry()
@@ -332,6 +333,7 @@ final class AppStatus {
                 // `startStreaming` re-checks the link and its streamer right
                 // before `s.start()`, so a stale resume bails.
                 self.observeBikeLink()
+                self.applyGooglePause()   // before the waits below: a dash coming back ends a pause at once
                 // Session teardown detector: the link reached a terminal
                 // down-state. `.idle` = user disconnect; `.error` = a connect
                 // failed or auto-reconnect gave up after its reconnect budget
@@ -475,6 +477,44 @@ final class AppStatus {
                 default:
                     break
                 }
+                self.applyGooglePause()   // again: the requests above are settled now
+            }
+        }
+    }
+
+    /// Whether Google's SDK may stop its own location. It guides with
+    /// background GPS of its own, so a ride left on after the reconnect gave up
+    /// (bike parked for 30 min) kept the phone awake for hours. ONLY then: in
+    /// every other state something is running or coming that must not be
+    /// suspended. Our own location slots are not decided here.
+    nonisolated static func googleGpsMayRest(link: BikeLink.LinkState, gaveUp: Bool, inBackground: Bool,
+                                             navigating: Bool, freeRiding: Bool, demo: Bool,
+                                             startWanted: Bool) -> Bool {
+        guard case .error = link else { return false }
+        return gaveUp && inBackground && navigating && !freeRiding && !demo && !startWanted
+    }
+
+    /// Pause or resume Google's guidance for the current state: on every link
+    /// change, when the app leaves or enters the foreground and when a
+    /// Shortcuts request comes or goes. (A route request still running holds
+    /// the pause off, see `GoogleGuidance.pause`.)
+    func applyGooglePause(inBackground: Bool? = nil) {
+        activeNavigator.setGooglePaused(Self.googleGpsMayRest(
+            link: bikeLink.state, gaveUp: bikeLink.reconnectGaveUp,
+            inBackground: inBackground ?? (UIApplication.shared.applicationState == .background),
+            navigating: activeNavigator.isNavigating && !activeNavigator.hasArrived,
+            freeRiding: isFreeRiding, demo: bikeLink.demoMode,
+            startWanted: pendingRideRequest != nil || pendingFollowTrack != nil || shortcutConnect || handConnect))
+    }
+
+    private func observeAppInBackground() {
+        let changes = [(UIApplication.didEnterBackgroundNotification, true),
+                       (UIApplication.willEnterForegroundNotification, false),
+                       (UIApplication.didBecomeActiveNotification, false)]
+        for (name, inBackground) in changes {
+            // Never removed: AppStatus lives as long as the app.
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.applyGooglePause(inBackground: inBackground) }
             }
         }
     }
@@ -1354,7 +1394,10 @@ final class AppStatus {
 
     /// Leg indices currently being recomputed — surfaced to the
     /// waypoint list so it can show per-row spinners.
-    var recomputingLegs: Set<Int> = []
+    var recomputingLegs: Set<Int> { recomputes.values.reduce(into: []) { $0.formUnion($1) } }
+    /// One entry per running `recomputeDirtyLegs`: they can overlap, and one
+    /// that ends must not pass the legs of another off as done.
+    private var recomputes: [UUID: Set<Int>] = [:]
 
     /// Begin planning from a single destination (the n=2 case): origin
     /// = current location, destination = `dest`. Builds the plan and
@@ -1403,7 +1446,7 @@ final class AppStatus {
                         nearestIndex: Int) -> PlannedRoute? {
         let selected = RouteStartPlanner.droppingReachedStart(
             RouteStartPlanner.navigablePoints(route.points, mode: mode, nearestIndex: nearestIndex),
-            riderLocation: locationService.lastFix?.coordinate)
+            riderLocation: locationService.lastFix?.coordinate, isTrack: route.kind == .track)
         // A `.track` route carries its FULL precise geometry (potentially
         // thousands of points). MKDirections is one call per leg and Apple
         // rate-limits it, so reduce a track to ≤navigableCap significant
@@ -1542,15 +1585,17 @@ final class AppStatus {
         // Identity, not equality — `PlannedRoute` is a reference type and
         // this asks "is this still the plan the UI is bound to?".
         guard plannedRoute === plan else { return }
-        recomputingLegs.formUnion(dirty)
-        defer { recomputingLegs.subtract(dirty) }
+        let run = UUID()
+        recomputes[run] = dirty
+        defer { recomputes[run] = nil }
+        let preferences = navigationStore.routePreferences
         // The stops can be edited during the wait: by id (see `recompute`).
         let dirtyLegs = Set(dirty.filter { plan.legs.indices.contains($0) }.map { plan.legs[$0].id })
         do {
             try await routingService.recompute(
                 plan,
                 dirtyLegIndices: dirty,
-                preferences: navigationStore.routePreferences,
+                preferences: preferences,
                 // Stop writing into the plan the moment it stops being the
                 // live one — checked inside the per-leg loop, so a cancel
                 // mid-recompute abandons the remaining legs instead of
@@ -1560,7 +1605,8 @@ final class AppStatus {
             // The rider may have cancelled while the legs were computing.
             // Publishing `planError`/clearing it would mutate state the
             // torn-down planning UI is still observing.
-            guard plannedRoute === plan else { return }
+            // Nor may one a preference change has replaced clear its error.
+            guard plannedRoute === plan, plan.preferences == preferences else { return }
             planError = nil
         } catch {
             guard plannedRoute === plan else { return }
@@ -1572,7 +1618,7 @@ final class AppStatus {
                await addDetourStop(past: road, to: plan, legs: dirtyLegs) {
                 // Every leg still without a route, not only the two new halves:
                 // a first pass that threw left the others unrouted too.
-                recomputingLegs.subtract(dirty)   // the legs of the first pass are no longer all busy
+                recomputes[run] = nil   // the legs of the first pass are no longer all busy
                 await recomputeDirtyLegs(Set(plan.legs.indices.filter { !plan.legs[$0].isComputed }), in: plan)
                 return
             }
@@ -1596,6 +1642,29 @@ final class AppStatus {
                 }
             }
         }
+    }
+
+    /// The Route preferences sheet closed: ask for the staged plan's routes
+    /// again, but only if a preference really changed. (Closing it unchanged
+    /// used to spend a request per leg and could run into Apple's limit.)
+    func routePreferencesClosed() {
+        guard let plan = plannedRoute, let asked = plan.preferences,
+              asked != navigationStore.routePreferences else { return }
+        Task { await recomputeDirtyLegs(plan.allLegIndices, in: plan) }
+    }
+
+    /// The staged plan has legs without a route and nothing is asking for them.
+    var planNeedsRetry: Bool {
+        guard let plan = plannedRoute, plan.preferences != nil else { return false }   // nil: not asked yet
+        return recomputingLegs.isEmpty && !plan.isReady(for: navigationStore.routePreferences)
+    }
+
+    /// "Try again" on such a plan: only the missing legs. An armed start
+    /// (Connect & start, a widget) goes on once they are there.
+    func retryMissingRoutes() {
+        guard planNeedsRetry, let plan = plannedRoute else { return }
+        let missing = Set(plan.legs.indices.filter { !plan.legs[$0].isComputed })
+        Task { await recomputeDirtyLegs(missing.isEmpty ? plan.allLegIndices : missing, in: plan) }
     }
 
     /// Last planning/recompute error, surfaced in the planning UI.
@@ -2201,6 +2270,9 @@ final class AppStatus {
                 if case RoutingError.onlyRoadsClosedToMotorcycles = error {
                     return "\(error.localizedDescription) Your current route is unchanged."
                 }
+                if case RoutingError.throttled = error {
+                    return "\(error.localizedDescription) Your current route is unchanged."
+                }
                 if let e = error as? GoogleAPIError { return "\(e.localizedDescription) Your current route is unchanged." }
                 return "Couldn't find a route to \(dest). Your current route is unchanged."
             }
@@ -2220,6 +2292,9 @@ final class AppStatus {
                                                        isStillLive: { [weak self] in self?.isFreeRiding == true })
                 } catch {
                     if case RoutingError.onlyRoadsClosedToMotorcycles = error {
+                        return "\(error.localizedDescription) Free ride continues."
+                    }
+                    if case RoutingError.throttled = error {
                         return "\(error.localizedDescription) Free ride continues."
                     }
                     return "Couldn't find a route to \(dest). Free ride continues."
@@ -2456,7 +2531,7 @@ final class AppStatus {
     /// Exit planning mode and drop the staged plan.
     func cancelPlanning() {
         plannedRoute = nil
-        recomputingLegs = []
+        recomputes = [:]
         planError = nil
         // A navigation a shortcut was starting is gone with its plan: let go
         // of its request and of a reconnect it woke (wakelock).
@@ -2569,6 +2644,7 @@ final class AppStatus {
                     self.rideStats.end()
                 }
                 self.applyKeepAwake()
+                self.applyGooglePause()
                 self.observeStreamingIntent()
             }
         }

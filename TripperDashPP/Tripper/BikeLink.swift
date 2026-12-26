@@ -51,6 +51,11 @@ final class BikeLink {
 
     private(set) var state: LinkState = .idle
 
+    /// The auto-reconnect ran out of its budget (→ `.error`). Stays true
+    /// through a connect that fails after it; a disconnect or the next drop
+    /// of a link that came back clears it.
+    private(set) var reconnectGaveUp = false
+
     /// Consecutive reconnect attempts where the datagrams left the phone but
     /// the dash never answered. Reset by any attempt that fails differently,
     /// and by a successful connect.
@@ -424,6 +429,7 @@ final class BikeLink {
         patientBootRace = false
         pathDownCheck?.cancel(); pathDownCheck = nil
         shouldAutoReconnect = false
+        reconnectGaveUp = false
         reconnectDeadline = nil
         connectedAt = nil
         reconnectTask?.cancel(); reconnectTask = nil
@@ -1039,6 +1045,7 @@ final class BikeLink {
         Task { [socket] in await socket?.cancel() }
         socket = nil
         aesKey = nil
+        reconnectGaveUp = false
         state = .reconnecting
         // Fresh drop episode — don't inherit a stale silent-attempt run from
         // an earlier one, or the UI could claim the dash is wedged on this
@@ -1102,6 +1109,7 @@ final class BikeLink {
                 if let deadline = self.reconnectDeadline, Date() >= deadline {
                     self.log.warning("Reconnect gave up after \(K1G.reconnectMaxDuration, privacy: .public)s")
                     self.shouldAutoReconnect = false
+                    self.reconnectGaveUp = true
                     self.reconnectDeadline = nil
                     // Derive the user-facing text from the constant rather
                     // than hardcoding a duration: it read "after 10 min" and

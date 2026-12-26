@@ -46,7 +46,8 @@
 //      forgotten once the rider is `forgetMeters` from it or has ridden
 //      `forgetRiddenMeters` since the warning, so the way back, a second
 //      lap or a loop around the block warns again. `reset()` (nav stop,
-//      free ride / arrival) forgets all.
+//      free ride / arrival) forgets all. A warning the busy voice dropped
+//      (`notSpoken`) doesn't count: the next tick answers it again.
 //   4. Section ends — cameras at the end of an average-speed section being
 //      approached or ridden are filtered out first
 //      (`excludingSectionEnds`), so a section is announced once, at its
@@ -274,6 +275,12 @@ struct SpeedCameraAnnouncer {
                                 lat2: $0.lat, lon2: $0.lon) < sectionEndRadiusMeters
             }
         }
+    }
+
+    /// The voice was busy and dropped the warning for `camera` (from this
+    /// tick): it is announced again as long as it is still ahead.
+    mutating func notSpoken(_ camera: Target) {
+        fired[camera.id] = nil
     }
 
     /// Forget all announced cameras (nav stopped or free ride). Next tick

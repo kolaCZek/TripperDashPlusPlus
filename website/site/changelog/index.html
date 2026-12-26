@@ -87,6 +87,10 @@
         <li><strong>Fixed:</strong> when the dash link drops mid-ride, navigation keeps precise GPS and the ride stays recorded, until the bike has stood for 10 minutes without the dash.</li>
         <li><strong>Fixed:</strong> with Google Maps, <em>Avoid tolls</em> and <em>Avoid highways</em> now apply to turn-by-turn too, and turns along a GPX track are shown and spoken.</li>
         <li><strong>Fixed:</strong> the route planner now shows distances in your units.</li>
+        <li><strong>Fixed:</strong> a turn or speed camera announcement that came up while the voice was still speaking could be lost. It is now spoken right after, if there is still time for it.</li>
+        <li><strong>Fixed:</strong> the voice said “In 300 metres” even when the turn was closer. It now says 200 or 100 metres when that is nearer the truth (600 or 300 feet in English with miles).</li>
+        <li><strong>Fixed:</strong> navigating a GPX track could send you back to a point of the track you had just missed, or at the start to points you were already past. Stops you add yourself are never skipped.</li>
+        <li><strong>Fixed:</strong> the planner could stay on “Calculating route…” for good. When a route is missing, it now offers <em>Try again</em>, and it tells you when Apple Maps is limiting requests. Closing <em>Route preferences</em> without a change no longer calculates the routes again.</li>
       </ul>
       <h4>🗺️ Map</h4>
       <ul>
@@ -96,6 +100,7 @@
         <li><strong>Fixed:</strong> gaps in the map after riding without signal are filled in once it returns.</li>
         <li><strong>Fixed:</strong> the automatic light/dark map now switches during a free ride too.</li>
         <li><strong>Fixed:</strong> the GPS no longer stays on full power after you plan and finish a ride.</li>
+        <li><strong>Fixed:</strong> with Google Maps, a parked phone with navigation left on kept using GPS after the app had given up reconnecting to the dash. Google’s navigation now pauses until you open the app or the dash is connected again.</li>
       </ul>
       <h4>💾 Saved routes</h4>
       <ul>

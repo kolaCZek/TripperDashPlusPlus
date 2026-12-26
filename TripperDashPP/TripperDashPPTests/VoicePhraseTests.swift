@@ -161,6 +161,43 @@ struct VoicePhraseTests {
         #expect(VoicePhrase.speedLimit(90, language: .ukrainian) == "Обмеження швидкості 90.")
     }
 
+    @Test func nearPromptSaysTheRealDistance() {
+        let texts: [(VoiceLanguage, String, String, String)] = [
+            (.czech, "Za tři sta metrů", "Za dvě stě metrů", "Za sto metrů"),
+            (.slovak, "O tristo metrov", "O dvesto metrov", "O sto metrov"),
+            (.english, "In 300 metres", "In 200 metres", "In 100 metres"),
+            (.german, "In 300 Metern", "In 200 Metern", "In 100 Metern"),
+            (.polish, "Za trzysta metrów", "Za dwieście metrów", "Za sto metrów"),
+            (.french, "Dans 300 mètres", "Dans 200 mètres", "Dans 100 mètres"),
+            (.spanish, "En 300 metros", "En 200 metros", "En 100 metros"),
+            (.italian, "Tra 300 metri", "Tra 200 metri", "Tra 100 metri"),
+            (.portuguese, "Em 300 metros", "Em 200 metros", "Em 100 metros"),
+            (.hindi, "तीन सौ मीटर बाद", "दो सौ मीटर बाद", "सौ मीटर बाद"),
+            (.ukrainian, "Через триста метрів", "Через двісті метрів", "Через сто метрів"),
+            (.russian, "Через триста метров", "Через двести метров", "Через сто метров"),
+        ]
+        #expect(texts.count == VoiceLanguage.allCases.count)
+        func say(_ lang: VoiceLanguage, _ meters: Double, imperial: Bool = false) -> String? {
+            VoicePhrase.maneuver(.right, tier: .near, language: lang, imperial: imperial, distance: meters)
+        }
+        for (lang, far, middle, close) in texts {
+            let turn = lang.lexicon.join + lang.lexicon.action(.right)
+            let cases: [(Double, String)] = [(320, far), (250, far), (249, middle), (180, middle),
+                                             (150, middle), (149, close), (80, close)]
+            for (meters, text) in cases {
+                #expect(say(lang, meters) == text + turn, "\(lang.rawValue) \(meters)")
+            }
+        }
+        #expect(say(.english, 320, imperial: true) == "In 1000 feet, turn right")
+        #expect(say(.english, 180, imperial: true) == "In 600 feet, turn right")
+        #expect(say(.english, 80, imperial: true) == "In 300 feet, turn right")
+        #expect(say(.german, 180, imperial: true) == say(.german, 180))   // no imperial phrases: metric
+        // The other tiers don't depend on it.
+        #expect(VoicePhrase.maneuver(.left, tier: .far, language: .english, distance: 820)
+                == "In one kilometre, turn left")
+        #expect(VoicePhrase.maneuver(.left, tier: .now, language: .english, distance: 20) == "turn left")
+    }
+
     @Test func everyLanguageHasNonEmptyPromptsForEveryManeuver() {
         let kinds: [ManeuverKind] = [
             .straight, .slightLeft, .left, .sharpLeft, .slightRight, .right,

@@ -137,7 +137,9 @@ Otherwise it silently starts from the first point. The live GPS location
 is always prepended as the routing origin so MKDirections has a real
 source for the first leg, and the first point to navigate is dropped
 when you're within 300 m of it (`RouteStartPlanner.droppingReachedStart`)
-so guidance doesn't open with an instant "arrived at stop 1". A round
+so guidance doesn't open with an instant "arrived at stop 1". Of a track
+all the leading points within 300 m go, so a ride started a little way
+along it isn't led back to a point behind the rider. A round
 trip saved from the planner at home starts and ends at home, so at home
 the saving over the first point is a few metres at most — no prompt. It
 never prompts either when you're already within 300 m of the route's

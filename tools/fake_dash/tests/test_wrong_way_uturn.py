@@ -301,9 +301,9 @@ class SwiftWiring(unittest.TestCase):
         voice = decl_body(self.loop, "private func emitVoice(")
         self.assertLess(voice.index("if isRerouting {"), voice.index("if isWrongWay {"))
         branch = voice[voice.index("if isWrongWay {"):]
-        latch = branch.index("spokeUTurnForEpisode = true")
-        self.assertLess(branch.index("if !spokeUTurnForEpisode,"), latch)
-        self.assertLess(latch, branch.index("voice.speak(phrase"))
+        # Latched only when the voice took it: a dropped one is said next tick.
+        self.assertLess(branch.index("if !spokeUTurnForEpisode,"),
+                        branch.index("spokeUTurnForEpisode = voice.speak(phrase"))
         # Re-armed only once the rider is no longer wrong-way.
         self.assertLess(branch.index("return"), branch.index("spokeUTurnForEpisode = false"))
         self.assertIn("isWrongWay: nav.isWrongWay", self.loop)

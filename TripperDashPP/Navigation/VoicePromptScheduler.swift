@@ -15,7 +15,8 @@
 //  naively spoke every tick we'd get a machine-gun of "turn right… turn
 //  right… turn right". Instead we announce a maneuver at up to THREE
 //  distance tiers as the rider closes in — far (~1 km), near (~300 m), now
-//  (at the turn) — and each tier fires AT MOST ONCE per maneuver.
+//  (at the turn) — and each tier is spoken AT MOST ONCE per maneuver: one the
+//  busy voice dropped (`notSpoken`) is asked for again on the next tick.
 //
 //  Maneuver identity is tracked by a caller-supplied token (a hash of the
 //  arriving step's end node). When the token changes the rider has
@@ -76,6 +77,8 @@ struct VoicePromptScheduler {
     /// The maneuver a chained prompt already named: its own near prompt is
     /// skipped (it would come seconds later), its now prompt still fires.
     private var chainedToken: Int?
+    /// `chainedToken` before this tick's prompt, for `notSpoken`.
+    private var chainedBefore: Int?
 
     init() {}
 
@@ -94,6 +97,7 @@ struct VoicePromptScheduler {
             chainedToken = nil  // single use: a later visit to this node announces itself
             lastDistance = .infinity
         }
+        chainedBefore = chainedToken
         defer { lastDistance = d }
         guard d.isFinite, d >= 0 else { return nil }
 
@@ -132,9 +136,18 @@ struct VoicePromptScheduler {
         return true
     }
 
+    /// The voice was busy and dropped the `tier` prompt this tick returned:
+    /// the next tick in the same window returns it again. A chain it would
+    /// have named is undone too, but not one an earlier, spoken prompt set.
+    mutating func notSpoken(_ tier: VoicePromptTier) {
+        fired.remove(tierKey(tier))
+        chainedToken = chainedBefore
+    }
+
     /// Forget all state (e.g. nav stopped). Next tick starts fresh.
     mutating func reset() {
         chainedToken = nil
+        chainedBefore = nil
         currentToken = nil
         fired.removeAll(keepingCapacity: true)
         lastDistance = .infinity

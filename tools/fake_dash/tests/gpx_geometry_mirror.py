@@ -270,11 +270,14 @@ def analyze(points: list[Pt], rider: Optional[Pt]) -> StartDecision:
     return StartDecision(nearest_idx, dist_first, nearest_dist, should_prompt)
 
 
-def dropping_reached_start(points: list[Pt], rider: Optional[Pt]) -> list[Pt]:
+def dropping_reached_start(points: list[Pt], rider: Optional[Pt], is_track: bool = False) -> list[Pt]:
     """Mirror of RouteStartPlanner.droppingReachedStart."""
-    if len(points) > 1 and rider is not None and haversine(rider, points[0]) <= PROMPT_THRESHOLD_M:
+    if not (len(points) > 1 and rider is not None and haversine(rider, points[0]) <= PROMPT_THRESHOLD_M):
+        return list(points)
+    if not is_track:
         return list(points[1:])
-    return list(points)
+    first = next((i for i, p in enumerate(points) if haversine(rider, p) > PROMPT_THRESHOLD_M), len(points) - 1)
+    return list(points[first:])
 
 
 def navigable_points(points: list[Pt], mode: str, nearest_index: int) -> list[Pt]:

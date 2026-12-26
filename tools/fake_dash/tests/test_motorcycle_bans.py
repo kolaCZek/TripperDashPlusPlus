@@ -340,7 +340,7 @@ def test_detour_is_added_once_per_crossing_by_the_planner_and_never_on_a_track()
     # not a plan-wide check (it left a round trip's second crossing unrouted), in any spelling
     assert "waypoints.contains" not in add and "PolylineMath.haversine" not in add
     # the `defer` already has one: the second is the one before the second pass
-    assert decl_body(app, "func recomputeDirtyLegs(").count("recomputingLegs.subtract(dirty)") == 2
+    assert decl_body(app, "func recomputeDirtyLegs(").count("recomputes[run] = nil") == 2
     assert "plan.addWaypoint(Waypoint(name: detour.name, coordinate: detour.coordinate), at: leg + 1)" in add
     # the leg it lies on, not the first one that failed for any reason
     assert "let leg = plan.legForDetour(detour.coordinate, among: dirty)" in add
