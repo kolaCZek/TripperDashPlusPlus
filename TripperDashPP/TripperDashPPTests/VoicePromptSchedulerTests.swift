@@ -155,6 +155,19 @@ struct VoicePromptSchedulerTests {
         #expect(named == nil)
     }
 
+    @Test func aDroppedNearPromptIsNotRetriedCloseToTheTurn() {
+        var s = VoicePromptScheduler()
+        _ = s.onTick(token: 1, distanceMeters: 130)
+        s.notSpoken(.near)
+        let close = s.onTick(token: 1, distanceMeters: 100)
+        let now = s.onTick(token: 1, distanceMeters: 30)
+        #expect(close == nil)
+        #expect(now == .now)
+        // A first near prompt that close is spoken, on the next maneuver too.
+        let next = s.onTick(token: 2, distanceMeters: 100)
+        #expect(next == .near)
+    }
+
     @Test func chainedTokenIsSingleUse() {
         var s = VoicePromptScheduler()
         #expect(s.onTick(token: 1, distanceMeters: 300) == .near)

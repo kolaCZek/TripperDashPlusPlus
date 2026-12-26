@@ -79,6 +79,12 @@ struct VoicePromptScheduler {
     private var chainedToken: Int?
     /// `chainedToken` before this tick's prompt, for `notSpoken`.
     private var chainedBefore: Int?
+    /// The near prompt of this maneuver was dropped by the busy voice.
+    private var nearDropped = false
+    /// Closer than this a dropped near prompt is not asked for again: it would
+    /// name a distance that misleads and could still be speaking when the
+    /// now prompt is due.
+    static let nearRetryMeters: Double = 120
 
     init() {}
 
@@ -96,6 +102,7 @@ struct VoicePromptScheduler {
             fired = token == chainedToken ? [tierKey(.far), tierKey(.near)] : []
             chainedToken = nil  // single use: a later visit to this node announces itself
             lastDistance = .infinity
+            nearDropped = false
         }
         chainedBefore = chainedToken
         defer { lastDistance = d }
@@ -111,7 +118,7 @@ struct VoicePromptScheduler {
         }
         // "near" — ~300 m.
         if closing, d <= Self.nearUpperMeters, d > Self.nowMeters,
-           !fired.contains(tierKey(.near)) {
+           !fired.contains(tierKey(.near)), !nearDropped || d >= Self.nearRetryMeters {
             fired.insert(tierKey(.near))
             // Once near fires, suppress a late far (rider started inside it).
             fired.insert(tierKey(.far))
@@ -141,6 +148,7 @@ struct VoicePromptScheduler {
     /// have named is undone too, but not one an earlier, spoken prompt set.
     mutating func notSpoken(_ tier: VoicePromptTier) {
         fired.remove(tierKey(tier))
+        if tier == .near { nearDropped = true }
         chainedToken = chainedBefore
     }
 
@@ -148,6 +156,7 @@ struct VoicePromptScheduler {
     mutating func reset() {
         chainedToken = nil
         chainedBefore = nil
+        nearDropped = false
         currentToken = nil
         fired.removeAll(keepingCapacity: true)
         lastDistance = .infinity

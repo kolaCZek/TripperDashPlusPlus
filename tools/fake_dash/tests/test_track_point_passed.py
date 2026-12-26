@@ -50,12 +50,16 @@ def closest_to_leg_end(closest, before, remaining, seconds, speed):
     return min(measured, max(0.0, before - seconds * max(0.0, speed) * 1.25))
 
 
-def passed_track_point(following, p, course, closest, remaining):
+def follows(line, p, course):
+    return any(offset(p, a, b) <= 25 and abs((bearing(a, b) - course + 540) % 360 - 180) <= 60
+               for a, b in segments(line))
+
+
+def passed_track_point(current, following, p, course, closest, remaining):
     """Mirror of ActiveNavigator.passedTrackPoint."""
     if course is None or closest > 150 or remaining <= closest + 15:
         return False
-    return any(offset(p, a, b) <= 25 and abs((bearing(a, b) - course + 540) % 360 - 180) <= 60
-               for a, b in segments(following))
+    return not follows(current, p, course) and follows(following, p, course)
 
 
 def fixes(path, speed=25.0, gaps=(), start=0.5):
@@ -82,12 +86,13 @@ def ride(legs, rider, track=True, new=True):
         away, cursor = nearest_segment(segs, p, cursor, True, course if speed >= 3 else None)
         remaining = math.dist(p, segs[cursor][1]) + sum(math.dist(a, b) for a, b in segs[cursor + 1:])
         seconds, top = (t - last[0], max(last[1], speed)) if last else (0, speed)
-        closest = closest_to_leg_end(closest, before, remaining, seconds, top)
+        near = closest_to_leg_end(closest, before, remaining, seconds, top)
+        closest = min(closest, remaining)
         before, last = remaining, (t, speed)
         if leg + 1 < len(legs) and (
                 remaining <= ARRIVED
-                or new and track and passed_track_point(legs[leg + 1], p, course if speed >= 3 else None,
-                                                        closest, remaining)):
+                or new and track and passed_track_point(legs[leg][max(0, cursor - 1):], legs[leg + 1], p,
+                                                        course if speed >= 3 else None, near, remaining)):
             advances.append((leg, p))
             leg, cursor, closest, off_since = leg + 1, 0, math.inf, None
             before = length(legs[leg])
@@ -126,6 +131,18 @@ def test_a_gap_before_a_point_does_not_skip_it():
         advances, back = ride(STRAIGHT, fixes([(0, 0), (0, 1500)], gaps=[gap]))
         assert back is None and [leg for leg, _ in advances] == [0, 1]
         assert advances[0][1][1] >= 470, "the point was not reached yet"
+
+
+def test_a_long_stop_before_a_side_road_does_not_skip_it():
+    # Main road, a dead-end side road up to the point and back, main road on.
+    legs = [[(0, 0), (0, 500), (300, 500)], [(300, 500), (0, 500), (0, 1000)]]
+    for stopped in (20, 3600):
+        rider = [(t, (0.0, 12.0 * t), 0, 12.0) for t in range(34)]                       # to 396 m
+        rider += [(33 + stopped + t, (0.0, 396 + 12.0 * t), 0, 12.0) for t in range(1, 9)]
+        t = rider[-1][0]
+        rider += [(t + i, (12.0 * i, 500.0), 90, 12.0) for i in range(1, 26)]            # up to the point
+        advances, back = ride(legs, rider)
+        assert back is None and [leg for leg, _ in advances] == [0] and advances[0][1][0] >= 270
 
 
 def test_a_cut_corner():
@@ -206,11 +223,16 @@ def test_swift_matches_the_mirror():
     ingest = decl_body(NAV, "func ingest(fix: Fix)")
     rule = ingest.index("if let plan, plan.isTrack, currentLegIndex < plan.legs.count - 1,")
     assert ingest.index("remaining <= legArrivalThreshold") < rule < ingest.index("let nowOff =")
-    assert ingest.index("self.legClosest = Self.closestToLegEnd(legClosest, before: remainingDistance") \
+    assert ingest.index("let closest = Self.closestToLegEnd(legClosest, before: remainingDistance") \
         < ingest.index("self.remainingDistance = remaining")
+    # The gap estimate is for this fix only; only the measured value is kept.
+    assert "self.legClosest = min(legClosest, remaining)" in ingest
+    assert "?.isTrackShape == true" in ingest[rule:]
     passed = decl_body(NAV, "static func passedTrackPoint(")
     assert "closest <= 150, remaining > closest + 15" in passed
-    assert "<= 25" in passed and "<= 60" in passed and "ManeuverGeometry.signedDelta(from: course" in passed
+    assert "!follows(current, at: coord, course: course)" in passed
+    follows = decl_body(NAV, "private static func follows(")
+    assert "<= 25" in follows and "<= 60" in follows and "ManeuverGeometry.signedDelta(from: course" in follows
     near = decl_body(NAV, "static func closestToLegEnd(")
     assert "guard seconds > 1.5" in near and "max(0, before - seconds * max(0, speed) * 1.25)" in near
     # A reroute keeps the same stop: what was reached before it still counts.

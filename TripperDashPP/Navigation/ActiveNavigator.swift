@@ -1402,9 +1402,12 @@ final class ActiveNavigator {
             from: segIdx,
             currentCoord: coord
         )
-        self.legClosest = Self.closestToLegEnd(legClosest, before: remainingDistance, now: remaining,
-                                               seconds: previousFix.map { fix.timestamp.timeIntervalSince($0.timestamp) } ?? 0,
-                                               speed: max(previousFix?.speed ?? 0, fix.speed))
+        // The estimate over a GPS gap holds for this fix only: the rider may
+        // as well have stood still, so only what was measured is kept.
+        let closest = Self.closestToLegEnd(legClosest, before: remainingDistance, now: remaining,
+                                           seconds: previousFix.map { fix.timestamp.timeIntervalSince($0.timestamp) } ?? 0,
+                                           speed: max(previousFix?.speed ?? 0, fix.speed))
+        self.legClosest = min(legClosest, remaining)
         self.previousFix = fix
         self.remainingDistance = remaining
 
@@ -1450,10 +1453,12 @@ final class ActiveNavigator {
         // GPS gap, a corner cut): on to the next one, not back to it. Never a
         // stop the rider chose; the final point has its own overshoot rule.
         if let plan, plan.isTrack, currentLegIndex < plan.legs.count - 1,
-           Self.passedTrackPoint(next: plan.legs[currentLegIndex + 1].selected?.coordinates ?? [],
+           plan.waypoint(id: plan.legs[currentLegIndex].toWaypointId)?.isTrackShape == true,
+           Self.passedTrackPoint(current: activeRouteCoordsCache.dropFirst(max(0, segIdx - 1)),
+                                 next: plan.legs[currentLegIndex + 1].selected?.coordinates ?? [],
                                  at: coord, course: fix.usableCourse,
-                                 closest: legClosest, remaining: remaining) {
-            log.info("Track point of leg \(self.currentLegIndex + 1) passed without a fix at it (closest \(Int(self.legClosest)) m)")
+                                 closest: closest, remaining: remaining) {
+            log.info("Track point of leg \(self.currentLegIndex + 1) passed without a fix at it (closest \(Int(closest)) m)")
             await advanceToNextLeg(in: plan)
             return
         }
@@ -1667,17 +1672,26 @@ final class ActiveNavigator {
     }
 
     /// Whether the rider has passed the end of the current leg: was near it,
-    /// is getting away from it again, and is riding ON the next leg (`next`,
-    /// its line) in its direction. The direction is what tells this from the
-    /// way out of an out-and-back, a crossing or a rider who turned off.
+    /// is getting away from it again, no longer follows what is left of that
+    /// leg (`current`) and rides ON the next one (`next`) in its direction.
+    /// The direction is what tells this from the way out of an out-and-back, a
+    /// crossing or a rider who turned off; `current`, from a rider still on
+    /// the way to a side road both legs run along.
     /// ponytail: looks one leg ahead; two points passed in one GPS gap still
     /// lead back to the first of them.
-    static func passedTrackPoint(next: [CLLocationCoordinate2D], at coord: CLLocationCoordinate2D,
+    static func passedTrackPoint(current: ArraySlice<CLLocationCoordinate2D>,
+                                 next: [CLLocationCoordinate2D], at coord: CLLocationCoordinate2D,
                                  course: CLLocationDirection?, closest: CLLocationDistance,
                                  remaining: CLLocationDistance) -> Bool {
-        guard let course, closest <= 150, remaining > closest + 15, next.count > 1 else { return false }
-        for i in 1..<next.count {
-            let (a, b) = (next[i - 1], next[i])
+        guard let course, closest <= 150, remaining > closest + 15 else { return false }
+        return !follows(current, at: coord, course: course)
+            && follows(next[...], at: coord, course: course)
+    }
+
+    /// Riding on `line` in its direction.
+    private static func follows(_ line: ArraySlice<CLLocationCoordinate2D>, at coord: CLLocationCoordinate2D,
+                                course: CLLocationDirection) -> Bool {
+        for (a, b) in zip(line, line.dropFirst()) {
             if PolylineMath.perpendicularDistance(point: coord, segmentStart: a, segmentEnd: b) <= 25,
                abs(ManeuverGeometry.signedDelta(from: course, to: ManeuverGeometry.bearing(from: a, to: b))) <= 60 {
                 return true

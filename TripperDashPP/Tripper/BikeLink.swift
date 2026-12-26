@@ -51,9 +51,8 @@ final class BikeLink {
 
     private(set) var state: LinkState = .idle
 
-    /// The auto-reconnect ran out of its budget (→ `.error`). Stays true
-    /// through a connect that fails after it; a disconnect or the next drop
-    /// of a link that came back clears it.
+    /// The auto-reconnect ran out of its budget (→ `.error`). A new connect, a
+    /// disconnect or the next drop of a link that came back clears it.
     private(set) var reconnectGaveUp = false
 
     /// Consecutive reconnect attempts where the datagrams left the phone but
@@ -285,6 +284,7 @@ final class BikeLink {
             socket = nil
             aesKey = nil
             lastError = nil
+            reconnectGaveUp = false   // the rider is back: no longer a parked bike
             state = .idle
         case .reconnecting:
             // User tapped Connect while we're already auto-retrying —

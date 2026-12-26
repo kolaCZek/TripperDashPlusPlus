@@ -401,8 +401,10 @@ struct PassedTrackPointTests {
     }
 
     private func passed(_ next: [CLLocationCoordinate2D], _ here: CLLocationCoordinate2D, course: Double?,
-                        closest: Double, remaining: Double) -> Bool {
-        ActiveNavigator.passedTrackPoint(next: next, at: here, course: course, closest: closest, remaining: remaining)
+                        closest: Double, remaining: Double,
+                        current: [CLLocationCoordinate2D] = []) -> Bool {
+        ActiveNavigator.passedTrackPoint(current: current[...], next: next, at: here, course: course,
+                                         closest: closest, remaining: remaining)
     }
 
     @Test func onlyOnTheNextLegInItsDirectionAndGettingAway() {
@@ -423,6 +425,14 @@ struct PassedTrackPointTests {
         // A figure eight: the next leg crosses this one at a right angle.
         let crossing = [at(0, 0), at(300, 0), at(300, -100), at(-300, -100)]
         #expect(!passed(crossing, at(0, -100), course: 0, closest: 0, remaining: 100))
+    }
+
+    @Test func stillFollowingTheLegIsNotPassed() {
+        // Both legs run along the main road to the side road at (0, 500).
+        let toPoint = [at(0, 0), at(0, 500), at(300, 500)]
+        let onward = [at(300, 500), at(0, 500), at(0, 0), at(0, 1000)]
+        #expect(!passed(onward, at(0, 450), course: 0, closest: 0, remaining: 350, current: toPoint))
+        #expect(passed(onward, at(0, 650), course: 0, closest: 0, remaining: 350, current: toPoint))
     }
 
     @Test func aGapCountsTheDistanceTheRiderCanHaveRidden() {

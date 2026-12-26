@@ -1473,7 +1473,8 @@ final class AppStatus {
             return Waypoint(name: p.name ?? fallback,
                             addressLine: nil,
                             coordinate: p.coordinate,
-                            isCurrentLocation: false)
+                            isCurrentLocation: false,
+                            isTrackShape: route.kind == .track)
         }
 
         let plan = PlannedRoute(waypoints: [origin] + routeWaypoints)

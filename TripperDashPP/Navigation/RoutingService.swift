@@ -371,8 +371,8 @@ final class RoutingService {
             } catch let e as GoogleAPIError where e.handsOverToApple {
                 // A leg spent the allowance or Google refused. Planning: the whole
                 // plan again on Apple (one engine per plan). A ride stays on Google: say why.
+                guard stillLive() else { return }   // a replaced run says nothing
                 guard MapProvider.current == .apple else { throw e }
-                guard stillLive() else { return }
                 try await recompute(plan, dirtyLegIndices: plan.allLegIndices, preferences: preferences,
                                     timeout: timeout, isStillLive: isStillLive)
                 return

@@ -183,6 +183,11 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         restart(session)
         justResumed = true
         session.navigator?.isGuidanceActive = true
+        // A route change that arrived while paused was ignored: take it now.
+        if let nav = session.navigator, let path = nav.currentRouteLeg?.path,
+           !Self.isRest((0..<path.count()).map { path.coordinate(at: $0) }, of: knownRoute) {
+            navigatorDidChangeRoute(nav)
+        }
         waiting = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.retrySeconds))
             guard !Task.isCancelled, let self, let nav = self.session?.navigator, nav.currentRouteLeg == nil else { return }
@@ -192,8 +197,8 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
 
     private func restart(_ session: GMSNavigationSession) {
         isPaused = false
+        session.isStarted = true   // the provider needs a started session
         session.roadSnappedLocationProvider?.startUpdatingLocation()
-        session.isStarted = true
     }
 
     /// `line` is what is left of `route`: it starts at the rider, on the

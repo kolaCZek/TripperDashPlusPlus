@@ -31,18 +31,20 @@ class Scheduler:
     def __init__(self, retries=True):
         self.token = self.chained = self.before = None
         self.fired, self.last, self.retries = set(), float("inf"), retries
+        self.near_dropped = False
 
     def on_tick(self, token, d):
         if token != self.token:
             self.token = token
             self.fired = set(["far", "near"]) if token == self.chained else set()
             self.chained, self.last = None, float("inf")
+            self.near_dropped = False
         self.before = self.chained
         closing, self.last = d <= self.last, d
         if closing and d <= 40 and "now" not in self.fired:
             self.fired.add("now")
             return "now"
-        if closing and 40 < d <= 350 and "near" not in self.fired:
+        if closing and 40 < d <= 350 and "near" not in self.fired and (not self.near_dropped or d >= NEAR_RETRY):
             self.fired.update(["near", "far"])
             return "near"
         if closing and 800 < d <= 1050 and "far" not in self.fired:
@@ -59,7 +61,22 @@ class Scheduler:
     def not_spoken(self, tier):
         if self.retries:            # False = the old code
             self.fired.discard(tier)
+            self.near_dropped = self.near_dropped or tier == "near"
             self.chained = self.before
+
+
+NEAR_RETRY = 120
+
+
+def test_a_dropped_near_prompt_is_not_retried_close_to_the_turn():
+    s = Scheduler()
+    assert s.on_tick(1, 130) == "near"
+    s.not_spoken("near")
+    assert s.on_tick(1, 100) is None and s.on_tick(1, 30) == "now"
+    assert s.on_tick(2, 100) == "near"          # a first prompt that close is spoken
+    src = _src("Navigation/VoicePromptScheduler.swift")
+    assert f"static let nearRetryMeters: Double = {NEAR_RETRY}" in src
+    assert "!nearDropped || d >= Self.nearRetryMeters" in decl_body(src, "mutating func onTick(")
 
 
 def named_distance(meters):
