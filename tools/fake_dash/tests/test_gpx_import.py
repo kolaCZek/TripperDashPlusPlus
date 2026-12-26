@@ -28,6 +28,7 @@ from tests.swift_source import decl_body, strip_comments
 from tests.gpx_geometry_mirror import (
     EDITABLE_LIST_THRESHOLD,
     NAVIGABLE_CAP,
+    STOPS_OVER_CAP,
     PROMPT_THRESHOLD_M,
     ParsedGPX,
     Pt,
@@ -48,6 +49,8 @@ from tests.gpx_geometry_mirror import (
     reduce,
     swiftui_row_rerenders,
 )
+
+APP = Path(__file__).resolve().parents[3] / "TripperDashPP"
 
 # ─────────────────────────── helpers ────────────────────────────────
 
@@ -194,6 +197,25 @@ class TestReduce:
         named_out = {p.name for p in out if p.name}
         assert named_in <= named_out  # all names kept
         assert out[0] is pts[0] and out[-1] is pts[-1]
+
+    def test_every_point_named_is_still_reduced(self):
+        # Exporters that name each point ("RPT001") had no cap: 312 legs.
+        pts = [Pt(50 + i * 0.002, 14 + math.sin(i / 12) * 0.05, f"RPT{i}") for i in range(313)]
+        out = reduce(pts, NAVIGABLE_CAP)
+        assert 2 <= len(out) <= NAVIGABLE_CAP
+        assert out[0] is pts[0] and out[-1] is pts[-1]
+        kept = {id(p) for p in out}
+        assert out == [p for p in pts if id(p) in kept]      # ride order, the same points
+        assert all(p.name for p in out)                      # with their names
+        assert len(reduce(pts, 10, hard_cap=True)) == 10
+
+    def test_swift_reduce_has_the_same_limit(self):
+        src = strip_comments((APP / "Navigation" / "GPXParser.swift").read_text("utf-8"))
+        assert f"static let stopsOverCap = {STOPS_OVER_CAP}" in src
+        body = decl_body(src, "static func reduce(")
+        assert body.index("if hardCap { return evenlySample(named, cap: cap) }") \
+            < body.index("guard named.count > cap + stopsOverCap else { return named }") \
+            < body.index("reduce(bare, cap: cap)") < body.index("return named.filter { kept.contains($0.id) }")
 
 
 # ─────────────────────── GPX extraction priority ────────────────────
@@ -591,11 +613,22 @@ class TestPlannedNavigablePoints:
         out = planned_navigable_points(route, "from_first", 0, "track")
         assert out == route
 
-    def test_waypoints_never_reduced(self):
-        # 50 sparse stops (> cap) stay intact — every one is a real stop.
+    def test_waypoints_a_little_over_the_cap_are_all_kept(self):
+        # 50 sparse stops (cap + margin) stay intact — every one is a real stop.
         route = [Pt(50.0 + i * 0.01, 14.0, name=f"Stop {i}") for i in range(50)]
         out = planned_navigable_points(route, "from_first", 0, "waypoints")
         assert len(out) == 50
+
+    def test_hundreds_of_waypoints_are_thinned_so_they_can_be_planned(self):
+        # A file with only <wpt>s, however many, is a `.waypoints` route.
+        route = [Pt(50.0 + i * 0.01, 14.0, name=f"WPT{i}") for i in range(300)]
+        out = planned_navigable_points(route, "from_first", 0, "waypoints")
+        assert len(out) == NAVIGABLE_CAP
+        assert out[0] is route[0] and out[-1] is route[-1]
+        body = decl_body(strip_comments((APP / "App" / "AppStatus.swift").read_text("utf-8")),
+                         "func savedRoutePlan(")
+        assert "let stopLimit = RoutePoint.navigableCap + (google ? 0 : GPXGeometry.stopsOverCap)" in body
+        assert "selected.count > stopLimit ? GPXGeometry.evenlySample(selected, cap: RoutePoint.navigableCap) : selected" in body
 
     def test_from_nearest_then_reduced(self):
         route = self._dense_track(400)

@@ -388,6 +388,37 @@ struct EditRouteMidRideTests {
         #expect(!LiveActivityController.shouldPush(old: old, new: old, imperial: false))
         #expect(LiveActivityController.shouldPush(old: old, new: renamed, imperial: false))
     }
+
+    /// The Live Activity ended on every link drop, and a locked phone can't
+    /// start a new one: it must outlive a drop, and nothing else.
+    @Test func liveActivityOutlivesOnlyADropThatMayRecover() {
+        let down = BikeLink.LinkState.reconnecting
+        let up = BikeLink.LinkState.connected
+        let cancelled = BikeLink.LinkState.idle
+        #expect(LiveActivityController.survives(rideOn: true, link: down))
+        #expect(LiveActivityController.survives(rideOn: true, link: up))          // the stream alone failed
+        #expect(!LiveActivityController.survives(rideOn: false, link: down))      // stopped or arrived meanwhile
+        #expect(!LiveActivityController.survives(rideOn: false, link: up))
+        #expect(!LiveActivityController.survives(rideOn: true, link: cancelled))
+    }
+
+    @Test func liveActivityHasNothingStaleWithoutNavigationOrLink() {
+        let riding = RideActivityAttributes.ContentState(
+            maneuverSymbol: "arrow.up", distanceText: "300 m", maneuverText: "Turn left",
+            etaText: "ETA 14:30", remainingText: "42 km left", progress: 0.4,
+            isRerouting: true, destinationName: "Doksy")
+        let down = LiveActivityController.reconnecting(after: riding)
+        let free = LiveActivityController.freeRide
+        for card in [down, free] {
+            #expect(card.etaText == nil && card.remainingText == nil)
+            #expect(card.progress == 0 && !card.isRerouting)
+            #expect(LiveActivityController.shouldPush(old: riding, new: card, imperial: false))
+            #expect(LiveActivityController.shouldPush(old: card, new: riding, imperial: false))
+        }
+        #expect(down.destinationName == "Doksy")      // the edited title stays
+        #expect(free.destinationName != nil)          // else it shows the old destination
+        #expect(down.distanceText != riding.distanceText && free.distanceText != riding.distanceText)
+    }
 }
 
 /// The REAL `GPXImporter`: a track's length is summed per `<trkseg>`, so a
@@ -405,6 +436,35 @@ struct GPXImportDistanceTests {
     /// Two ~0.7 km pieces about 11 km apart.
     private var ridden: Double {
         GPXGeometry.haversine(c(50.0, 14.0), c(50.0, 14.01)) + GPXGeometry.haversine(c(50.1, 14.0), c(50.1, 14.01))
+    }
+
+    /// Exporters that name every point ("RPT001") had no cap at all: hundreds
+    /// of legs, more than Apple answers.
+    @Test func aTrackWithEveryPointNamedIsStillReduced() {
+        let all: [RoutePoint] = (0..<313).map { i -> RoutePoint in
+            let lat: Double = 50 + Double(i) * 0.002
+            let lon: Double = 14 + sin(Double(i) / 12) * 0.05
+            return RoutePoint(latitude: lat, longitude: lon, name: "RPT\(i)")
+        }
+        let kept = GPXGeometry.reduce(all, cap: 40)
+        #expect(kept.count >= 2 && kept.count <= 40)
+        #expect(kept.first?.id == all.first?.id && kept.last?.id == all.last?.id)
+        // The very same points in ride order, names included.
+        let ids = Set(kept.map(\.id))
+        let expected: [RoutePoint] = all.filter { ids.contains($0.id) }
+        #expect(kept == expected)
+        #expect(GPXGeometry.namedCount(kept) == kept.count)
+        let google = GPXGeometry.reduce(all, cap: 10, hardCap: true)
+        #expect(google.count == 10)
+    }
+
+    @Test func aFewNamedStopsPastTheCapAreAllKept() {
+        let most = 40 + GPXGeometry.stopsOverCap
+        let stops: [RoutePoint] = (0..<most).map { i -> RoutePoint in
+            RoutePoint(latitude: 50 + Double(i) * 0.01, longitude: 14, name: "Stop \(i)")
+        }
+        let kept = GPXGeometry.reduce(stops, cap: 40)
+        #expect(kept == stops)
     }
 
     @Test func gapBetweenSegmentsIsNotCounted() throws {

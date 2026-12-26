@@ -352,6 +352,9 @@ final class AppStatus {
                     // a waypoint.
                     self.rideStats.reset()
                 }
+                // Before the wakelock goes below. A ride left on after a
+                // give-up gets a new Live Activity with its next stream.
+                if sessionEnded { self.settleLiveActivity() }
                 if self.isStreaming && state != .connected {
                     // Link left .connected (dropped → reconnecting) while
                     // streaming — kill the RTP pipeline; RtpStreamer doesn't
@@ -514,7 +517,10 @@ final class AppStatus {
         for (name, inBackground) in changes {
             // Never removed: AppStatus lives as long as the app.
             _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.applyGooglePause(inBackground: inBackground) }
+                MainActor.assumeIsolated {
+                    self?.applyGooglePause(inBackground: inBackground)
+                    if name == UIApplication.didBecomeActiveNotification { self?.restoreLiveActivity() }
+                }
             }
         }
     }
@@ -572,7 +578,7 @@ final class AppStatus {
                 Task { @MainActor in model.latestFrame = cg }
             }
 
-            let liveAct = LiveActivityController()
+            let liveAct = liveActivity ?? LiveActivityController()
             liveAct.start(destinationName: activeNavigator.rideTitle)
             self.liveActivity = liveAct
 
@@ -740,7 +746,9 @@ final class AppStatus {
         // Regular 1 Hz active-nav pump — feeds the route turn arrow +
         // sunset pill onto the streamed map frames and sends
         // the K1G active-nav TLV bursts to the dash bubble.
-        let liveAct = LiveActivityController()
+        // After a link drop the Live Activity is still there
+        // (`settleLiveActivity`): a locked phone can't start a new one.
+        let liveAct = liveActivity ?? LiveActivityController()
         liveAct.start(destinationName: activeNavigator.rideTitle)
         self.liveActivity = liveAct
 
@@ -772,8 +780,7 @@ final class AppStatus {
             isDemoStreaming = false
             activeNavLoop?.stop()
             activeNavLoop = nil
-            liveActivity?.end()
-            liveActivity = nil
+            settleLiveActivity()
             voiceNavigator.stop()
             mapViewSource.stop()
             demoDashModel.clear()
@@ -789,8 +796,7 @@ final class AppStatus {
         let link = bikeLink
         activeNavLoop?.stop()
         activeNavLoop = nil
-        liveActivity?.end()
-        liveActivity = nil
+        settleLiveActivity()
         // Silence spoken guidance on teardown. On a MANUAL stop this cuts any
         // prompt mid-sentence (rider ended the ride — no reason to keep
         // talking). ARRIVAL no longer comes through here — the stream stays
@@ -805,6 +811,29 @@ final class AppStatus {
         // to re-bake.
         metrics = .zero
         applyKeepAwake()
+    }
+
+    /// No stream (any more): the Live Activity says "Reconnecting" while the
+    /// ride may come back on the dash, else it ends. Called when the stream
+    /// stops, and where a ride ends without one: the rider stops or arrives
+    /// during a reconnect (`observeStreamingIntent`), or the link gives up or
+    /// is cancelled (`observeBikeLink`).
+    private func settleLiveActivity() {
+        if LiveActivityController.survives(rideOn: hasStreamingIntent, link: bikeLink.state) {
+            liveActivity?.showReconnecting()
+        } else {
+            liveActivity?.end()
+            liveActivity = nil
+        }
+    }
+
+    /// iOS refuses a Live Activity from the background (a ride that began with
+    /// the phone already locked): try again once the rider opens the app.
+    /// No-op with one up, or one the rider swiped away.
+    private func restoreLiveActivity() {
+        guard let card = liveActivity, hasStreamingIntent else { return }
+        card.start(destinationName: activeNavigator.rideTitle)
+        if !isStreaming { card.showReconnecting() }
     }
 
     /// The stream went down. With the ride still on it was the link: the
@@ -1377,7 +1406,7 @@ final class AppStatus {
 
     /// Live Activity controller (Lock Screen + Dynamic Island ride card).
     /// Created on `startStreaming` (real and demo), fed by `ActiveNavLoop`,
-    /// ended on `stopStreaming`. nil while not streaming.
+    /// kept through a link drop, ended with the ride (`settleLiveActivity`).
     @ObservationIgnored private var liveActivity: LiveActivityController?
 
     /// Route calculator used by the planner's leg routing, Edit route, saved
@@ -1453,12 +1482,14 @@ final class AppStatus {
         // via-points HERE, at navigation time, with Douglas–Peucker. The
         // saved route's own `points` stay untouched (preview map + GPX keep
         // full precision). `.waypoints` routes are already sparse real
-        // stops — never reduced, except in Google mode (every leg is a Google request):
-        // evenly sampled down to the cap.
+        // stops: all kept, unless there are too many to plan (more than the cap
+        // in Google mode, where every leg is a Google request). Then evenly
+        // sampled down to the cap.
         let google = MapProvider.current == .google
+        let stopLimit = RoutePoint.navigableCap + (google ? 0 : GPXGeometry.stopsOverCap)
         let navPoints = route.kind == .track
             ? GPXGeometry.reduce(selected, cap: RoutePoint.navigableCap, hardCap: google)
-            : google ? GPXGeometry.evenlySample(selected, cap: RoutePoint.navigableCap) : selected
+            : selected.count > stopLimit ? GPXGeometry.evenlySample(selected, cap: RoutePoint.navigableCap) : selected
         guard navPoints.count >= 1 else { return nil }
 
         let originCoord = locationService.lastFix?.coordinate
@@ -1478,7 +1509,9 @@ final class AppStatus {
         }
 
         let plan = PlannedRoute(waypoints: [origin] + routeWaypoints)
-        if route.kind == .waypoints { plan.droppedStops = selected.count - navPoints.count }
+        // A track's unnamed points are only shape: thinning them is no news.
+        plan.droppedStops = route.kind == .waypoints ? selected.count - navPoints.count
+            : GPXGeometry.namedCount(selected) - GPXGeometry.namedCount(navPoints)
         // Track via-points are shape, not stops → HUD presents start→finish.
         plan.isTrack = (route.kind == .track)
         plan.isFromLibrary = true
@@ -1677,6 +1710,8 @@ final class AppStatus {
     /// the planning UI reads this to pre-fill its search field so the rider
     /// can finish the lookup manually. Cleared once consumed.
     var pendingSearchHint: String? = nil
+    /// What Search says when it opens for that hint; always set before it.
+    var pendingSearchNote: String? = nil
 
     /// A share that arrived mid-ride, parked (latest wins) until the picker
     /// is back and replays it through `beginPlanningFromShared`. Staging
@@ -1726,6 +1761,7 @@ final class AppStatus {
                                         isCurrentLocation: false)], replay: replay)
                 return true
             }
+            pendingSearchNote = nil
             pendingSearchHint = hint
             return true
 
@@ -1735,64 +1771,76 @@ final class AppStatus {
             // drops that first stop below instead of keeping a 0 m leg. Before
             // the cap, which is the engine's.
             await waitForFirstFix()
-            // A long Kurviger route (kurv.gr/LbLaJ: 50 points) is one
-            // MKDirections call per leg and Apple throttles them: thin it like
-            // a GPX track. `reduce` keeps named points (Kurviger's real stops;
-            // parseKurviger leaves shaping points unnamed) unless Google's cap
-            // is lower than their number.
-            var dropped = 0
-            if resolved.count > RoutePoint.navigableCap {
-                let located = resolved.compactMap { r in r.coordinate.map { RoutePoint(coordinate: $0, name: r.name) } }
-                resolved = GPXGeometry.reduce(located, cap: RoutePoint.navigableCap, hardCap: MapProvider.current == .google)
-                    .map { ResolvedWaypoint(coordinate: $0.coordinate, name: $0.name) }
-                // Only Google's cap cuts real points; Apple's reduce keeps every named one.
-                if MapProvider.current == .google { dropped = located.count - resolved.count }
-            }
-            // Build a stop for each shared waypoint. A stop with coordinates
-            // is used as-is; a name-only stop (Google's route share carries
-            // daddr=<place name> with no coords) is geocoded in place so the
-            // full route — not just the located legs — is planned. Bias each
-            // geocode to the previous located stop (or the live fix) so an
-            // ambiguous name resolves near the route.
-            var stops: [Waypoint] = []
+            // A name-only stop (Google's route share carries daddr=<place name>
+            // with no coords) is looked up first. Bias each lookup to the
+            // previous located stop (or the live fix) so an ambiguous name
+            // resolves near the route.
             var lastCoord = locationService.lastFix?.coordinate
-            for r in resolved {
-                if let c = r.coordinate {
-                    stops.append(Waypoint(name: r.name?.isEmpty == false ? r.name! : "Stop \(stops.count + 1)",
-                                          addressLine: nil,
-                                          coordinate: c,
-                                          isCurrentLocation: false))
-                    lastCoord = c
-                } else if let name = r.name, !name.isEmpty {
-                    if let dest = await geocodeSharedStop(name, near: lastCoord) {
-                        stops.append(Waypoint(name: dest.name,
-                                              addressLine: dest.addressLine,
-                                              coordinate: dest.coordinate,
-                                              isCurrentLocation: false))
-                        lastCoord = dest.coordinate
-                    }
-                    // Unresolvable named stop: skip it rather than abort the
-                    // whole route — a later stop may still be routable.
+            for i in resolved.indices {
+                if resolved[i].coordinate == nil, let name = resolved[i].name, !name.isEmpty,
+                   let dest = await geocodeSharedStop(name, near: lastCoord) {
+                    resolved[i].coordinate = dest.coordinate
+                    resolved[i].name = dest.name
+                    resolved[i].addressLine = dest.addressLine
                 }
+                lastCoord = resolved[i].coordinate ?? lastCoord
             }
-            guard !stops.isEmpty else {
-                // Nothing routable at all — offer the first label for manual
-                // search so the share is never a dead end.
-                if let name = resolved.first(where: { $0.name?.isEmpty == false })?.name {
-                    pendingSearchHint = name
-                    return true
-                }
-                return false
-            }
-
             // Google's saddr is the rider's own start; if the first stop is
             // essentially the live fix, drop it so stagePlan's origin isn't
             // duplicated. Otherwise keep every shared stop.
-            if stops.count >= 2, let fix = locationService.lastFix?.coordinate,
-               Self.isSameSpot(stops[0].coordinate, fix) {
-                stops.removeFirst()
+            if resolved.count >= 2, let start = resolved[0].coordinate,
+               let fix = locationService.lastFix?.coordinate, Self.isSameSpot(start, fix) {
+                resolved.removeFirst()
             }
-            stagePlan(to: stops, replay: replay, droppedStops: dropped)
+            // What is parked if a ride started meanwhile: the replay looks up
+            // only what is still missing.
+            let lookedUp = ShareResolution.waypoints(resolved)
+            let leftOut: [String]
+            switch SharedRouteDecision.decide(resolved) {
+            case .nothing:
+                return false
+            case .search(let destination):
+                if rideActive {
+                    parkShare(lookedUp)
+                    return true
+                }
+                if replay, plannedRoute != nil {   // as in stagePlan
+                    pendingShare = lookedUp
+                    return true
+                }
+                // Search opens for the destination, never a route to the stop
+                // before it. The note says so, and whether other stops are lost.
+                pendingSearchNote = "Couldn't find “\(destination)”, the destination of the shared route. Pick it here"
+                    + (resolved.count > 1 ? ", then add the route's other stops again." : ".")
+                pendingSearchHint = destination
+                return true
+            case .plan(let names):
+                leftOut = names
+            }
+
+            // A long Kurviger route (kurv.gr/LbLaJ: 50 points) is one
+            // MKDirections call per leg and Apple throttles them: thin it like
+            // a GPX track. `reduce` keeps named points (Kurviger's real stops;
+            // parseKurviger leaves shaping points unnamed) unless there are too
+            // many of them to plan.
+            var dropped = 0
+            if resolved.count > RoutePoint.navigableCap {
+                let located = resolved.compactMap { r in r.coordinate.map { RoutePoint(coordinate: $0, name: r.name) } }
+                let kept = GPXGeometry.reduce(located, cap: RoutePoint.navigableCap, hardCap: MapProvider.current == .google)
+                resolved = kept.map { ResolvedWaypoint(coordinate: $0.coordinate, name: $0.name) }
+                // Apple: usually only shaping points go, which is no news.
+                dropped = MapProvider.current == .google ? located.count - kept.count
+                    : GPXGeometry.namedCount(located) - GPXGeometry.namedCount(kept)
+            }
+            var stops: [Waypoint] = []
+            for r in resolved {
+                guard let c = r.coordinate else { continue }   // in `leftOut`
+                stops.append(Waypoint(name: r.name?.isEmpty == false ? r.name! : "Stop \(stops.count + 1)",
+                                      addressLine: r.addressLine,
+                                      coordinate: c,
+                                      isCurrentLocation: false))
+            }
+            stagePlan(to: stops, replay: replay, droppedStops: dropped, missingStops: leftOut, parking: lookedUp)
             return true
         }
     }
@@ -1905,8 +1953,9 @@ final class AppStatus {
     /// Stage a `PlannedRoute` from the live location through the given stops
     /// and kick off leg routing. Shared by the coordinate and geocoded-name
     /// paths so both behave identically.
-    private func stagePlan(to stops: [Waypoint], replay: Bool = false, droppedStops: Int = 0) {
-        let shared = ShareResolution.waypoints(stops.map { ResolvedWaypoint(coordinate: $0.coordinate, name: $0.name) })
+    private func stagePlan(to stops: [Waypoint], replay: Bool = false, droppedStops: Int = 0,
+                           missingStops: [String] = [], parking whole: ShareResolution? = nil) {
+        let shared = whole ?? ShareResolution.waypoints(stops.map { ResolvedWaypoint(coordinate: $0.coordinate, name: $0.name) })
         // A ride may have started while the shared name was geocoding.
         guard !rideActive else {
             parkShare(shared)
@@ -1923,6 +1972,7 @@ final class AppStatus {
         let origin = Waypoint.currentLocation(originCoord)
         let plan = PlannedRoute(waypoints: [origin] + stops)
         plan.droppedStops = droppedStops
+        plan.missingStops = missingStops
         plannedRoute = plan
         pendingSearchHint = nil
         Task { await recomputeDirtyLegs(plan.allLegIndices, in: plan) }
@@ -2644,6 +2694,7 @@ final class AppStatus {
                 if !self.hasStreamingIntent, !self.isStreaming, self.rideStats.state == .running {
                     self.rideStats.end()
                 }
+                if !self.hasStreamingIntent, !self.isStreaming { self.settleLiveActivity() }
                 self.applyKeepAwake()
                 self.applyGooglePause()
                 self.observeStreamingIntent()

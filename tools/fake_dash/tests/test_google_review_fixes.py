@@ -104,11 +104,11 @@ def test_the_count_follows_the_apple_id_through_icloud_keychain():
 def test_google_caps_stop_lists_and_named_points_too():
     app = _src("App", "AppStatus.swift")
     assert "hardCap: google" in app and "GPXGeometry.evenlySample(selected, cap: RoutePoint.navigableCap)" in app
-    assert "hardCap ? evenlySample(named, cap: cap) : named" in _src("Navigation", "GPXParser.swift")
+    assert "if hardCap { return evenlySample(named, cap: cap) }" in _src("Navigation", "GPXParser.swift")
     assert "hardCap: MapProvider.current == .google" in app    # shared Kurviger route
     from tests.gpx_geometry_mirror import Pt, reduce
     pts = [Pt(50 + i * 0.001, 14.0, f"p{i}") for i in range(50)]
-    assert len(reduce(pts, 10)) == 50                  # Apple: names win
+    assert len(reduce(pts, 40)) == 50                  # Apple: names win while they can be planned
     out = reduce(pts, 10, hard_cap=True)               # Google: every leg is a request
     assert len(out) == 10 and out[0] is pts[0] and out[-1] is pts[-1]
 
@@ -148,13 +148,17 @@ def test_the_used_up_allowance_reaches_the_rider_not_a_generic_error():
     assert "return" not in fall[:fall.index("} catch {")]                     # ... instead of answering nil
 
 
-def test_a_route_cut_to_googles_cap_tells_the_rider():
+def test_a_route_cut_to_the_cap_tells_the_rider():
     app = _src("App", "AppStatus.swift")
-    assert "plan.droppedStops = selected.count - navPoints.count" in app       # saved route
-    assert "if MapProvider.current == .google { dropped = located.count - resolved.count }" in app   # Apple: always 0
+    # saved route: stops, or a track's named points
+    assert "plan.droppedStops = route.kind == .waypoints ? selected.count - navPoints.count" in app
+    assert ": GPXGeometry.namedCount(selected) - GPXGeometry.namedCount(navPoints)" in app
+    # shared route; Apple's cut of shaping points is no news
+    assert "dropped = MapProvider.current == .google ? located.count - kept.count" in app
+    assert ": GPXGeometry.namedCount(located) - GPXGeometry.namedCount(kept)" in app
     assert "droppedStops: dropped" in app and "plan.droppedStops = droppedStops" in app
     picker = _src("UI", "MapPickerView.swift")
-    assert "plan.droppedStops > 0" in picker and "were left out" in picker
+    assert "Self.leftOutNote(dropped: plan.droppedStops, missing: plan.missingStops)" in picker and "were left out" in picker
 
 
 def test_start_routes_google_legs_again_on_apple_and_then_starts():

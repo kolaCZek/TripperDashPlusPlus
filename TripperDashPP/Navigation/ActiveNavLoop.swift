@@ -254,6 +254,7 @@ final class ActiveNavLoop {
             // Demo: no maneuver while free-riding / arrived → clear the
             // on-screen native bubble so the preview shows a clean map.
             demo?.bubble = nil
+            liveActivity?.showFreeRide()   // else it keeps the last navigation's turn and ETA
             // Not navigating (free-ride / arrived) → drop any speak state so
             // a later route start doesn't inherit stale fired tiers.
             promptScheduler.reset()

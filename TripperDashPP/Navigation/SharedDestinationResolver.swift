@@ -35,6 +35,8 @@ struct ResolvedWaypoint: Equatable, Sendable {
     var coordinate: CLLocationCoordinate2D?
     /// Human-readable label (place/road name), when known.
     var name: String?
+    /// The address the app found with a name-only stop's place.
+    var addressLine: String?
 
     init(coordinate: CLLocationCoordinate2D? = nil, name: String? = nil) {
         self.coordinate = coordinate
@@ -58,6 +60,26 @@ enum ShareResolution: Equatable, Sendable {
     case searchHint(String)
     /// Nothing usable at all.
     case empty
+}
+
+/// What a shared route becomes once the app has looked up its name-only stops.
+enum SharedRouteDecision: Equatable {
+    /// Plan the stops that were found; `leftOut` names the others.
+    case plan(leftOut: [String])
+    /// The destination wasn't found. Planning the rest would lead to another
+    /// place (often the rider's own position), so the rider picks it.
+    case search(destination: String)
+    case nothing
+
+    /// `route` in order; a stop still without a coordinate wasn't found.
+    static func decide(_ route: [ResolvedWaypoint]) -> SharedRouteDecision {
+        guard let last = route.last else { return .nothing }
+        guard last.coordinate != nil else {
+            guard let name = last.name, !name.isEmpty else { return .nothing }
+            return .search(destination: name)
+        }
+        return .plan(leftOut: route.filter { $0.coordinate == nil }.compactMap(\.name))
+    }
 }
 
 enum SharedDestinationResolver {

@@ -5,6 +5,34 @@ import Testing
 
 @MainActor
 struct SharedDestinationResolverTests {
+    /// A route whose destination wasn't found was planned without it, so the
+    /// stop before it became the destination.
+    @Test func aSharedRouteIsNeverPlannedWithoutItsDestination() {
+        let found = ResolvedWaypoint(coordinate: CLLocationCoordinate2D(latitude: 50.1, longitude: 14.4), name: "Praha")
+        let lost = ResolvedWaypoint(name: "Hidden Cafe")
+        let nameless = ResolvedWaypoint()
+        let search = SharedRouteDecision.search(destination: "Hidden Cafe")
+        #expect(SharedRouteDecision.decide([found, lost]) == search)
+        #expect(SharedRouteDecision.decide([lost]) == search)
+        // The destination is what is searched for, not the first stop.
+        #expect(SharedRouteDecision.decide([ResolvedWaypoint(name: "Start"), lost]) == search)
+        #expect(SharedRouteDecision.decide([found, nameless]) == .nothing)
+        #expect(SharedRouteDecision.decide([]) == .nothing)
+        // A stop on the way may be missing, but the rider is told which.
+        let without = SharedRouteDecision.plan(leftOut: ["Hidden Cafe"])
+        let whole = SharedRouteDecision.plan(leftOut: [])
+        #expect(SharedRouteDecision.decide([lost, found]) == without)
+        #expect(SharedRouteDecision.decide([found, found]) == whole)
+    }
+
+    @Test func thePlannerNamesWhatIsMissing() {
+        #expect(MapPickerView.leftOutNote(dropped: 0, missing: []) == nil)
+        let missing = MapPickerView.leftOutNote(dropped: 0, missing: ["Hidden Cafe", "Old Mill"])
+        #expect(missing?.contains("Hidden Cafe, Old Mill") == true)
+        let both = MapPickerView.leftOutNote(dropped: 12, missing: ["Hidden Cafe"])
+        #expect(both?.contains("Hidden Cafe") == true && both?.contains("12 of") == true)
+    }
+
     @Test func shortLinksKeepExactPinThroughAppHandoff() async throws {
         let fixtures = [
             ("xQJJMjnGtvb197vY6", "Lulu+Cyber+Tower+1", "10.0100188,76.3631891",

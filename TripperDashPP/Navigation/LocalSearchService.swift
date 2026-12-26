@@ -295,6 +295,20 @@ final class LocalSearchService: NSObject {
 
     // MARK: - Resolve
 
+    /// `resolve`'s place, or nil when the pick no longer counts: the text was
+    /// cleared (closing the sheet does that) or edited while it was looked up.
+    /// Then a failure isn't reported either.
+    func resolveUnlessEdited(_ resolve: () async throws -> Destination) async throws -> Destination? {
+        let typed = query
+        do {
+            let dest = try await resolve()
+            return query == typed ? dest : nil
+        } catch {
+            guard query == typed else { return nil }
+            throw error
+        }
+    }
+
     /// Turn an autocomplete row into a real MKMapItem (with coords).
     /// Throws on network failure or zero results.
     func resolve(_ completion: MKLocalSearchCompletion) async throws -> Destination {

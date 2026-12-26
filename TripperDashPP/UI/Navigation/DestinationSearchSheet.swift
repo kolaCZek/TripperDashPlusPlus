@@ -22,6 +22,10 @@ struct DestinationSearchSheet: View {
     /// but yielded a place/road label to look up manually.
     var initialQuery: String? = nil
 
+    /// Why Search opened by itself: the destination of a shared route that
+    /// couldn't be found (`AppStatus.pendingSearchNote`).
+    var note: String? = nil
+
     /// The home screen's hand-off for a pasted route link: the whole route,
     /// as a share plans it. nil where one place fits (add stop, quick slot).
     var onRoute: ((ShareResolution) -> Void)? = nil
@@ -38,6 +42,11 @@ struct DestinationSearchSheet: View {
                     Section {
                         Label(err, systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.red)
+                    }
+                }
+                if let note {
+                    Section {
+                        Label(note, systemImage: "info.circle.fill").font(.footnote)
                     }
                 }
                 linkSection
@@ -148,7 +157,10 @@ struct DestinationSearchSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") {
+                        search.query = ""   // a pick still resolving is off now, not once the sheet has slid away
+                        dismiss()
+                    }
                 }
             }
             .overlay {
@@ -158,7 +170,8 @@ struct DestinationSearchSheet: View {
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
-            // Cancels a pending Photon request once the sheet is gone.
+            // Cancels a pending Photon request and a pick still resolving
+            // once the sheet is gone.
             .onDisappear { search.query = "" }
             // An old pick or link error goes once the rider types something else.
             .onChange(of: search.query) { resolveError = nil }
@@ -335,7 +348,7 @@ struct DestinationSearchSheet: View {
         resolveError = nil
         defer { resolving = false }
         do {
-            let dest = try await resolve()
+            guard let dest = try await search.resolveUnlessEdited(resolve) else { return }
             status.recentDestinationsStore.record(dest)
             onPick(dest)
             dismiss()
