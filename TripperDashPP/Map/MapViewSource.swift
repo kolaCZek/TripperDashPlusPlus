@@ -291,9 +291,13 @@ final class MapViewSource: NSObject, FrameSource {
     /// so switching layer is purely a matter of which cache we ask for a
     /// covering tile. `activeTileCache(forEffectiveZoom:)` picks the layer from the
     /// current effective zoom with hysteresis to avoid boundary flicker.
-    private var routeTileCache: RouteTileCache? { didSet { tileInstallEpoch &+= 1 } }
-    private var coarseTileCache: RouteTileCache? { didSet { tileInstallEpoch &+= 1 } }
-    private var fineTileCache: RouteTileCache? { didSet { tileInstallEpoch &+= 1 } }
+    private var routeTileCache: RouteTileCache? { didSet { tileInstallEpoch &+= 1; retire(oldValue, for: routeTileCache) } }
+    private var coarseTileCache: RouteTileCache? { didSet { tileInstallEpoch &+= 1; retire(oldValue, for: coarseTileCache) } }
+    private var fineTileCache: RouteTileCache? { didSet { tileInstallEpoch &+= 1; retire(oldValue, for: fineTileCache) } }
+    /// A replaced cache drops what it still has queued for the network.
+    private func retire(_ old: RouteTileCache?, for new: RouteTileCache?) {
+        if old !== new { old?.retire() }
+    }
     /// Bumped by every tile-cache install, the same cache again included
     /// (`setTileCache` re-installs it and resets the layer). A frame that
     /// rendered across an install doesn't write back its layer / tile hint
@@ -549,12 +553,12 @@ final class MapViewSource: NSObject, FrameSource {
     /// missing (free ride, before its first bake, after a reroute or a
     /// palette switch): under the far tilted view, or the main tile when
     /// zoomed out flat.
-    private var coarsePositionCache: RouteTileCache?
+    private var coarsePositionCache: RouteTileCache? { didSet { retire(oldValue, for: coarsePositionCache) } }
     private var lastCoarsePositionAt: Date?
     /// z=16 tile baked around the rider wherever the route has no z=16 tile
     /// (free ride, a detour, after a reroute, while the fine layer bakes),
     /// so the zoomed-in map isn't a 1.5–2× upscaled z=15 tile.
-    private var finePositionCache: RouteTileCache?
+    private var finePositionCache: RouteTileCache? { didSet { retire(oldValue, for: finePositionCache) } }
     private var lastFinePositionAt: Date?
     init(locationService: LocationService, activeNavigator: ActiveNavigator) {
         self.locationService = locationService
@@ -626,6 +630,11 @@ final class MapViewSource: NSObject, FrameSource {
         // reroute and ride start (a sharp tile stays up), freed when the
         // ride stops.
         if cache == nil { finePositionCache = nil; coarsePositionCache = nil }
+        // No route: a ride ended (or a free ride starts). Its bakes that are
+        // still running, installed or not, must not go on fetching.
+        if cache == nil || currentRoute == nil {
+            RouteTileCache.retireAll(except: [cache, finePositionCache, coarsePositionCache])
+        }
         activeLayer = .base
         lastTileHintIndex = 0
         lastTileExtendAt = nil
@@ -691,7 +700,7 @@ final class MapViewSource: NSObject, FrameSource {
             frameDirty = true                  // `positionLayerTile` stops standing in for it
             // Same stale guards as every other late install: a palette
             // switch or route change during the bake discards it.
-            guard style == currentStyle, currentRoute === route,
+            guard style == currentStyle, currentRoute === route, !coarse.isRetired,
                   coarseTileCache == nil else { return }
             coarseTileCache = coarse
             log.info("Coarse overview layer installed: \(coarse.tiles.count, privacy: .public) tiles")
@@ -720,7 +729,7 @@ final class MapViewSource: NSObject, FrameSource {
             } else {
                 await fine.prerender(route: route) { _ in }
             }
-            guard style == currentStyle, currentRoute === route else { return }
+            guard style == currentStyle, currentRoute === route, !fine.isRetired else { return }
             fineTileCache = fine
             finePositionCache = nil                  // the route's z=16 is drawn now; free the bitmap
             log.info("Fine detail layer installed: \(fine.tiles.count, privacy: .public) tiles")
@@ -797,8 +806,14 @@ final class MapViewSource: NSObject, FrameSource {
                     guard currentStyle == style, routeTileCache === old else { return }
                     await fresh.extend(near: c)
                 }
-                guard currentStyle == style, currentRoute == nil, routeTileCache === old,
-                      fresh.positionFallbackTile != nil || old.positionFallbackTile == nil else { return }
+                guard currentStyle == style, currentRoute == nil, routeTileCache === old else { return }
+                guard fresh.positionFallbackTile != nil || old.positionFallbackTile == nil else {
+                    // No signal and nothing on disk: the old palette stays
+                    // up, and nothing else would ask again on a free ride.
+                    try? await Task.sleep(for: .seconds(RouteTileCache.repairRetrySeconds))
+                    if currentStyle == style, currentRoute == nil, routeTileCache === old { restyleCurrentRoute() }
+                    return
+                }
                 setTileCache(fresh)   // a track's z=16 corridor is in the old palette too
             }
         }
@@ -835,7 +850,7 @@ final class MapViewSource: NSObject, FrameSource {
         // Re-check: a newer style switch may have landed during the bake,
         // or a reroute that now owns the renderer (its own bake already
         // uses `currentStyle`).
-        guard style == currentStyle, currentRoute === route else { return }
+        guard style == currentStyle, currentRoute === route, !fresh.isRetired else { return }
         routeTileCache = fresh   // atomic swap; old cache was visible until now
         // Drop the old-palette sibling layers so they don't show a stale
         // palette after a Light/Dark switch. Fine is rebuilt in the new
@@ -1016,7 +1031,7 @@ final class MapViewSource: NSObject, FrameSource {
         // ride; anything queued since is for the new ride. Its own start
         // route is baked by the picker's prerender (same rule as the idle
         // guard in `scheduleTileCacheRebuild`); only a reroute of it is ours.
-        guard currentRoute === route else {
+        guard currentRoute === route, !fresh.isRetired else {
             if pendingRebakeRoute === currentRoute { pendingRebakeRoute = nil }
             if pendingRebakeRoute != nil { await performPendingRebake(); return }
             // `setMapStyle` left a palette switch to this bake, which is now

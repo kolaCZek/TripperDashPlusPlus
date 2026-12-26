@@ -1858,6 +1858,7 @@ struct MapPickerView: View {
             )
             return
         }
+        status.mapViewSource.setTileCache(nil)   // the ride is over: nothing may go on fetching for it
         transitioning = true
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(500))

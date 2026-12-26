@@ -44,14 +44,13 @@
 //
 //  ── Performance ──────────────────────────────────────────────────────
 //
-//  Projecting a point onto the polyline is O(segments). Doing it for the
-//  rider plus N cameras each tick is O(polyline × cameras). At 1 Hz with a
-//  route polyline of a few hundred points and a handful of nearby cameras
-//  this is trivially cheap (sub-millisecond). We keep the polyline as the
-//  route-AHEAD slice (the caller passes `routeAheadCoordinates`, already
-//  trimmed to the rider's current segment onward), which bounds the segment
-//  count to the remaining ride and keeps the rider's own projection near
-//  the head of the array. No caching is needed at this scale. Follow track
+//  Projecting a point onto the polyline is O(segments), and a long ride's
+//  route has thousands of them (the later legs of a plan included), so the
+//  camera and section checks must not project every target onto all of it
+//  every second. `RiderAhead` places the rider once, on the first segment
+//  (the caller passes `routeAheadCoordinates`, which starts at the rider's
+//  current segment), and looks only at the next stretch; its callers drop
+//  targets out of straight-line range first. Follow track
 //  projects the rider onto a WHOLE saved track (thousands of points) once
 //  per fix: still O(segments); window it around the last match if that
 //  ever shows in the main-actor timing.
@@ -202,6 +201,92 @@ struct RouteProjection {
         let ahead = targetProj.alongMeters - riderProj.alongMeters
         guard ahead > 0 else { return nil }
         return ahead
+    }
+
+    // MARK: - Passes (loops, out-and-back)
+
+    /// The nearest point of EVERY separate stretch of the polyline that goes
+    /// by `p` within `maxLateralMeters`, in riding order. A loop or an
+    /// out-and-back passes the same camera twice; `project` keeps only one of
+    /// the two, and not always the one the rider reaches first.
+    func passes(of p: Point, alongRange: ClosedRange<Double>? = nil,
+                maxLateralMeters: Double) -> [Projection] {
+        guard coords.count >= 2 else { return [] }
+        var out: [Projection] = []
+        var current: Projection?
+        for i in 0..<(coords.count - 1) {
+            if let r = alongRange {
+                if cumulative[i] > r.upperBound { break }
+                if cumulative[i + 1] < r.lowerBound { continue }
+            }
+            let (t, foot) = Self.projectOntoSegment(p: p, a: coords[i], b: coords[i + 1])
+            let lateral = Self.haversineMeters(lat1: p.latitude, lon1: p.longitude,
+                                               lat2: foot.latitude, lon2: foot.longitude)
+            guard lateral <= maxLateralMeters else {
+                if let done = current { out.append(done) }
+                current = nil
+                continue
+            }
+            if lateral < current?.lateralMeters ?? .infinity {
+                current = Projection(alongMeters: cumulative[i] + t * (cumulative[i + 1] - cumulative[i]),
+                                     lateralMeters: lateral, nearest: foot)
+            }
+        }
+        if let current { out.append(current) }
+        return out
+    }
+
+    /// The first of `passes`, unless a later one is clearly nearer: a camera
+    /// on the far leg of a hairpin is also within the lateral gate of the
+    /// near leg, but it stands on the far one.
+    static let clearlyNearerMeters = 25.0
+    static func firstPass(_ passes: [Projection]) -> Projection? {
+        var best: Projection?
+        for p in passes {
+            guard let b = best else { best = p; continue }
+            if p.lateralMeters <= b.lateralMeters - clearlyNearerMeters { best = p }
+        }
+        return best
+    }
+
+    /// The rider placed once on the route ahead, and the next `reach` metres
+    /// of it. The rider is on the FIRST segment (the navigator's cursor, which
+    /// only moves forward), so a return leg next to them can't pull them past
+    /// everything in between. Over `onLineMeters` off it (the cursor stands
+    /// still, e.g. after a GPS gap) they are looked up on the whole line.
+    struct RiderAhead {
+        /// Along-route metres of the rider; a pass at `alongMeters` + d is d ahead.
+        let alongMeters: Double
+        private let line: RouteProjection
+        private let reach: Double
+
+        init?(rider: Point, routeAhead: [(lat: Double, lon: Double)], reach: Double,
+              onLineMeters: Double = 60) {
+            guard let head = routeAhead.first, routeAhead.count >= 2,
+                  rider.latitude.isFinite, rider.longitude.isFinite else { return nil }
+            let points = routeAhead.map { Point(latitude: $0.lat, longitude: $0.lon) }
+            // The first segment can start far behind the rider.
+            let into = RouteProjection.haversineMeters(lat1: head.lat, lon1: head.lon,
+                                                       lat2: rider.latitude, lon2: rider.longitude)
+            let near = RouteProjection(coords: points, trimmedTo: into + reach)
+            if let p = near.project(rider, alongRange: 0...0), p.lateralMeters <= onLineMeters {
+                self.line = near
+                self.alongMeters = p.alongMeters
+            } else {
+                let whole = RouteProjection(coords: points)
+                let found = RouteProjection.firstPass(whole.passes(of: rider, maxLateralMeters: onLineMeters))
+                guard let p = found ?? whole.project(rider) else { return nil }
+                self.line = whole
+                self.alongMeters = p.alongMeters
+            }
+            self.reach = reach
+        }
+
+        /// `RouteProjection.passes`, only those ahead of the rider within `reach`.
+        func passes(of p: Point, maxLateralMeters: Double) -> [Projection] {
+            line.passes(of: p, alongRange: alongMeters...(alongMeters + reach), maxLateralMeters: maxLateralMeters)
+                .filter { $0.alongMeters > alongMeters }
+        }
     }
 
     // MARK: - Along-route stop pick (Fuel)

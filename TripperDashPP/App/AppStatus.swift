@@ -962,6 +962,7 @@ final class AppStatus {
                 self?.refreshFreeRideAlerts(near: fix.coordinate)
                 self?.updateTrackBackLine(near: fix.coordinate)
                 self?.mapViewSource.extendTileCache(near: fix.coordinate)   // a track's corridor
+                self?.maybeUpdateMapStyle(fix)   // Auto: `navigatorIngest` does it while navigating
             }
         }
     }
@@ -1273,14 +1274,9 @@ final class AppStatus {
     /// "Currently: Dark" under the Auto picker.
     private(set) var effectiveMapStyle: MapStyle = .light
 
-    /// When the effective palette last changed — feeds the resolver's
-    /// dwell lock so Auto can't strobe.
-    @ObservationIgnored private var lastStyleSwitchAt: Date?
-
-    /// Throttle for the solar re-evaluation: the sun moves ~0.25°/min, so
-    /// re-checking once a minute is ample and keeps us off the per-fix
-    /// hot path.
-    @ObservationIgnored private var lastStyleEvalAt: Date?
+    /// When the palette was last checked against the sun (once a minute) and
+    /// last changed (the resolver's dwell lock, so Auto can't strobe).
+    @ObservationIgnored private var styleClock = MapStyleResolver.Clock()
 
     /// Active-nav 1 Hz pump. Created when streaming starts (real or demo)
     /// and held here so `stopStreaming()` can stop it.
@@ -3212,18 +3208,17 @@ final class AppStatus {
     /// cache visible until the new palette finishes its first bake.
     private func maybeUpdateMapStyle(_ fix: Fix) {
         let now = Date()
-        if let last = lastStyleEvalAt, now.timeIntervalSince(last) < 60 { return }
-        lastStyleEvalAt = now
+        guard styleClock.isDue(now) else { return }
         let next = MapStyleResolver.resolve(
             mode: mapStyleSettings.mode,
             coord: fix.coordinate,
             date: fix.timestamp,
             current: effectiveMapStyle,
-            lastSwitch: lastStyleSwitchAt
+            lastSwitch: styleClock.lastSwitch
         )
+        styleClock.evaluated(switched: next != effectiveMapStyle, hadFix: true, now: now)
         guard next != effectiveMapStyle else { return }
         effectiveMapStyle = next
-        lastStyleSwitchAt = now
         mapViewSource.setMapStyle(next)
     }
 
@@ -3239,11 +3234,10 @@ final class AppStatus {
             coord: coord,
             date: Date(),
             current: effectiveMapStyle,
-            lastSwitch: lastStyleSwitchAt
+            lastSwitch: styleClock.lastSwitch
         )
+        styleClock.evaluated(switched: next != effectiveMapStyle, hadFix: coord != nil, now: Date())
         effectiveMapStyle = next
-        lastStyleSwitchAt = Date()
-        lastStyleEvalAt = Date()
         mapViewSource.setMapStyle(next)
     }
 
@@ -3261,10 +3255,9 @@ final class AppStatus {
             current: effectiveMapStyle,
             lastSwitch: nil   // manual action bypasses the dwell lock
         )
-        lastStyleEvalAt = Date()
+        styleClock.evaluated(switched: next != effectiveMapStyle, hadFix: coord != nil, now: Date())
         guard next != effectiveMapStyle else { return }
         effectiveMapStyle = next
-        lastStyleSwitchAt = Date()
         mapViewSource.setMapStyle(next)
     }
 

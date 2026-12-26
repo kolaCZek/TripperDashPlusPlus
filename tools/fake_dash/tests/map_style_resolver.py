@@ -23,8 +23,26 @@ DARK_BELOW_DEG = -6.0
 LIGHT_ABOVE_DEG = 0.0
 MIN_DWELL_S = 600.0  # 10 minutes
 
+EVAL_INTERVAL_S = 60.0   # MapStyleResolver.Clock.interval
+
 LIGHT = "light"
 DARK = "dark"
+
+
+class Clock:
+    """Mirror of `MapStyleResolver.Clock`."""
+
+    def __init__(self):
+        self.last_switch: datetime | None = None
+        self.last_eval: datetime | None = None
+
+    def is_due(self, now: datetime) -> bool:
+        return self.last_eval is None or (now - self.last_eval).total_seconds() >= EVAL_INTERVAL_S
+
+    def evaluated(self, switched: bool, had_fix: bool, now: datetime) -> None:
+        self.last_eval = now if had_fix else None
+        if switched:
+            self.last_switch = now
 
 
 @dataclass

@@ -101,6 +101,16 @@ nonisolated struct RouteTile: Sendable {
     /// isn't drawn tiny and a fine tile isn't drawn huge — the on-screen
     /// ground scale stays consistent across layers.
     let osmZoom: Int
+    /// Source tiles that could not be fetched, land-filled in the bitmap.
+    /// Empty = complete; otherwise `extend` / `ensurePositionFallback` bake
+    /// the composite again once one of them can be had.
+    let missing: [TileXY]
+}
+
+/// Slippy-map address of a source tile (the zoom is the composite's).
+nonisolated struct TileXY: Hashable, Sendable {
+    let x: Int
+    let y: Int
 }
 
 /// A stitched composite's bitmap handed from the off-main `stitch` to the
@@ -202,7 +212,7 @@ actor CompositeGate {
 /// off the main actor while bakes keep changing the live cache. The arrays
 /// are copy-on-write: a snapshot is O(1). `@unchecked Sendable`: every
 /// member is a `let`; `imageCache` is the live cache's NSCache (thread-safe,
-/// keyed by the stable anchor index) and a UIImage is immutable. A class, so
+/// keyed by `imageKey`) and a UIImage is immutable. A class, so
 /// the frame tells its layers apart with `===` as it did the live caches.
 nonisolated final class RouteTileSnapshot: @unchecked Sendable {
     let tiles: [RouteTile]
@@ -372,16 +382,23 @@ nonisolated final class RouteTileSnapshot: @unchecked Sendable {
 
     /// Decoded UIImage for `tile`. Cached; safe to call every frame.
     /// `idx` is the position in `tiles` that `nearestTile` just returned;
-    /// the memo is keyed by the stable anchor index behind it.
+    /// the memo is keyed by the stable anchor index behind it (`imageKey`).
     func image(for tile: RouteTile, atIndex idx: Int) -> UIImage? {
         guard tileAnchorIndex.indices.contains(idx) else { return UIImage(data: tile.jpeg) }
-        let key = NSNumber(value: tileAnchorIndex[idx])
+        let key = Self.imageKey(anchor: tileAnchorIndex[idx], tile: tile)
         if let cached = imageCache.object(forKey: key) {
             return cached
         }
         guard let img = UIImage(data: tile.jpeg) else { return nil }
         imageCache.setObject(img, forKey: key)
         return img
+    }
+
+    /// Anchor index plus how many tiles are missing: a repaired composite
+    /// misses fewer than the one it replaces, so a frame still drawing the
+    /// old one can't leave its picture under the new one's key.
+    static func imageKey(anchor: Int, tile: RouteTile) -> NSNumber {
+        NSNumber(value: anchor * 64 + tile.missing.count)   // at most 7×7 tiles
     }
 
     /// Bitmap of the standalone `positionFallbackTile`, nil when none is
@@ -677,9 +694,9 @@ final class RouteTileCache {
     /// a wing tile is geometrically closer.
     private(set) var tileRowKind: [Int] = []
     /// Parallel-indexed `allAnchors` index of each entry of `tiles[]`.
-    /// Stable for the life of the route (a baked anchor never changes),
+    /// Stable for the life of the route (an anchor's place never changes),
     /// unlike the position in `tiles[]`, which every batch reshuffles —
-    /// so it is the `imageCache` key.
+    /// so it is what the `imageCache` key is made of (`imageKey`).
     fileprivate var tileAnchorIndex: [Int] = []
 
     /// A followed track (a saved route ridden as a free ride) instead of a
@@ -711,10 +728,46 @@ final class RouteTileCache {
     /// fixes arrive close together.
     private var inFlight: Set<Int> = []
 
+    /// When an anchor whose last bake missed tiles (or got none at all) may
+    /// be baked again.
+    private var retryAt: [Int: Date] = [:]
+    /// Same for the position tile.
+    private var positionRetryAt: Date?
+
+    /// Pause before a composite with missing tiles is baked again: long
+    /// enough not to ask a dead network all the time, short enough that the
+    /// holes are gone soon after the signal is back.
+    static let repairRetrySeconds: TimeInterval = 10
+
+    /// `missing`: of the baked composite, nil = not baked.
+    nonisolated static func needsBake(missing: Int?, retryAt: Date?, now: Date) -> Bool {
+        guard missing != 0 else { return false }
+        return retryAt.map { now >= $0 } ?? true
+    }
+
     /// Distance (along route) of the latest GPS fix snapped to the
     /// closest main anchor. We extend `[snapped - rollingTrailMeters,
     /// snapped + lookahead]` and the lateral wings of every main in that range.
-    private var lastRiderRouteOffset: CLLocationDistance = 0
+    private var lastRiderRouteOffset: CLLocationDistance = 0 {
+        didSet { window.move(to: lastRiderRouteOffset) }
+    }
+
+    /// What this cache still wants from the network, given where the rider
+    /// is: a queued tile outside it is dropped (`OSMTileFetcher`).
+    private let window: TileBakeWindow
+
+    /// Every cache alive, the ones still baking and not installed anywhere
+    /// included, so the end of a ride stops them too (`retireAll`).
+    private static let live = NSHashTable<RouteTileCache>(options: [.weakMemory, .objectPointerPersonality])
+
+    /// Replaced, or its ride ended: it fetches and bakes nothing more, and
+    /// must not be installed.
+    var isRetired: Bool { !window.isOpen }
+    func retire() { window.close() }
+
+    static func retireAll(except keep: [RouteTileCache?]) {
+        for cache in live.allObjects where !keep.contains(where: { $0 === cache }) { cache.retire() }
+    }
 
     // MARK: - Position-fallback state
     //
@@ -816,7 +869,10 @@ final class RouteTileCache {
         self.anchorStride = anchorStride
         self.bakesLateralRows = bakesLateralRows
         self.followedTrack = track
+        self.window = TileBakeWindow(behind: Self.rollingTrailMeters,
+                                     ahead: max(bakeAheadMeters, Self.rollingLookaheadMeters) + anchorStride)
         imageCache.countLimit = 8
+        Self.live.add(self)
         if let track { allAnchors = computeAllAnchors(for: MKPolyline(coordinates: track, count: track.count)) }
     }
 
@@ -844,6 +900,7 @@ final class RouteTileCache {
         imageCache.removeAllObjects()
         bakedTileByIndex.removeAll(keepingCapacity: true)
         inFlight.removeAll(keepingCapacity: true)
+        retryAt.removeAll()
         allAnchors = computeAllAnchors(for: route)
         lastRiderRouteOffset = 0
         log.info("Route has \(self.allAnchors.count, privacy: .public) total anchors (main + wings); fast-start window = \(self.bakeAheadMeters, privacy: .public) m")
@@ -894,6 +951,7 @@ final class RouteTileCache {
         imageCache.removeAllObjects()
         bakedTileByIndex.removeAll(keepingCapacity: true)
         inFlight.removeAll(keepingCapacity: true)
+        retryAt.removeAll()
         allAnchors = computeAllAnchors(for: route)
         progress(0)
 
@@ -961,8 +1019,12 @@ final class RouteTileCache {
         let backEdge = max(0, snappedOffset - Self.rollingTrailMeters)
 
         let candidateIndices = anchorIndices(withinOffsetRange: backEdge...frontEdge)
+        // Not baked, or baked with tiles missing (a dead zone, a failed
+        // fetch) and due for another try.
+        let now = Date()
         let allMissing = candidateIndices.filter {
-            bakedTileByIndex[$0] == nil && !inFlight.contains($0)
+            !inFlight.contains($0) && Self.needsBake(
+                missing: bakedTileByIndex[$0]?.missing.count, retryAt: retryAt[$0], now: now)
         }
         guard !allMissing.isEmpty else { return }
 
@@ -1028,7 +1090,7 @@ final class RouteTileCache {
         let total = indices.count
         var completed = 0
         // Sendable snapshots for the off-main children (no `self` in them).
-        let z = zoom, g = gridSide, style = self.style
+        let z = zoom, g = gridSide, style = self.style, window = self.window
 
         await withTaskGroup(of: (Int, RouteTile?).self) { group in
             var nextSlot = 0
@@ -1037,8 +1099,10 @@ final class RouteTileCache {
                 let i = indices[nextSlot]
                 nextSlot += 1
                 let center = allAnchors[i].coord
+                let want = TileWant(window: window, offset: allAnchors[i].routeOffsetMeters, row: allAnchors[i].lateralRow)
+                let missing = bakedTileByIndex[i]?.missing ?? []
                 group.addTask {
-                    let tile = await RouteTileCache.composite(center: center, zoom: z, gridSide: g, style: style)?.tile
+                    let tile = await RouteTileCache.composite(center: center, zoom: z, gridSide: g, style: style, want: want, repairing: missing)?.tile
                     return (i, tile)
                 }
             }
@@ -1047,12 +1111,17 @@ final class RouteTileCache {
                 if let tile = tile {
                     bakedTileByIndex[idx] = tile
                 }
+                // Tiles missing, or no composite at all: again after a pause.
+                let complete = bakedTileByIndex[idx]?.missing.isEmpty == true
+                retryAt[idx] = complete ? nil : Date().addingTimeInterval(Self.repairRetrySeconds)
                 completed += 1
                 progress?(Double(completed) / Double(total))
                 if nextSlot < total {
                     let i = indices[nextSlot]
                     nextSlot += 1
                     let center = allAnchors[i].coord
+                    let want = TileWant(window: window, offset: allAnchors[i].routeOffsetMeters, row: allAnchors[i].lateralRow)
+                    let missing = bakedTileByIndex[i]?.missing ?? []
                     // Yield before queueing the next composite so the main
                     // actor can service anything waiting behind us.
                     //
@@ -1066,7 +1135,7 @@ final class RouteTileCache {
                     // cheap insurance.
                     await Task.yield()
                     group.addTask {
-                        let tile = await RouteTileCache.composite(center: center, zoom: z, gridSide: g, style: style)?.tile
+                        let tile = await RouteTileCache.composite(center: center, zoom: z, gridSide: g, style: style, want: want, repairing: missing)?.tile
                         return (i, tile)
                     }
                 }
@@ -1110,8 +1179,8 @@ final class RouteTileCache {
             return o < evictBefore || o > evictAfter
         }
         for idx in evicted {
-            bakedTileByIndex.removeValue(forKey: idx)
-            imageCache.removeObject(forKey: NSNumber(value: idx))
+            guard let gone = bakedTileByIndex.removeValue(forKey: idx) else { continue }
+            imageCache.removeObject(forKey: RouteTileSnapshot.imageKey(anchor: idx, tile: gone))
         }
         let sortedIdxs = bakedTileByIndex.keys.sorted { a, b in
             let aa = allAnchors[a]
@@ -1277,7 +1346,8 @@ final class RouteTileCache {
     /// reroute, while the layer bakes). A rider on a fully baked corridor
     /// fetches nothing extra.
     ///
-    /// Idempotent + self-throttling: a valid covering tile is a no-op,
+    /// Idempotent + self-throttling: a valid, complete covering tile is a
+    /// no-op (one with missing tiles is baked again after a pause),
     /// and an in-flight bake blocks a second concurrent one. BG-safe
     /// (reuses `composite`, pure URLSession + CGContext). Fire-and-forget
     /// from the caller — the freshly baked tile shows on the NEXT frame,
@@ -1289,10 +1359,15 @@ final class RouteTileCache {
         // point is to have the next tile ready BEFORE the current one stops
         // covering the rider, so the render path never falls through to the
         // bare vector frame while a fetch is in flight.
+        // One with missing tiles is repaired where it is, so it keeps its ring.
+        var center = coord
+        var missing: [TileXY] = []
         if let tile = positionFallbackTile,
            PolylineMath.haversine(coord, tile.center) <= Self.positionFallbackRefreshRadius
                * Self.positionRadiusScale(zoom: zoom, gridSide: gridSide, latitude: coord.latitude) {
-            return
+            guard Self.needsBake(missing: tile.missing.count, retryAt: positionRetryAt, now: Date()) else { return }
+            center = tile.center
+            missing = tile.missing
         }
         // A bake is already running; it'll install a tile shortly. Don't
         // start a second one — the rider isn't moving 800 m in the ~1 s a
@@ -1305,14 +1380,16 @@ final class RouteTileCache {
         // as decoded instead of encoded here and decoded again per frame.
         // Urgent: this tile is what the dash shows now; it goes ahead of
         // any corridor look-ahead queued for the network and the stitch.
-        let baked = await Self.composite(center: coord, zoom: zoom, gridSide: gridSide, style: style,
+        let baked = await Self.composite(center: center, zoom: zoom, gridSide: gridSide, style: style,
+                                         want: TileWant(window: window), repairing: missing,
                                          png: false, urgent: true)
+        positionRetryAt = Date().addingTimeInterval(Self.repairRetrySeconds)
         if let baked = baked {
             positionFallbackTile = baked.tile
             positionFallbackImage = UIImage(cgImage: baked.image.cgImage)
             log.info("Position-fallback tile installed (z=\(self.zoom, privacy: .public))")
         } else {
-            // Fully offline / every tile missed. Leave the slot as-is
+            // Fully offline / every tile missed / nothing new for a repair. Leave the slot as-is
             // (a stale-but-nearby tile still beats nothing; a nil slot
             // means the renderer stays on vector-only). Don't thrash.
             log.warning("Position-fallback bake produced no tile (offline?) — keeping previous slot")
@@ -1415,6 +1492,11 @@ final class RouteTileCache {
     /// renderer in `MapViewSource` reads `pxPerDeg` and `centerPixel`
     /// from the returned tile and gets pixel-exact results.
     ///
+    /// `repairing`: the tiles the composite there now is missing (empty = a
+    /// new one). Only those are asked for first, and without one of them
+    /// there is nothing to stitch: nil, like for a composite the rider has
+    /// ridden past (`want`), and the old one stays.
+    ///
     /// Runs OFF the main actor (`@concurrent`): the stitch (CGContext
     /// setup, ~25-49 PNG decodes and blits, the dark palette's vImage
     /// colour matrix, the PNG encode) used to hold the main actor for the
@@ -1429,9 +1511,22 @@ final class RouteTileCache {
         zoom z: Int,
         gridSide: Int,
         style: MapStyle,
+        want: TileWant,
+        repairing: [TileXY],
         png: Bool = true,
         urgent: Bool = false
     ) async -> (tile: RouteTile, image: CompositeImage)? {
+        guard want.rank != nil else { return nil }
+        if !repairing.isEmpty {
+            let came = await withTaskGroup(of: Bool.self) { group in
+                for t in repairing {
+                    group.addTask { await RouteTileCache.tileData(style: style, z: z, x: t.x, y: t.y, want: want) != nil }
+                }
+                return await group.reduce(false) { $0 || $1 }
+            }
+            guard came else { return nil }
+        }
+
         // Fractional tile coords for the center. `WebMercator.tile` is
         // NaN-hardened: a non-finite coordinate used to trap in the
         // `Int(floor(fx))` below, which is a hard process kill.
@@ -1455,21 +1550,7 @@ final class RouteTileCache {
                     let absX = tlx + tx
                     let absY = tly + ty
                     group.addTask {
-                        // Disk cache first — synchronous-ish via actor.
-                        if let cached = await TileDiskCache.shared.read(style: style, z: z, x: absX, y: absY) {
-                            return (tx, ty, cached)
-                        }
-                        // HTTP fallback. On error (network, 429) we
-                        // return nil; the composite still draws with
-                        // the missing tile area land-filled — degraded
-                        // UX is better than a black screen.
-                        do {
-                            let data = try await OSMTileFetcher.shared.fetch(style: style, z: z, x: absX, y: absY, urgent: urgent)
-                            await TileDiskCache.shared.write(style: style, z: z, x: absX, y: absY, pngData: data)
-                            return (tx, ty, data)
-                        } catch {
-                            return (tx, ty, nil)
-                        }
+                        (tx, ty, await RouteTileCache.tileData(style: style, z: z, x: absX, y: absY, want: want))
                     }
                 }
             }
@@ -1482,10 +1563,11 @@ final class RouteTileCache {
         }
 
         // Bail if we didn't get a single tile — composite would be
-        // nothing but land fill, useless to the renderer.
-        guard tilesData.contains(where: { $0.data != nil }) else {
-            return nil
-        }
+        // nothing but land fill, useless to the renderer. A repair must beat
+        // what is there (the OS may have purged the disk cache since).
+        let missing = tilesData.filter { $0.data == nil }.map { TileXY(x: tlx + $0.tx, y: tly + $0.ty) }
+        guard missing.count < tilesData.count,
+              repairing.isEmpty || missing.count < repairing.count else { return nil }
 
         // Only the CPU part is gated (see `CompositeGate`); the fetches
         // above never hold a slot. `stitch` is synchronous and cannot
@@ -1494,10 +1576,21 @@ final class RouteTileCache {
         let tile = stitch(
             center: center, zoom: z, gridSide: gridSide, style: style,
             tlx: tlx, tly: tly, fx: fx, fy: fy,
-            tiles: tilesData, png: png
+            tiles: tilesData, missing: missing, png: png
         )
         await CompositeGate.shared.release()
         return tile
+    }
+
+    /// Tile bytes from the disk cache, else the network (then cached). nil on
+    /// any error (network, 429, no longer wanted): the composite draws with
+    /// that tile's area land-filled — degraded UX is better than a black
+    /// screen — and is repaired later.
+    nonisolated private static func tileData(style: MapStyle, z: Int, x: Int, y: Int, want: TileWant) async -> Data? {
+        if let cached = await TileDiskCache.shared.read(style: style, z: z, x: x, y: y) { return cached }
+        guard let data = try? await OSMTileFetcher.shared.fetch(style: style, z: z, x: x, y: y, want: want) else { return nil }
+        await TileDiskCache.shared.write(style: style, z: z, x: x, y: y, pngData: data)
+        return data
     }
 
     /// CPU half of `composite`: paint the fetched tiles into one bitmap,
@@ -1515,6 +1608,7 @@ final class RouteTileCache {
         fx: Double,
         fy: Double,
         tiles tilesData: [(tx: Int, ty: Int, data: Data?)],
+        missing: [TileXY],
         png: Bool
     ) -> (tile: RouteTile, image: CompositeImage)? {
         let pxPerDegLon = WebMercator.pixelsPerDegreeLongitude(zoom: z)
@@ -1634,7 +1728,7 @@ final class RouteTileCache {
             return (RouteTile(center: center, jpeg: Data(),
                               pixelSize: CGSize(width: bitmapSize, height: bitmapSize),
                               centerPixel: centerPixel, pxPerDegLon: pxPerDegLon,
-                              pxPerDegLat: pxPerDegLat, osmZoom: z), image)
+                              pxPerDegLat: pxPerDegLat, osmZoom: z, missing: missing), image)
         }
 
         // PNG encode (lossless; OSM Carto's palette compresses well — a
@@ -1655,7 +1749,8 @@ final class RouteTileCache {
             centerPixel: centerPixel,
             pxPerDegLon: pxPerDegLon,
             pxPerDegLat: pxPerDegLat,
-            osmZoom: z
+            osmZoom: z,
+            missing: missing
         ), image)
     }
 }

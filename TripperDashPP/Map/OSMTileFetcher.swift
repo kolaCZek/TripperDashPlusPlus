@@ -24,8 +24,11 @@
 //      regardless of the response's HTTP caching headers — we don't
 //      read Expires / Cache-Control, and we don't revalidate (no 304)
 //    - Hard rate limit: max `maxConcurrent` requests in flight;
-//      5xx / network errors retry `maxRetries` times with backoff,
-//      429 fails that tile immediately (no retry)
+//      5xx / network errors retry `maxRetries` times with backoff;
+//      429 / 403 (or a server answering nothing but 5xx) stops EVERY
+//      request for the server's Retry-After, or 1 to 10 minutes without one
+//    - Only what the rider still needs: a queued tile they rode past, or
+//      whose ride ended, is dropped; without signal nothing queues up
 //    - Disk-cache first → in practice only the FIRST trip into a
 //      neighbourhood hits the network
 //
@@ -47,11 +50,68 @@ enum OSMTileFetchError: Error {
     case cancelled
 }
 
+/// Where the rider is on the route one `RouteTileCache` bakes for. The cache
+/// moves it on the main actor, the fetch queue reads it, so a tile queued a
+/// while ago is judged by where the rider is NOW. `@unchecked Sendable`:
+/// every access is under the lock.
+nonisolated final class TileBakeWindow: @unchecked Sendable {
+    /// A wing row (1.5 km beside the route) waits like the route row this
+    /// much farther ahead.
+    static let wingPenaltyMeters = 2_000.0
+
+    private let behind: Double
+    private let ahead: Double
+    private let lock = NSLock()
+    private var rider = 0.0
+    private var open = true
+
+    /// Wanted: from `behind` metres behind the rider to `ahead` ahead.
+    init(behind: Double, ahead: Double) {
+        self.behind = behind
+        self.ahead = ahead
+    }
+
+    func move(to offset: Double) { lock.withLock { rider = offset } }
+    /// The cache was replaced or its ride ended: nothing is wanted any more.
+    func close() { lock.withLock { open = false } }
+    var isOpen: Bool { lock.withLock { open } }
+
+    /// Lower is fetched sooner, nil = not wanted. `offset` nil: around the
+    /// rider, on the dash now.
+    func rank(offset: Double?, row: Int) -> Double? {
+        let (open, rider) = lock.withLock { (self.open, self.rider) }
+        guard open else { return nil }
+        guard let offset else { return -1 }
+        let d = offset - rider
+        guard d >= -behind, d <= ahead else { return nil }
+        return d >= 0 ? d + Double(abs(row)) * Self.wingPenaltyMeters : ahead + Self.wingPenaltyMeters - d
+    }
+}
+
+/// What a tile is fetched for: a composite `offset` metres along the route of
+/// `window` (`row` 0 on the route, ±1 a wing), or around the rider (nil).
+nonisolated struct TileWant: Sendable {
+    let window: TileBakeWindow
+    var offset: Double?
+    var row = 0
+    var rank: Double? { window.rank(offset: offset, row: row) }
+}
+
 /// Singleton fetcher. Holds the URLSession, the in-flight semaphore,
 /// and the dedupe map for parallel requests of the same tile.
 actor OSMTileFetcher {
 
     static let shared = OSMTileFetcher()
+
+    typealias Loader = @Sendable (URL) async throws -> (Data, URLResponse)
+    private let loader: Loader?
+    private let now: @Sendable () -> Date
+
+    /// The app uses `shared`; tests pass their own transport and clock.
+    init(loader: Loader? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.loader = loader
+        self.now = now
+    }
 
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "OSMTileFetcher")
 
@@ -80,6 +140,24 @@ actor OSMTileFetcher {
     /// Max retry attempts on transient errors (5xx, network blip).
     /// On 429 (rate-limit) we don't retry — that's a "back off" signal.
     private let maxRetries: Int = 2
+
+    /// No request before this. Set by `backOff`.
+    private var blockedUntil: Date?
+    static let firstBackoffSeconds: TimeInterval = 60
+    static let maxBackoffSeconds: TimeInterval = 600
+    /// Next pause when the server doesn't name one; doubles per episode,
+    /// back to the first one with the first tile served.
+    private var backoffSeconds = OSMTileFetcher.firstBackoffSeconds
+
+    /// The last tile ran out of attempts with no answer from the server to
+    /// anything: nothing queues (the composites are finished from the disk
+    /// and repaired later, `RouteTileCache.extend`), and only a free slot
+    /// asks, once. Any answer ends it.
+    private(set) var offline = false
+    /// HTTP answers / tiles received so far: whether anything came through
+    /// while one tile was failing.
+    private var answers = 0
+    private var served = 0
 
     /// Dedicated URLSession with a small in-RAM URLCache. It covers the
     /// short window where a tile was just fetched but TileDiskCache
@@ -118,14 +196,14 @@ actor OSMTileFetcher {
     /// increment/decrement; under contention they suspend on a
     /// continuation in `waitForSlot`.
     private var inFlight: Int = 0
-    /// Keyed so an urgent request for the same tile can promote it.
-    private var waiters: [(key: String, cont: CheckedContinuation<Void, Never>)] = []
-    /// Served before `waiters`: tiles the dash shows right now (the bake
-    /// around the rider), ahead of the corridor's look-ahead.
-    private var urgentWaiters: [CheckedContinuation<Void, Never>] = []
-    /// Promoted before their fetch reached `waitForSlot` (or while it holds
-    /// a slot); cleared when the fetch ends.
-    private var promotedKeys: Set<String> = []
+    /// Resumed with true = you have the slot, false = dropped.
+    private var waiters: [(key: String, cont: CheckedContinuation<Bool, Never>)] = []
+    /// Everyone who asked for a tile being fetched; the most urgent one
+    /// decides its place in the queue, and it is dropped once nobody wants it.
+    private var wants: [String: [TileWant]] = [:]
+
+    /// Queued fetches (tests).
+    var queued: Int { waiters.count }
 
     /// Dedupe map — if two callers ask for the same tile at the same
     /// time (which happens when overlapping anchors converge on the
@@ -137,10 +215,11 @@ actor OSMTileFetcher {
     /// Returns the raw PNG data — caller is responsible for caching to
     /// disk (via TileDiskCache, keyed by the same style) and decoding to
     /// CGImage.
-    /// `urgent`: the tile is on the dash now; it skips the queued look-ahead,
-    /// and promotes a queued normal fetch of the same tile it joins (the
-    /// rider's tiles overlap the route start's at ride start).
-    func fetch(style: MapStyle, z: Int, x: Int, y: Int, urgent: Bool = false) async throws -> Data {
+    /// `want`: what for. Tiles the dash shows now go first, then the nearest
+    /// ahead of the rider; a request joining a queued fetch of the same tile
+    /// can move it forward (the rider's tiles overlap the route start's at
+    /// ride start).
+    func fetch(style: MapStyle, z: Int, x: Int, y: Int, want: TileWant) async throws -> Data {
         // Sanity-clamp y to valid range (Web Mercator). x wraps around
         // the antimeridian but we don't expect any real-world route
         // to hit longitude ±180 within the lateral buffer.
@@ -155,31 +234,30 @@ actor OSMTileFetcher {
         // one shared fetch and one cached PNG — that's the efficiency win.
         let key = "\(style.tileCacheNamespace)/\(z)/\(xWrapped)/\(y)"
 
-        // Dedupe — coalesce with any in-flight task for the same key.
-        if let existing = inFlightTasks[key] {
-            if urgent { promote(key) }
-            do {
-                return try await existing.value
-            } catch {
-                // The shared task failed; fall through and try our own.
-                // (Don't propagate the SHARED failure — the original
-                // caller already got it; we want our own retry chance.)
-                log.debug("Dedupe peer failed, retrying solo: \(key, privacy: .public)")
-            }
-        }
+        guard want.rank != nil else { throw OSMTileFetchError.cancelled }
+        guard !isBlocked else { throw OSMTileFetchError.rateLimited }
+        wants[key, default: []].append(want)
 
-        let task = Task<Data, Error> { [weak self] in
-            guard let self else { throw OSMTileFetchError.cancelled }
-            return try await self.fetchWithSlot(style: style, z: z, x: xWrapped, y: y, key: key, urgent: urgent)
+        // Dedupe — coalesce with any in-flight task for the same key. Its
+        // failure is ours too: a retry of our own would only repeat it right
+        // away; the composite is repaired later.
+        if let existing = inFlightTasks[key] { return try await existing.value }
+
+        let task = Task<Data, Error> {
+            // In the task, not in the caller: gone before anyone else can
+            // join a fetch that already ended.
+            defer { self.inFlightTasks[key] = nil; self.wants[key] = nil }
+            return try await self.fetchWithSlot(style: style, z: z, x: xWrapped, y: y, key: key)
         }
         inFlightTasks[key] = task
-
-        // Only our own entry: a failed-peer retry may have replaced it (and
-        // been promoted) by the time we finish.
-        defer {
-            if inFlightTasks[key] == task { inFlightTasks[key] = nil; promotedKeys.remove(key) }
-        }
         return try await task.value
+    }
+
+    private var isBlocked: Bool { blockedUntil.map { now() < $0 } ?? false }
+
+    /// The most urgent of everyone waiting for `key`; nil = nobody wants it.
+    private func rank(of key: String) -> Double? {
+        wants[key]?.compactMap(\.rank).min()
     }
 
     /// Pick a deterministic subdomain shard for the `{s}` placeholder so
@@ -196,8 +274,8 @@ actor OSMTileFetcher {
 
     /// Wrap a single fetch with the concurrency-gate dance + retry
     /// loop. Split out so the dedupe wrapper above can share it.
-    private func fetchWithSlot(style: MapStyle, z: Int, x: Int, y: Int, key: String, urgent: Bool) async throws -> Data {
-        await waitForSlot(key: key, urgent: urgent)
+    private func fetchWithSlot(style: MapStyle, z: Int, x: Int, y: Int, key: String) async throws -> Data {
+        guard await waitForSlot(key: key) else { throw OSMTileFetchError.cancelled }
         defer { releaseSlot() }
 
         var template = style.tileURLTemplate
@@ -213,28 +291,41 @@ actor OSMTileFetcher {
         log.debug("Tile URL [\(style.tileCacheNamespace, privacy: .public)]: \(url.absoluteString, privacy: .public)")
         #endif
 
-        var lastError: Error?
-        for attempt in 0...maxRetries {
+        let answersBefore = answers, servedBefore = served
+        var lastError: OSMTileFetchError?
+        for attempt in 0...(offline ? 0 : maxRetries) {
             if attempt > 0 {
                 // Exponential backoff: 500 ms, 1 s — bounded so
                 // a stuck connection doesn't pause the whole bake.
                 let delay = UInt64(0.5 * pow(2.0, Double(attempt - 1)) * 1_000_000_000)
                 try? await Task.sleep(nanoseconds: delay)
             }
+            // The rider rode past it, the ride ended, or the server asked for
+            // a pause since this was queued.
+            guard rank(of: key) != nil else { throw OSMTileFetchError.cancelled }
+            guard !isBlocked else { throw OSMTileFetchError.rateLimited }
             do {
-                let (data, response) = try await session.data(from: url)
+                let (data, response) = try await load(url)
                 guard let http = response as? HTTPURLResponse else {
                     throw OSMTileFetchError.network(underlying: URLError(.badServerResponse))
                 }
+                answers += 1
+                if offline { offline = false; log.info("Tile server answers again") }
+                let retryAfter = Self.retryAfterSeconds(http.value(forHTTPHeaderField: "Retry-After"), now: now())
                 switch http.statusCode {
                 case 200:
                     log.debug("OSM fetch OK \(key, privacy: .public) (\(data.count, privacy: .public) B, attempt \(attempt, privacy: .public))")
+                    served += 1
+                    backoffSeconds = Self.firstBackoffSeconds
                     return data
-                case 429:
-                    // Rate-limited — bail immediately, no retry. Caller
-                    // should treat this as a soft failure (land-fill
-                    // the tile) and not hammer the server.
-                    log.warning("OSM 429 rate-limited on \(key, privacy: .private)")
+                case 403, 429:
+                    // Rate-limited or refused — no retry, and nothing else
+                    // either until the pause is over. The caller treats it
+                    // as a soft failure (land-fill the tile).
+                    backOff(retryAfter, status: http.statusCode)
+                    throw OSMTileFetchError.rateLimited
+                case 503 where retryAfter != nil:
+                    backOff(retryAfter, status: http.statusCode)
                     throw OSMTileFetchError.rateLimited
                 case 500...599:
                     // Transient server error — retry per the backoff loop.
@@ -257,41 +348,82 @@ actor OSMTileFetcher {
                 throw error
             }
         }
+        // Every attempt failed. Nothing came back for anything meanwhile: no
+        // signal. Only errors did: the server is down, leave it alone.
+        if answers == answersBefore {
+            if !offline { log.info("No answer from the tile server, \(self.waiters.count, privacy: .public) queued tiles dropped") }
+            offline = true
+            dropQueue()
+        } else if served == servedBefore, case .http(let status)? = lastError {
+            backOff(nil, status: status)
+        }
         throw lastError ?? OSMTileFetchError.network(underlying: URLError(.unknown))
+    }
+
+    private func load(_ url: URL) async throws -> (Data, URLResponse) {
+        if let loader { return try await loader(url) }
+        return try await session.data(from: url)
+    }
+
+    /// Stop every request for `retryAfter`, or for a pause that doubles with
+    /// each episode. The other answers to requests already on the wire when
+    /// it began are the same episode.
+    private func backOff(_ retryAfter: TimeInterval?, status: Int) {
+        let wasBlocked = isBlocked
+        if wasBlocked, retryAfter == nil { return }
+        // At least a few seconds (a 0 would mean no pause at all), at most a
+        // day (a nonsense date must not end the map for good).
+        let pause = min(max(retryAfter ?? backoffSeconds, 10), 86_400)
+        if retryAfter == nil { backoffSeconds = min(backoffSeconds * 2, Self.maxBackoffSeconds) }
+        blockedUntil = max(blockedUntil ?? .distantPast, now().addingTimeInterval(pause))
+        dropQueue()
+        if !wasBlocked { log.warning("Tile server answered \(status, privacy: .public), no requests for \(Int(pause), privacy: .public) s") }
+    }
+
+    /// `Retry-After`: seconds, or an HTTP date.
+    static func retryAfterSeconds(_ value: String?, now: Date) -> TimeInterval? {
+        guard let value = value?.trimmingCharacters(in: .whitespaces), !value.isEmpty else { return nil }
+        if let seconds = Int(value) { return TimeInterval(max(0, seconds)) }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: "GMT")
+        format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return format.date(from: value).map { max(0, $0.timeIntervalSince(now)) }
     }
 
     /// Suspend until a concurrency slot is free, then claim it. A woken
     /// waiter inherits the releaser's slot (`inFlight` is not touched), so
-    /// no newcomer can take it between the release and the resume.
-    private func waitForSlot(key: String, urgent: Bool) async {
+    /// no newcomer can take it between the release and the resume. False:
+    /// dropped, no slot taken.
+    private func waitForSlot(key: String) async -> Bool {
         if inFlight < maxConcurrent {
             inFlight += 1
-            return
+            return true
         }
-        let urgent = urgent || promotedKeys.contains(key)
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            if urgent { urgentWaiters.append(cont) } else { waiters.append((key, cont)) }
+        if offline { return false }
+        return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+            waiters.append((key, cont))
         }
     }
 
-    /// Move `key`'s queued normal fetch to the urgent lane. If its task has
-    /// not queued yet, `waitForSlot` picks the mark up; once it holds a
-    /// slot there is nothing to do.
-    private func promote(_ key: String) {
-        guard let i = waiters.firstIndex(where: { $0.key == key }) else {
-            promotedKeys.insert(key)
-            return
-        }
-        urgentWaiters.append(waiters.remove(at: i).cont)
+    private func dropQueue() {
+        for w in waiters { w.cont.resume(returning: false) }
+        waiters = []
     }
 
-    /// Release a slot: hand it to the next waiter (urgent ones first), or
-    /// free it.
+    /// Release a slot: drop what nobody wants any more, hand the slot to the
+    /// most urgent waiter (the longest-waiting of equals), or free it.
     private func releaseSlot() {
-        if !urgentWaiters.isEmpty {
-            urgentWaiters.removeFirst().resume()
-        } else if !waiters.isEmpty {
-            waiters.removeFirst().cont.resume()
+        var keep: [(key: String, cont: CheckedContinuation<Bool, Never>)] = []
+        var best: (index: Int, rank: Double)?
+        for w in waiters {
+            guard let r = rank(of: w.key) else { w.cont.resume(returning: false); continue }
+            if r < best?.rank ?? .infinity { best = (keep.count, r) }
+            keep.append(w)
+        }
+        waiters = keep
+        if let best {
+            waiters.remove(at: best.index).cont.resume(returning: true)
         } else {
             inFlight -= 1
         }

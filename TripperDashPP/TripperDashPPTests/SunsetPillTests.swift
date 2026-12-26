@@ -89,4 +89,48 @@ struct SunsetPillTests {
                                          below: SolarClock.sunsetElevation)
         #expect(s.map { abs($0.timeIntervalSince(at(19, 15, day: 21, month: 6))) < 4 * 60 } == true)
     }
+
+    // MARK: - Auto palette (`MapStyleResolver.Clock`)
+
+    /// `AppStatus`'s palette state over a ride: a start, then a fix every
+    /// 5 s. Returns the palette changes (each one is a re-bake).
+    private func switches(start: Date, startFix: Bool, minutes: Int) -> [(at: Date, style: MapStyle)] {
+        var clock = MapStyleResolver.Clock()
+        var style = MapStyle.light
+        var out: [(at: Date, style: MapStyle)] = []
+        func look(_ coord: CLLocationCoordinate2D?, _ now: Date) {
+            let next = MapStyleResolver.resolve(mode: .auto, coord: coord, date: now,
+                                                current: style, lastSwitch: clock.lastSwitch)
+            clock.evaluated(switched: next != style, hadFix: coord != nil, now: now)
+            if next != style { out.append((at: now, style: next)) }
+            style = next
+        }
+        look(startFix ? prague : nil, start)
+        for s in stride(from: 5, to: minutes * 60, by: 5) {
+            let now = start.addingTimeInterval(Double(s))
+            if clock.isDue(now) { look(prague, now) }
+        }
+        return out
+    }
+
+    @Test func rideStartedInTheDarkWithoutAFixTurnsDarkOnTheFirstFix() {
+        let night = at(21)
+        let got = switches(start: night, startFix: false, minutes: 5)
+        #expect(got.count == 1)
+        #expect(got.first?.at == night.addingTimeInterval(5))
+    }
+
+    @Test func duskSwitchesOnceAlsoRightAfterTheStart() {
+        // Civil dusk 17:48:40: two hours in, and one minute in (a start that
+        // kept Light must not hold it for the ten-minute dwell).
+        let long = switches(start: at(16), startFix: true, minutes: 180)
+        #expect(long.count == 1)
+        #expect(long.first?.style == .dark)
+        let short = switches(start: at(17, 48), startFix: true, minutes: 9)
+        #expect(short.count == 1)
+    }
+
+    @Test func daylightRideNeverRebakes() {
+        #expect(switches(start: at(9), startFix: true, minutes: 120).isEmpty)
+    }
 }

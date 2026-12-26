@@ -72,4 +72,27 @@ struct MapStyleResolver {
             return current                            // inside dead-band → hold
         }
     }
+
+    /// When the palette was last looked at and last changed: the 60 s
+    /// throttle of the per-fix check, and the dwell lock's `lastSwitch`.
+    struct Clock {
+        /// The sun moves ~0.25°/min, so once a minute is ample and keeps the
+        /// check off the per-fix hot path.
+        static let interval: TimeInterval = 60
+
+        private(set) var lastSwitch: Date?
+        private var lastEval: Date?
+
+        func isDue(_ now: Date) -> Bool {
+            lastEval.map { now.timeIntervalSince($0) >= Self.interval } ?? true
+        }
+
+        /// Only a real change starts the dwell: a ride start that kept the
+        /// palette must not hold Auto for ten minutes. A look without a GPS
+        /// fix saw no sun, so the first fix looks again at once.
+        mutating func evaluated(switched: Bool, hadFix: Bool, now: Date) {
+            lastEval = hadFix ? now : nil
+            if switched { lastSwitch = now }
+        }
+    }
 }

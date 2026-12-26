@@ -94,9 +94,8 @@ final class ActiveNavLoop {
     private var spokeUTurnForEpisode = false
 
     /// Pure "when to warn about a speed camera" decision state. Fires the
-    /// spoken camera callout ONCE per camera as the rider closes in on it
-    /// from ahead. Reset on stop() and on reroute, same discipline as the
-    /// maneuver prompt scheduler.
+    /// spoken camera callout ONCE per pass as the rider closes in on it
+    /// from ahead. Reset on stop() and outside navigation, not on a reroute.
     private var cameraAnnouncer = SpeedCameraAnnouncer()
 
     /// "Speak the speed limit now?" state. Runs in free ride too; reset on
@@ -201,9 +200,9 @@ final class ActiveNavLoop {
     /// result), when a camera prefetch completes (incl. the extending,
     /// merged fetch after a reroute / leg advance), or when the toggle flips.
     /// Passing an empty array (toggle off) silences camera callouts. A fresh
-    /// camera set also re-arms the announcer so a camera that was already
-    /// fired against the OLD list can warn again if it reappears — matches
-    /// the "new route → new warnings" expectation on a reroute.
+    /// set does NOT re-arm the announcer: the merged fetch hands the same
+    /// cameras again, and the one just announced must stay quiet (the
+    /// announcer forgets cameras left behind itself).
     func setSpeedCameras(_ cameras: [SpeedCamera]) {
         speedCameraTargets = cameras.map {
             SpeedCameraAnnouncer.Target(
@@ -212,10 +211,9 @@ final class ActiveNavLoop {
                 longitude: $0.coordinate.longitude
             )
         }
-        cameraAnnouncer.reset()
     }
 
-    /// Hazards on the current route. `[]` (toggle off) silences them. Unlike
+    /// Hazards on the current route. `[]` (toggle off) silences them. Like
     /// the cameras, a fresh set does NOT re-arm the announcer: a reroute or
     /// leg change hands the same hazards again, and the bump just announced
     /// must stay quiet (the announcer forgets hazards left behind itself; a
