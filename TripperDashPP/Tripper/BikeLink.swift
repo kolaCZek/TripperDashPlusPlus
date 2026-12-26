@@ -1153,6 +1153,8 @@ final class BikeLink {
     /// A ride asked for while the reconnect loop slept (bike off, app
     /// suspended): a fresh budget, so the next attempt doesn't give up on
     /// a deadline that ran out meanwhile. Then `connect()` retries now.
+    /// Also about once a minute while the bike rides on without the dash
+    /// (`AppStatus.keepReconnectingWhileRiding`).
     func renewReconnectBudget() {
         guard state == .reconnecting else { return }
         reconnectDeadline = Date().addingTimeInterval(K1G.reconnectMaxDuration)

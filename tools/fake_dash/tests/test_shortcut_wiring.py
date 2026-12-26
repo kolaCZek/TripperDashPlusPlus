@@ -48,7 +48,9 @@ class ShortcutWiringTests(unittest.TestCase):
         # The automation fires at AP-up, ~28 s before the dash answers: a
         # phone pocketed meanwhile must not be suspended mid-handshake.
         body = decl_body(STATUS, "private func applyKeepAwake(")
-        self.assertIn("let linkComingUp = bikeLink.state == .connecting || bikeLink.state == .handshaking", body)
+        self.assertIn("let connecting = bikeLink.state == .connecting || bikeLink.state == .handshaking", body)
+        # Each state is evaluated in test_location_tokens.py.
+        self.assertIn("let linkComingUp = connecting && !connectHoldExpired", body)
         self.assertIn("let rideWanted = isStreaming || hasStreamingIntent || pendingRideRequest != nil", body)
         self.assertIn("|| (shortcutConnect && (linkComingUp || bikeLink.state == .reconnecting)))", body)
         obs = decl_body(STATUS, "private func observeStreamingIntent(")

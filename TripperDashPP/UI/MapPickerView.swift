@@ -175,6 +175,23 @@ struct MapPickerView: View {
         status.plannedRoute?.isComputed == true && status.recomputingLegs.isEmpty
     }
 
+    /// The picker (browsing or planning) is on screen: the one condition for
+    /// its own location slot. Outside `body`, like `autoStartRouteReady`.
+    private var wantsPickerLocation: Bool { scenePhase == .active && mode == .picking }
+
+    /// The only place that takes or releases `locationToken`. It used to be
+    /// taken in the planner too but released only by the browsing map, so
+    /// full-power GPS ran through the ride and on after it. A ride, a connect
+    /// and a connected dash hold their own slot (`AppStatus.applyKeepAwake`).
+    private func updatePickerLocation(_ want: Bool) {
+        if want, locationToken == nil {
+            locationToken = status.locationService.start(mode: .mapping)
+        } else if !want, let token = locationToken {
+            status.locationService.stop(token: token)
+            locationToken = nil
+        }
+    }
+
     // `body` in two parts: as one expression it ran into the type checker's time limit.
     private var screen: some View {
         VStack(spacing: 0) {
@@ -346,21 +363,9 @@ struct MapPickerView: View {
 
     var body: some View {
         screen
+        .onChange(of: wantsPickerLocation, initial: true) { _, want in updatePickerLocation(want) }
         .onChange(of: scenePhase) { _, newPhase in
-            switch newPhase {
-            case .background, .inactive:
-                if !status.isStreaming, !status.activeNavigator.isNavigating, let token = locationToken {
-                    status.locationService.stop(token: token)
-                    locationToken = nil
-                }
-            case .active:
-                if mode == .picking, locationToken == nil {
-                    locationToken = status.locationService.start(mode: .mapping)
-                }
-                Task { await GoogleMaps.resolveKey() }   // no-op once it has the key
-            @unknown default:
-                break
-            }
+            if newPhase == .active { Task { await GoogleMaps.resolveKey() } }   // no-op once it has the key
         }
         .onChange(of: status.bikeLink.state) { _, newState in
             handleLinkStateForAutoStart(newState)
@@ -589,17 +594,6 @@ struct MapPickerView: View {
         ZStack(alignment: .top) {
             homeMap
             .ignoresSafeArea(edges: .horizontal)
-            .onAppear {
-                if locationToken == nil {
-                    locationToken = status.locationService.start(mode: .mapping)
-                }
-            }
-            .onDisappear {
-                if let token = locationToken {
-                    status.locationService.stop(token: token)
-                    locationToken = nil
-                }
-            }
 
             VStack(spacing: 10) {
                 searchPill

@@ -15,9 +15,12 @@
 //    • Totals accumulate across back-to-back rides — arriving and then
 //      planning a fresh route KEEPS folding onto the same numbers, so a
 //      multi-leg day reads as one ride.
-//    • Totals are held frozen on screen once streaming stops (`end()`)
+//    • Totals are held frozen on screen once the ride stops (`end()`)
 //      until the rider streams again (a new route) or the session ends.
 //      Arrival keeps the stream up (free ride), so totals keep folding.
+//    • A dash link drop mid-ride is not the end of the ride: folding goes
+//      on (`linkDropped()`, fixes at riding speed only) until the link is
+//      back, the rider stops, or the reconnect gives up.
 //    • The LIVE accumulator is in-memory. To survive the stop→sleep→
 //      kill cycle (iOS suspends and then terminates the app once the
 //      streaming wakelock drops), the LAST ride summary is
@@ -77,6 +80,9 @@ final class RideStatsService {
     /// new ride doesn't fold onto last time's totals. Cleared by `begin()`.
     private var restoredFromDisk = false
 
+    /// The dash link is down mid-ride (`linkDropped()`), until `begin()`.
+    private var linkDown = false
+
     init(location: LocationService, defaults: UserDefaults = .standard,
          history: RideHistoryStore? = nil) {
         self.location = location
@@ -99,6 +105,7 @@ final class RideStatsService {
     /// (`restoredFromDisk`), they belong to a PREVIOUS app session and must
     /// NOT be continued — zero them first so the new ride starts clean.
     func begin() {
+        linkDown = false   // also when the link is back on a ride still running
         guard state != .running else { return }
         if restoredFromDisk {
             // The on-screen numbers are last session's ride, shown for
@@ -122,6 +129,20 @@ final class RideStatsService {
         guard state == .running else { return }
         state = .paused
         persistLastRide()
+    }
+
+    /// The dash link dropped but the ride is on: keep folding, and save what
+    /// there is (without waiting; the app stays awake for the ride).
+    /// Only fixes at riding speed count until `begin()`: a drop is just as
+    /// often the bike switched off, and the walk to the till (or home, until
+    /// the reconnect gives up) is not part of the ride. The next riding fix
+    /// bridges what was left out, like any signal gap.
+    // ponytail: a crawl under ~11 km/h during an outage loses its moving
+    // time and is a straight line on the track.
+    func linkDropped() {
+        guard state == .running else { return }
+        linkDown = true
+        persistLastRide(background: true)
     }
 
     /// Resume folding after a pause.
@@ -165,11 +186,11 @@ final class RideStatsService {
         removePersistedRide()
     }
 
-    /// Streaming stopped — drop the subscription, keep totals on screen.
+    /// The ride stopped — drop the subscription, keep totals on screen.
     /// The frozen numbers stay visible (via the post-arrival panel) until
     /// the next ride resumes folding or reset() ends the session. Persists
-    /// the summary so it survives the stop→sleep→kill cycle: this runs at
-    /// the stream teardown, before iOS can terminate the backgrounded app.
+    /// the summary so it survives the stop→sleep→kill cycle: this runs when
+    /// the ride stops, before iOS can terminate the backgrounded app.
     func end() {
         sub = nil
         if state == .running { state = .paused }
@@ -239,7 +260,7 @@ final class RideStatsService {
     // MARK: - Fold
 
     private func ingest(_ fix: Fix) {
-        guard state == .running else { return }
+        guard state == .running, !linkDown || fix.isRiding else { return }
         let before = stats.trackPoints.count
         stats = stats.folding(fix)
         let count = stats.trackPoints.count

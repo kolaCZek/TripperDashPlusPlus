@@ -111,3 +111,84 @@ struct RideStatsPersistenceTests {
         #expect(svc2.stats.startedAt == nil)
     }
 }
+
+/// The dash link drops mid-ride: the trip goes on, and it is one ride. Plus
+/// the location slot that keeps the fixes precise meanwhile.
+@MainActor
+struct LinkDropRideTests {
+
+    /// Second `t` of a ride east at ~14 m/s.
+    private func gpsFix(_ t: Int, speed: Double = 14, accuracy: Double = 5) -> CLLocation {
+        CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: 50, longitude: 14 + Double(t) * 0.0002),
+            altitude: 100, horizontalAccuracy: accuracy, verticalAccuracy: 5,
+            course: 90, speed: speed, timestamp: Date(timeIntervalSinceNow: Double(t) - 3600))
+    }
+
+    private func service(_ gps: LocationService) -> (RideStatsService, RideHistoryStore) {
+        let history = RideHistoryStore(directory: FileManager.default.temporaryDirectory
+            .appending(path: "linkdrop-\(UUID().uuidString)", directoryHint: .isDirectory))
+        let suite = UserDefaults(suiteName: "test.linkdrop.\(UUID().uuidString)")!
+        return (RideStatsService(location: gps, defaults: suite, history: history), history)
+    }
+
+    @Test func aLinkDropNeitherLosesNorDoublesTheRide() {
+        let gps = LocationService()
+        let (svc, history) = service(gps)
+        let fixes: [CLLocation] = (0..<60).map { gpsFix($0) }
+        var whole = RideStats()
+        for f in fixes { whole = whole.folding(Fix(f)) }
+
+        svc.begin()
+        for (i, f) in fixes.enumerated() {
+            if i == 20 { svc.linkDropped() }
+            if i == 40 { svc.begin() }          // the stream is back
+            gps.injectSimulated(f)
+        }
+        svc.end()
+        gps.injectSimulated(gpsFix(60))         // after Stop: not the ride
+
+        #expect(svc.stats == whole)
+        #expect(svc.state == .paused)
+        #expect(history.rides.count == 1)
+    }
+
+    @Test func walkingOffWithTheBikeOffIsNotTheRide() {
+        let gps = LocationService()
+        let (svc, _) = service(gps)
+        svc.begin()
+        for t in 0..<20 { gps.injectSimulated(gpsFix(t)) }
+        let ridden = svc.stats
+        #expect(ridden.trackPoints.count == 20)
+
+        svc.linkDropped()
+        for t in 20..<200 { gps.injectSimulated(gpsFix(t, speed: 1.4)) }
+        #expect(svc.stats == ridden)
+        #expect(svc.state == .running)
+
+        svc.begin()                             // bike and link back: every fix counts again
+        gps.injectSimulated(gpsFix(200, speed: 1.4))
+        #expect(svc.stats.trackPoints.count == 21)
+    }
+
+    @Test func aRidingFixIsFastAndAccurate() {
+        #expect(Fix(gpsFix(0)).isRiding)
+        #expect(!Fix(gpsFix(0, speed: 1.4)).isRiding)
+        #expect(!Fix(gpsFix(0, speed: -1)).isRiding)
+        #expect(!Fix(gpsFix(0, accuracy: 120)).isRiding)
+        #expect(!Fix(gpsFix(0, accuracy: -1)).isRiding)
+    }
+
+    @Test func aSlotChangesItsModeInPlace() {
+        let gps = LocationService()
+        let ride = gps.start(mode: .wakelock)
+        #expect(gps.currentMode == .wakelock)
+        gps.setMode(.mapping, token: ride)
+        #expect(gps.currentMode == .mapping)
+        gps.setMode(.wakelock, token: ride)
+        #expect(gps.currentMode == .wakelock)
+        gps.stop(token: ride)
+        gps.setMode(.mapping, token: ride)      // a released slot stays released
+        #expect(gps.currentMode == .wakelock)
+    }
+}

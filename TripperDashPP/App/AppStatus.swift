@@ -115,6 +115,7 @@ final class AppStatus {
         // tap renews the budget like the shortcut wake does.
         let rejoin = bikeLink.state == .reconnecting
         let joining: BikeLink.LinkState = rejoin ? .reconnecting : .connecting
+        if !rejoin { limitConnectHold() }
         if rejoin {
             connectLog.info("Hand Connect mid-reconnect — joining \(bike.ssid, privacy: .public), then retry now")
             rejoinFailure = nil
@@ -454,11 +455,13 @@ final class AppStatus {
                     self.shortcutConnect = false
                     self.handConnect = false
                     self.handSession = false
+                    self.endConnectHold()
                 case .connected:
                     // Not when the connect resumed a ride already running.
                     if self.handConnect && !self.hasStreamingIntent { self.handSession = true }
                     self.handConnect = false
                     self.shortcutConnect = false
+                    self.endConnectHold()
                     if self.pendingRideRequest == .freeRide {
                         self.pendingRideRequest = nil
                         if !self.rideActive && self.plannedRoute == nil { await self.startFreeRide() }
@@ -732,7 +735,7 @@ final class AppStatus {
             voiceNavigator.stop()
             mapViewSource.stop()
             demoDashModel.clear()
-            rideStats.end()
+            endOrHoldRideStats()
             metrics = .zero
             applyKeepAwake()
             return
@@ -754,12 +757,20 @@ final class AppStatus {
         Task { await link.sendNavStop() }
         streamer?.stop()
         streamer = nil
-        rideStats.end()   // drop the fix subscription; totals stay on screen
+        endOrHoldRideStats()
         // mapViewSource is intentionally NOT released — its tile cache
         // should survive stop/start cycles so the next ride doesn't have
         // to re-bake.
         metrics = .zero
         applyKeepAwake()
+    }
+
+    /// The stream went down. With the ride still on it was the link: the
+    /// trip computer goes on (`observeStreamingIntent` ends it if the rider
+    /// stops or arrives before the link is back). Every stop path clears the
+    /// ride intent before it stops the stream.
+    private func endOrHoldRideStats() {
+        if hasStreamingIntent { rideStats.linkDropped() } else { rideStats.end() }
     }
 
     // MARK: - Free ride (map projection without a planned route)
@@ -963,6 +974,7 @@ final class AppStatus {
                 self?.updateTrackBackLine(near: fix.coordinate)
                 self?.mapViewSource.extendTileCache(near: fix.coordinate)   // a track's corridor
                 self?.maybeUpdateMapStyle(fix)   // Auto: `navigatorIngest` does it while navigating
+                self?.keepReconnectingWhileRiding(fix)
             }
         }
     }
@@ -1144,9 +1156,13 @@ final class AppStatus {
     ///      its music controls and phone-status cards keep working with the
     ///      phone locked; or the link is up, reconnecting or coming up for a
     ///      wanted ride (streaming, `hasStreamingIntent`, `pendingRideRequest`,
-    ///      `pendingFollowTrack`) or a shortcut's own connect (`shortcutConnect`). Otherwise we'd be
+    ///      `pendingFollowTrack`), or a connect is running (`handConnect`,
+    ///      `shortcutConnect`; for `connectHoldSeconds` at most). Otherwise we'd be
     ///      shoving UDP into a black hole and holding the app alive for no
     ///      reason.
+    /// While a ride is on it asks for precise fixes too: with the link down
+    /// `MapViewSource` has let go of its slot, and the phone's navigation and
+    /// the trip computer live on this one.
     private func applyKeepAwake() {
         // `isStreaming` alone is the WRONG gate here, and it caused a
         // self-sustaining deadlock in the field (log 1/9/2026):
@@ -1183,7 +1199,9 @@ final class AppStatus {
         // runs through these: a phone pocketed meanwhile was suspended
         // mid-handshake and the ride never started. A pending request holds
         // it on to the ride's start (a navigation's clears when it runs).
-        let linkComingUp = bikeLink.state == .connecting || bikeLink.state == .handshaking
+        // Bounded, see `connectHoldSeconds`.
+        let connecting = bikeLink.state == .connecting || bikeLink.state == .handshaking
+        let linkComingUp = connecting && !connectHoldExpired
         let rideWanted = isStreaming || hasStreamingIntent || pendingRideRequest != nil || pendingFollowTrack != nil
         // A real dash connected without a ride is held too (#286): a locked
         // phone is suspended within seconds and the dash drops, taking its
@@ -1197,15 +1215,21 @@ final class AppStatus {
         let shouldRun = keepAwakeWhileStreaming
             && (idleDashUp
                 || (rideWanted && (linkWorthStayingAwakeFor || linkComingUp))
+                // The rider tapped Connect and pocketed the phone. Taken on
+                // `.connecting`, still in the foreground, as While Using needs.
+                || (handConnect && linkComingUp)
                 || (shortcutConnect && (linkComingUp || bikeLink.state == .reconnecting)))
         // The audio session follows the wakelock EDGES, not every call: a
         // re-assert here would run `setCategory` without `.duckOthers` and
         // un-duck music mid-prompt (e.g. the arrival prompt, spoken just
         // before the intent observer lands here).
         if shouldRun {
+            let mode: LocationMode = hasStreamingIntent ? .mapping : .wakelock
             if wakelockToken == nil {
-                wakelockToken = locationService.start(mode: .wakelock)
+                wakelockToken = locationService.start(mode: mode)
                 voiceNavigator.startSession()
+            } else if let held = wakelockToken {
+                locationService.setMode(mode, token: held)
             }
             // Screen kept on only for a ride (as before): an idle connected
             // app in the foreground still auto-locks.
@@ -1949,6 +1973,32 @@ final class AppStatus {
     /// A connect the rider started (`connect(to:)` not from a shortcut);
     /// a reconnect after a drop isn't one.
     @ObservationIgnored private var handConnect = false
+    /// How long one connect may hold the wakelock. Longer than
+    /// the slowest connect that still succeeds (~150 s: a 15 s Wi-Fi join,
+    /// then a shortcut's 8 tries of up to 15 s with 2 s between). Past it only
+    /// something that never returns is left, e.g. a system "Join Wi-Fi?"
+    /// dialog on a locked phone, and that must not keep the GPS on. The
+    /// attempt itself goes on once the rider opens the app.
+    static let connectHoldSeconds: TimeInterval = 180
+    @ObservationIgnored private var connectHoldTask: Task<Void, Never>?
+    @ObservationIgnored private var connectHoldExpired = false
+
+    private func limitConnectHold() {
+        endConnectHold()
+        connectHoldTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Self.connectHoldSeconds))
+            guard !Task.isCancelled, let self else { return }
+            connectLog.notice("Still connecting after \(Int(Self.connectHoldSeconds), privacy: .public) s — no longer keeping the phone awake for it")
+            self.connectHoldExpired = true
+            self.applyKeepAwake()
+        }
+    }
+
+    private func endConnectHold() {
+        connectHoldTask?.cancel()
+        connectHoldTask = nil
+        connectHoldExpired = false
+    }
     /// No answer from the dash for this long on a `.connected` link: the app
     /// was suspended and the dash rebooted meanwhile (worst healthy RX gap
     /// measured: 3.5 s; the heartbeat drops it after ~10 s of silence anyway).
@@ -2510,6 +2560,11 @@ final class AppStatus {
                     self.handSession = true
                 }
                 self.hadStreamingIntent = self.hasStreamingIntent
+                // Stopped or arrived while the link was down: there is no
+                // stream teardown left to end the trip computer.
+                if !self.hasStreamingIntent, !self.isStreaming, self.rideStats.state == .running {
+                    self.rideStats.end()
+                }
                 self.applyKeepAwake()
                 self.observeStreamingIntent()
             }
@@ -2711,10 +2766,23 @@ final class AppStatus {
         // navigating with the toggle on; otherwise the
         // pill is cleared so a stale warning doesn't linger.
         refreshWeather(at: fix.coordinate)
+        keepReconnectingWhileRiding(fix)
         Task { @MainActor in
             await activeNavigator.ingest(fix: fix)
         }
     }
+
+    /// The dash is gone but the bike rides on: count the reconnect budget
+    /// from the last fix at riding speed, not from the drop. Giving up ends
+    /// the wakelock and the trip, and that must not happen on the road. A
+    /// parked bike (or a rider walking off) still ends 30 min after the ride.
+    private func keepReconnectingWhileRiding(_ fix: Fix) {
+        guard bikeLink.state == .reconnecting, hasStreamingIntent, fix.isRiding,
+              fix.timestamp.timeIntervalSince(budgetRenewedAt) >= 60 else { return }
+        budgetRenewedAt = fix.timestamp
+        bikeLink.renewReconnectBudget()
+    }
+    @ObservationIgnored private var budgetRenewedAt = Date.distantPast
 
     /// Poll the weather service (throttled) and push the result into the
     /// renderer's weather pill. No-op + cleared pill when the rider has
