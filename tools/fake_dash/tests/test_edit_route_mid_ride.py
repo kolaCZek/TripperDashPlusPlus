@@ -104,7 +104,7 @@ def test_apply_installs_via_replace_plan_and_never_ends_the_ride():
 
 def test_replace_plan_reseeds_fires_hook_and_keeps_the_ride():
     nav = _src(NAV)
-    body = decl_body(nav, "func replacePlan(_ newPlan: PlannedRoute) async -> Bool")
+    body = decl_body(nav, "func replacePlan(_ newPlan: PlannedRoute")
     assert "guard isNavigating" in body
     assert "self.currentLegIndex = 0" in body
     assert "seed(route: route, destination: destWp.asDestination)" in body
@@ -182,7 +182,7 @@ def test_live_activity_retitles_after_a_destination_edit():
     assert widget.count(fallback) == 2
     assert widget.count("context.attributes.destinationName") == 2   # no bare use left
     nav = _src(NAV)
-    replace = decl_body(nav, "func replacePlan(_ newPlan: PlannedRoute) async -> Bool")
+    replace = decl_body(nav, "func replacePlan(_ newPlan: PlannedRoute")
     retitle = "self.editedDestinationName = newFinal.name"
     assert retitle in replace
     # Compared against the OLD final stop, so an unchanged one keeps the title.

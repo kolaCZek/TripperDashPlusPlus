@@ -178,6 +178,11 @@ final class SavedRoutesStore {
                 // First time round: written by a launch that didn't finish,
                 // perhaps edited since. Later: edited by the older build.
                 guard copy != nil, here != old else { continue }
+                // Brought in by a launch that then failed to write the marker.
+                guard !routes.contains(where: {
+                    $0.id != old.id && $0.name == old.name && $0.kind == old.kind
+                        && $0.points == old.points && $0.createdAt == old.createdAt
+                }) else { continue }
                 route = SavedRoute(id: UUID(), name: old.name, kind: old.kind, points: old.points,
                                    totalDistanceMeters: old.totalDistanceMeters, segmentStarts: old.segmentStarts,
                                    sourceFilename: old.sourceFilename, createdAt: old.createdAt)

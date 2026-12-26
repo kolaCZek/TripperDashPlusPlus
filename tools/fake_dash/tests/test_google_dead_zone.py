@@ -32,10 +32,10 @@ def answer(status, offline, has_token, unclear):
     return "no token" if has_token else "apple"
 
 
-def charged(status, offline, is_retry):
+def charged(status, offline, is_retry, hung=False):
     if status is None or offline or status in (NETWORK, QUOTA, KEY, NO_LOCATION):
         return False
-    return not is_retry if status == CANCELED else True
+    return not (is_retry or hung) if status == CANCELED else True
 
 
 class Guidance:
@@ -148,7 +148,7 @@ def step(gap, leg, rounds):
 
 def handover(n_legs, ask, live=lambda t: True, moved=lambda t: False):
     """`ask(leg, t)` -> None (a route) or a gap. Returns (outcome, legs, rounds asked)."""
-    have, rounds, asked = set(), 0, 0
+    have, rounds, asked, last = set(), 0, 0, None
     waiting_to_move = False
     for t in range(1000):                    # one pass = 10 s
         if not live(t):
@@ -170,8 +170,11 @@ def handover(n_legs, ask, live=lambda t: True, moved=lambda t: False):
             return "left alone", 0, asked
         if gap is None:
             return "apple", n_legs, asked
-        rounds = rounds + 1 if gap == "noRoute" else 0
+        rounds = (rounds + 1 if leg == last else 1) if gap == "noRoute" else 0
+        last = leg if gap == "noRoute" else last
         what = step(gap, leg, rounds)
+        if what == "retry" and leg > 0:          # ride what there is, ask for the rest
+            return "partial", leg, asked
         if what == "shorten":
             return "apple", leg, asked
         waiting_to_move = what == "retryAfterMoving"
@@ -182,9 +185,14 @@ def test_a_handover_in_a_dead_zone_lands_when_signal_is_back():
     assert handover(3, lambda leg, t: "unanswered" if t < 60 else None) == ("apple", 3, 61)
 
 
-def test_a_blip_before_a_closed_road_does_not_cost_the_stops_in_between():
-    # Leg 1 fails once for lack of signal, leg 2 is closed for good.
-    assert handover(3, lambda leg, t: {1: "unanswered" if t == 0 else None, 2: "closed"}.get(leg)) == ("apple", 2, 2)
+def test_a_later_leg_without_an_answer_does_not_hold_back_the_road_to_the_next_stop():
+    assert handover(3, lambda leg, t: "unanswered" if leg == 2 else None) == ("partial", 2, 1)
+
+
+def test_no_route_is_counted_per_leg():
+    # Leg 0 has none twice, then does; leg 1's first "none" is not the third.
+    gaps = lambda leg, t: "noRoute" if (leg == 0 and t < 2) or leg == 1 else None
+    assert handover(2, gaps) == ("partial", 1, 3)
 
 
 def test_an_unroutable_first_leg_is_not_asked_for_every_ten_seconds():
@@ -229,10 +237,22 @@ def test_the_pure_rules_match_the_mirror():
     assert f"static let maxUnclearTries = {MAX_UNCLEAR}" in g
     ch = decl_body(g, "static func isCharged(")
     assert "guard let status, !offline else { return false }" in ch
-    assert "case 3, 4, 5, 9: return false" in ch and "case 6: return !isRetry" in ch
+    assert "case 3, 4, 5, 9: return false" in ch and "case 6: return !isRetry && !hung" in ch
     st = decl_body(_src("Navigation", "ActiveNavigator.swift"), "static func handoverStep(")
     assert "case .noRoute where rounds < 3: return .retry" in st
     assert "return leg > 0 ? .shorten : .retryAfterMoving" in st
+
+
+def test_the_rest_of_the_legs_is_asked_for_while_riding():
+    nav = _src("Navigation", "ActiveNavigator.swift")
+    over = decl_body(nav, "func handOverToApple()")
+    part = over[over.index("case .retry:"):over.index("case .shorten:")]
+    assert part.index("missing.leg > 0, await replacePlan(apple, allowingMissingLegs: true)") \
+        < part.index("await completeLegs(of: apple)")
+    rest = decl_body(nav, "private func completeLegs(")
+    assert "self.plan === ridden" in rest and "routeMissingLegsOnApple(" in rest
+    assert rest.index("let covered = ") < rest.index("routeMissingLegsOnApple(") < rest.index("setProgressBaseline(")
+    assert "newPlan.isComputed || allowingMissingLegs" in decl_body(nav, "func replacePlan(")
 
 
 def test_the_rider_sees_that_there_is_no_route_yet():

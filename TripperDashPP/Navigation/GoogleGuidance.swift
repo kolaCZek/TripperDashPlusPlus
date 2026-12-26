@@ -73,6 +73,7 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         let isRetry = failedTries > 0
         // By a retry the rider has ridden on: its route is new geometry.
         awaitingFirstRoute = !isRetry
+        let sentAt = ProcessInfo.processInfo.systemUptime
         let done = { @Sendable [weak self] (route: (any NavigationRouteDescription)?, error: (any Error)?) in
             let status = route?.routeStatus.rawValue
             let cause = error ?? route?.error
@@ -81,7 +82,8 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
             MainActor.assumeIsolated {   // main queue per the SDK
                 // Counted here, not in routeSet: a guidance stopped before the
                 // answer still sent the request.
-                if GoogleRouteAnswer.isCharged(status: status, offline: offline, isRetry: isRetry) {
+                let hung = ProcessInfo.processInfo.systemUptime - sentAt >= Self.retrySeconds
+                if GoogleRouteAnswer.isCharged(status: status, offline: offline, isRetry: isRetry, hung: hung) {
                     Pro.shared.charge(GoogleMaps.navigationDestinationCredits)
                 }
                 if self?.requestID == id { self?.routeSet(status, offline: offline, message) }
@@ -273,13 +275,13 @@ nonisolated enum GoogleRouteAnswer: Equatable {
     }
 
     /// Only what Google answered counts against the allowance. A canceled
-    /// request was sent, so it counts too, unless the try before it already
-    /// got no answer: then there was no signal to send it with.
-    static func isCharged(status: Int?, offline: Bool, isRetry: Bool) -> Bool {
+    /// request was sent, so it counts too, unless there was likely no signal
+    /// to send it with: the try before it got no answer, or it `hung`.
+    static func isCharged(status: Int?, offline: Bool, isRetry: Bool, hung: Bool = false) -> Bool {
         guard let status, !offline else { return false }
         switch status {
         case 3, 4, 5, 9: return false
-        case 6: return !isRetry
+        case 6: return !isRetry && !hung
         default: return true
         }
     }

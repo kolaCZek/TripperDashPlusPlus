@@ -103,6 +103,9 @@ class Library:
             if here is not None:
                 if copy is None or here == old:
                     continue
+                same = ("name", "points")
+                if any(r["id"] != old["id"] and all(r[k] == old[k] for k in same) for r in self.routes):
+                    continue
                 route = {**old, "id": str(uuid.uuid4())}
             f = self.disk.folder / f"{route['id']}.json"
             if f.exists():
@@ -226,6 +229,20 @@ def test_downgrade_and_back_loses_nothing(tmp_path, lib):
     assert back.names == ["C here", "A", "B", "D", "C there", "E"]
     assert len({r["id"] for r in back.routes}) == 6
     assert Library(d, Disk(tmp_path)).routes == back.routes
+
+
+def test_a_failed_marker_write_adds_no_second_copy(tmp_path, lib):
+    d = {"v1": _v1(lib)}
+    Library(d, Disk(tmp_path))
+    d["v1"] = _v1([{**lib[0], "name": "C there"}, *lib[1:]])      # edited in the older build
+    disk = Disk(tmp_path)
+
+    def no_marker(name, _):
+        if name == MARKER:
+            raise DiskFull
+    disk.fails = no_marker
+    for _ in range(4):
+        assert Library(d, disk).names == ["C", "A", "B", "D", "C there"]
 
 
 # --- the source does what the mirror does ---

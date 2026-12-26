@@ -79,6 +79,8 @@ nonisolated struct EncoderRecovery {
     let wanted: Bool
     /// Frames in a row that produced no picture.
     private(set) var failures = 0
+    /// Those since the last rebuild: a new session gets a second of its own.
+    private var failuresSinceTry = 0
     private var lastTry = -TimeInterval.infinity
 
     init(wanted: Bool) { self.wanted = wanted }
@@ -86,20 +88,22 @@ nonisolated struct EncoderRecovery {
     /// Returns the length of the failed run so far.
     mutating func frameFailed() -> Int {
         failures += 1
+        failuresSinceTry += 1
         return failures
     }
 
     /// Returns how many frames had failed before this one.
     mutating func frameEncoded() -> Int {
-        defer { failures = 0 }
+        defer { (failures, failuresSinceTry) = (0, 0) }
         return failures
     }
 
     /// True = try now (counts as the try).
     mutating func shouldRebuild(hasSession: Bool, sessionDied: Bool, fps: Int, now: TimeInterval) -> Bool {
-        guard wanted, !hasSession || sessionDied || failures >= fps,
+        guard wanted, !hasSession || sessionDied || failuresSinceTry >= fps,
               now - lastTry >= Self.retrySeconds else { return false }
         lastTry = now
+        failuresSinceTry = 0
         return true
     }
 }

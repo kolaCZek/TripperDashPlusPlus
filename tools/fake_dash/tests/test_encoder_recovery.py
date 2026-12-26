@@ -35,12 +35,12 @@ class Encoder:
     def __init__(self, builds, encodes=lambda t: "ok") -> None:
         self.builds, self.encodes = builds, encodes
         self.session = self.wanted = False
-        self.failures, self.last_try = 0, float("-inf")
+        self.failures, self.since_try, self.last_try = 0, 0, float("-inf")
         self.tries: list[float] = []
         self.pictures: list[float] = []
 
     def start(self, t: float) -> None:
-        self.wanted, self.failures, self.last_try = True, 0, float("-inf")
+        self.wanted, self.failures, self.since_try, self.last_try = True, 0, 0, float("-inf")
         self.build(t)
 
     def stop(self) -> None:
@@ -52,8 +52,8 @@ class Encoder:
         self.session = self.builds(t)
 
     def rebuild_if_due(self, t: float, died: bool) -> None:
-        if self.wanted and (not self.session or died or self.failures >= FPS) and t - self.last_try >= RETRY_S:
-            self.last_try = t
+        if self.wanted and (not self.session or died or self.since_try >= FPS) and t - self.last_try >= RETRY_S:
+            self.last_try, self.since_try = t, 0
             self.build(t)
 
     def encode(self, t: float) -> None:
@@ -62,10 +62,11 @@ class Encoder:
             return
         result = self.encodes(t)
         if result == "ok":
-            self.failures = 0
+            self.failures = self.since_try = 0
             self.pictures.append(t)
             return
         self.failures += 1
+        self.since_try += 1
         if result == "dead":
             self.rebuild_if_due(t, died=True)
 
@@ -105,6 +106,13 @@ def test_any_repeated_error_gets_a_new_session():
         assert enc.pictures[-1] == 10 - 1 / FPS
 
 
+def test_a_new_session_gets_its_own_second_before_the_next_one():
+    enc = Encoder(builds=lambda t: True, encodes=lambda t: "error" if 2 <= t < 3.25 else "ok")
+    ride(enc, 6)
+    # Rebuilt after four bad frames; the new one's single bad frame costs nothing.
+    assert len(enc.tries) == 2
+
+
 def test_a_single_bad_frame_keeps_the_session():
     enc = Encoder(builds=lambda t: True, encodes=lambda t: "error" if t == 2 else "ok")
     ride(enc, 5)
@@ -126,7 +134,7 @@ def test_swift_encoder_is_wired_like_the_mirror():
     policy = decl_body(src, "nonisolated struct EncoderRecovery")
     assert f"static let retrySeconds: TimeInterval = {RETRY_S:.0f}" in policy
     due = " ".join(decl_body(policy, "mutating func shouldRebuild(").split())
-    assert ("guard wanted, !hasSession || sessionDied || failures >= fps, "
+    assert ("guard wanted, !hasSession || sessionDied || failuresSinceTry >= fps, "
             "now - lastTry >= Self.retrySeconds else { return false }") in due
 
     enc = decl_body(src, "func encode(pixelBuffer: CVPixelBuffer")

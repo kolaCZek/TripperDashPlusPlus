@@ -226,6 +226,18 @@ struct GoogleMapsTests {
         // Canceled: sent and dropped by us, unless there was no signal to send it with.
         #expect(GoogleRouteAnswer.isCharged(status: 6, offline: false, isRetry: false))
         #expect(!GoogleRouteAnswer.isCharged(status: 6, offline: false, isRetry: true))
+        #expect(!GoogleRouteAnswer.isCharged(status: 6, offline: false, isRetry: false, hung: true))
+        #expect(GoogleRouteAnswer.isCharged(status: 1, offline: false, isRetry: false, hung: true))
+    }
+
+    @Test func noRouteIsCountedPerLeg() {
+        var rounds = ActiveNavigator.NoRouteRounds()
+        let first = rounds.note(.noRoute, leg: 0)
+        let second = rounds.note(.noRoute, leg: 0)
+        let otherLeg = rounds.note(.noRoute, leg: 1)
+        let silence = rounds.note(.unanswered, leg: 1)
+        let again = rounds.note(.noRoute, leg: 1)
+        #expect([first, second, otherLeg, silence, again] == [1, 2, 1, 0, 1])
     }
 
     @Test func iosNetworkErrorIsFoundUnderTheSdksOwn() {

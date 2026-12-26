@@ -703,6 +703,21 @@ struct SavedRoutesStorageTests {
         #expect(launch().routes.map(\.name) == ["A", "B", "C renamed"])
     }
 
+    @Test func aMarkerThatWasNotWrittenAddsNoSecondCopy() throws {
+        let a = route("A")
+        _ = try oldBuildSaves([a])
+        _ = launch()
+        let marker = folder.appending(path: "v1-migrated.json")
+        let before = try Data(contentsOf: marker)
+        let edited = SavedRoute(id: a.id, name: "A there", kind: a.kind, points: a.points,
+                                totalDistanceMeters: a.totalDistanceMeters, createdAt: a.createdAt)
+        _ = try oldBuildSaves([edited])
+        _ = launch()
+        try before.write(to: marker)   // as if writing the new one had failed
+        let names = launch().routes.map(\.name)
+        #expect(names == ["A", "A there"])
+    }
+
     @Test func backFromAnOlderBuildNothingIsLost() throws {
         let library = [route("A"), route("B"), route("C")]
         _ = try oldBuildSaves(library)
