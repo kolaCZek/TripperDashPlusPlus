@@ -63,10 +63,10 @@
       <p class="rel-intro">In the TestFlight beta, not on the App Store yet. <a href="https://testflight.apple.com/join/QxnDKhMT">Join the beta</a>.</p>
       <article class="ver" aria-labelledby="v2-0-0">
         <h3 id="v2-0-0">2.0.0</h3>
-        <p class="when">TestFlight builds 1–2, 24–26 Dec 2026</p>
+        <p class="when">TestFlight builds 1–3, 24–26 Dec 2026</p>
       <h4>✨ New</h4>
       <ul>
-        <li><strong>Google Maps with TripperDash++ Pro.</strong> A new subscription, monthly or yearly, whose only perk is the Google Maps engine: pick <em>Google</em> under <em>Maps</em> in Settings and search, routes, turn-by-turn and every map in the app come from Google Maps. Apple Maps and everything else stay free. Google charges for every search, route and navigation, so Pro includes a fair-use allowance (about 12 rides a month to one destination; a GPX track counts like a ride with up to 10 stops); when it runs out, the app tells you, uses Apple Maps until the allowance resets (the date is under the Maps switch in Settings) and then switches back to Google by itself (unless you picked Apple yourself); when Google Maps itself isn’t available, Apple Maps takes over the same way for about half an hour, and a ride Google won’t start goes on with Apple Maps; a ride already on Google finishes on Google but can’t be changed once the allowance is used up. The allowance used and when it resets are under the Maps switch in Settings. The first time, the app shows Google’s terms to accept. The switch can’t be changed during a ride.</li>
+        <li><strong>Google Maps with TripperDash++ Pro.</strong> A new subscription, monthly or yearly, whose only perk is the Google Maps engine: pick <em>Google</em> under <em>Maps</em> in Settings and search, routes, turn-by-turn and every map in the app come from Google Maps. Apple Maps and everything else stay free. Google charges for every search, route and navigation, so Pro includes a fair-use allowance (about 12 rides a month to one destination; a GPX track counts like a ride with up to 10 stops); when it runs out, the app tells you, uses Apple Maps until the allowance resets (the date is under the Maps switch in Settings) and then switches back to Google by itself (unless you picked Apple yourself); when Google Maps itself isn’t available, Apple Maps takes over the same way for about half an hour, and a ride Google can’t route goes on with Apple Maps (with no signal the app keeps asking Google, and the dash shows that there is no route yet); a ride already on Google finishes on Google but can’t be changed once the allowance is used up. The allowance used and when it resets are under the Maps switch in Settings. The first time, the app shows Google’s terms to accept. The switch can’t be changed during a ride.</li>
         <li><strong>Motorcycle routes.</strong> Where Google Maps offers two-wheeler routes (for example in India), routes are planned for a motorcycle; elsewhere they are car routes, as with Apple Maps. Up to three alternatives per leg, with traffic. <em>Avoid tolls</em> drops toll routes unless there is no other way; <em>Avoid highways</em> is passed to Google as a preference, Google can’t tell which routes use one.</li>
         <li><strong>Search with Google.</strong> Places, addresses and points of interest from Google Maps, with suggestions as you type. Shared place names (Siri, Shortcuts, shared links without coordinates) are looked up in Google Maps too.</li>
         <li><strong>Turn-by-turn from Google.</strong> Google guides the ride, reroutes you when you leave the route and gives the roundabout exit number. The dash, the phone screen, the Lock Screen and the voice show and speak the same as with Apple Maps, and the voice keeps your language from Settings → Navigation → Voice.</li>
@@ -76,11 +76,20 @@
       <h4>🧭 Navigation</h4>
       <ul>
         <li><strong>Shared links that don’t open.</strong> When a short map link (such as maps.app.goo.gl) can’t be reached and came without a place name, the app now names the address that failed, within seconds if the connection fails at once. With a name, it searches for the name. Either way the reason is in the log.</li>
+        <li><strong>Fixed:</strong> turns could disappear from the dash and the voice on roads with tight switchbacks. The distance to the next turn now follows the road instead of a straight line.</li>
+        <li><strong>Fixed:</strong> with Google Maps, reaching a stop without signal could leave the rest of the ride without turn instructions.</li>
+        <li><strong>Fixed:</strong> the app could crash when you deleted or moved a stop while the route was still being calculated.</li>
+        <li><strong>Fixed:</strong> <em>Exit</em> on the dash now ends a free ride too.</li>
       </ul>
       <h4>🗺️ Map</h4>
       <ul>
         <li><strong>The dash map stays OpenStreetMap,</strong> with its offline tiles, as do speed limits, speed cameras and road hazards. With Google Maps, the route and the turns drawn on it come from Google.</li>
         <li><strong>Long GPX tracks with Google Maps</strong> are navigated through up to 10 of their points (40 with Apple Maps), because Google charges for every leg. The saved track keeps every point, and <em>Follow track</em> rides all of them.</li>
+        <li><strong>Fixed:</strong> the map on the dash could freeze for the rest of a ride after the phone’s video encoder failed, for example when the screen locked.</li>
+      </ul>
+      <h4>💾 Saved routes</h4>
+      <ul>
+        <li><strong>A sturdier route library.</strong> Each saved route is now kept in its own file, so long tracks fit and one damaged route can’t empty the list. Your routes move over on the first start.</li>
       </ul>
       </article>
     </section>

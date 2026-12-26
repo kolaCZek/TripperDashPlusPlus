@@ -137,12 +137,7 @@ final class RtpStreamer {
         encoder.onNAL = { @Sendable nal in
             queue.async { pipe.handle(nal) }
         }
-        do {
-            try encoder.start()
-        } catch {
-            fail(reason: "Encoder start failed: \(error)")
-            return
-        }
+        encoder.start()
 
         // 3. Source → encoder. Callback thread is the source's choice
         //    (MapViewSource: main actor); encoder serialises onto its own
@@ -182,8 +177,8 @@ final class RtpStreamer {
         case .ready:
             log.info("UDP connection ready (\(self.bikeHost, privacy: .public):\(self.bikePort))")
         case .failed(let err):
-            // Transport only (not an encoder that won't start, which would
-            // reconnect in a loop). Not for a stream we stopped ourselves.
+            // Transport only (the encoder retries by itself, a reconnect
+            // wouldn't help it). Not for a stream we stopped ourselves.
             if state != .idle { bikeLink?.reportStreamFailed() }
             fail(reason: "UDP failed: \(err.localizedDescription)")
         case .waiting(let err):

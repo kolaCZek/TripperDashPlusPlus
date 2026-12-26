@@ -12,8 +12,19 @@
 
 import CoreLocation
 import Foundation
+import MapKit
 import Testing
 @testable import TripperDashPP
+
+/// A folder of its own: the default one is the app's real library.
+private func newFolder() -> URL {
+    FileManager.default.temporaryDirectory.appending(path: "routes-\(UUID().uuidString)", directoryHint: .notDirectory)
+}
+
+@MainActor
+private func emptyStore() -> SavedRoutesStore {
+    SavedRoutesStore(defaults: UserDefaults(suiteName: "test.routes.\(UUID().uuidString)")!, directory: newFolder())
+}
 
 @MainActor
 struct SavedRouteFromPlanTests {
@@ -67,7 +78,7 @@ struct SavedRouteFromPlanTests {
     }
 
     @Test func replaceKeepsIdAndCreatedAt() throws {
-        let store = SavedRoutesStore(defaults: UserDefaults(suiteName: "test.routes.\(UUID().uuidString)")!)
+        let store = emptyStore()
         let first = try #require(SavedRoute.fromPlan([stop("Kokořín", 50.4330, 14.5780)],
                                                      roadDistanceMeters: nil,
                                                      now: Date(timeIntervalSince1970: 1_000)))
@@ -83,7 +94,7 @@ struct SavedRouteFromPlanTests {
     }
 
     @Test func roadDistanceIsWrittenOnlyForTheRoutedPoints() throws {
-        let store = SavedRoutesStore(defaults: UserDefaults(suiteName: "test.routes.\(UUID().uuidString)")!)
+        let store = emptyStore()
         let route = try #require(SavedRoute.fromPlan(
             [stop("Mělník", 50.3505, 14.4741), stop("Kokořín", 50.4330, 14.5780)],
             roadDistanceMeters: nil))
@@ -102,7 +113,7 @@ struct SavedRouteFromPlanTests {
     }
 
     @Test func plannerSaveUsesTheRidersNameOrFallsBack() throws {
-        let store = SavedRoutesStore(defaults: UserDefaults(suiteName: "test.routes.\(UUID().uuidString)")!)
+        let store = emptyStore()
         let route = try #require(SavedRoute.fromPlan(
             [stop("Mělník", 50.3505, 14.4741), stop("Kokořín", 50.4330, 14.5780)],
             roadDistanceMeters: nil, now: Date(timeIntervalSince1970: 1_000)))
@@ -128,7 +139,7 @@ struct SavedRouteFromPlanTests {
     }
 
     @Test func unchangedLongAutomaticNameIsKeptWhole() throws {
-        let store = SavedRoutesStore(defaults: UserDefaults(suiteName: "test.routes.\(UUID().uuidString)")!)
+        let store = emptyStore()
         let route = try #require(SavedRoute.fromPlan(
             [stop("Parkoviště u Státního hradu Kokořín, Kokořínský Důl", 50.4330, 14.5780),
              stop("Rozhledna na vrchu Vlhošť, Holany", 50.5580, 14.4180)],
@@ -142,7 +153,7 @@ struct SavedRouteFromPlanTests {
     }
 
     @Test func automaticNameWithAStrayBlankStaysAutomatic() throws {
-        let store = SavedRoutesStore(defaults: UserDefaults(suiteName: "test.routes.\(UUID().uuidString)")!)
+        let store = emptyStore()
         // A stop label with a trailing blank (MKMapItem / shared link): the
         // prompt's text is trimmed, but it's still the automatic name.
         let route = try #require(SavedRoute.fromPlan(
@@ -424,7 +435,7 @@ struct GPXImportDistanceTests {
             <trk><trkseg>\(pt(50.0, 14.0))\(pt(50.0, 14.01))</trkseg>\
             <trkseg>\(pt(50.1, 14.0))\(pt(50.1, 14.01))</trkseg></trk>
             """), filename: "gap.gpx")
-        let store = SavedRoutesStore(defaults: UserDefaults(suiteName: "test.routes.\(UUID().uuidString)")!)
+        let store = emptyStore()
         store.add(r)
         #expect(store.route(id: r.id)?.segmentStarts == [2])
         // Indices no longer match the edited list, so they must not survive.
@@ -441,5 +452,294 @@ struct GPXImportDistanceTests {
             "<rte><rtept lat=\"50.0\" lon=\"14.0\"/><rtept lat=\"50.0\" lon=\"14.01\"/><rtept lat=\"50.1\" lon=\"14.01\"/></rte>"),
             filename: nil)
         #expect(abs(rte.totalDistanceMeters - line) < 0.01)
+    }
+}
+
+/// `RoutingService.recompute` while the rider edits the stops: a deleted stop
+/// used to crash it on a stale leg index. The network is `legStub`, whose
+/// answers take the place of the wait. Python mirror:
+/// tools/fake_dash/tests/test_planning_cancel_lifecycle.py.
+@MainActor
+struct RecomputeWhileEditingTests {
+
+    private final class Asked { var legs: [String] = [] }
+
+    private let stops = ["O", "A", "B", "C", "D"].enumerated().map { i, name in
+        Waypoint(name: name, coordinate: CLLocationCoordinate2D(latitude: 50 + Double(i) / 10, longitude: 14))
+    }
+
+    private static func road(_ meters: Double) -> [RouteOption] {
+        [RouteOption(index: 0, google: GoogleRoute(coordinates: [], distance: meters, duration: 60,
+                                                   description: "", warnings: [], hasTolls: false))]
+    }
+
+    private let noFilters = RoutePreferences(avoidHighways: false, avoidTolls: false)
+
+    @Test func deletingAStopKeepsTheOtherLegs() async throws {
+        let plan = PlannedRoute(waypoints: stops)
+        let b = stops[2].id
+        let asked = Asked()
+        let routing = RoutingService()
+        routing.legStub = { from, to in
+            asked.legs.append((from?.name ?? "") + to.name)
+            if asked.legs.count == 1 { plan.removeWaypoint(id: b) }
+            return Self.road(Double(asked.legs.count))
+        }
+        try await routing.recompute(plan, dirtyLegIndices: plan.allLegIndices, preferences: noFilters)
+        #expect(asked.legs == ["OA", "CD"])   // AC belongs to the delete's own request
+        #expect(plan.legs.map { $0.selected?.distanceMeters } == [1, nil, 2])
+    }
+
+    @Test func aReplyNeverLandsOnAnotherLegAndErrorsAreNumberedAsShown() async throws {
+        let plan = PlannedRoute(waypoints: stops)
+        let extra = Waypoint(name: "X", coordinate: CLLocationCoordinate2D(latitude: 50.05, longitude: 14))
+        let asked = Asked()
+        let routing = RoutingService()
+        routing.legStub = { _, to in
+            asked.legs.append(to.name)
+            guard asked.legs.count == 1 else { throw RoutingError.timedOut(seconds: 1) }
+            plan.addWaypoint(extra, at: 1)   // splits the leg being routed
+            return Self.road(1)
+        }
+        do {
+            try await routing.recompute(plan, dirtyLegIndices: plan.allLegIndices, preferences: noFilters)
+            Issue.record("the timeout was not reported")
+        } catch RoutingError.legComputationFailed(let legs) {
+            #expect(legs == [2, 3, 4])   // AB, BC, CD with X in the list
+        }
+        #expect(plan.legs.allSatisfy { !$0.isComputed })
+        #expect(asked.legs == ["A", "B"])
+    }
+
+    @Test func aLegEditedAwayTakesItsErrorAlong() async throws {
+        let plan = PlannedRoute(waypoints: stops)
+        let d = stops[4].id
+        let routing = RoutingService()
+        routing.legStub = { _, _ in
+            plan.removeWaypoint(id: d)
+            throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: "NH 1")
+        }
+        try await routing.recompute(plan, dirtyLegIndices: [3], preferences: noFilters)
+        #expect(plan.legs.count == 3)
+    }
+}
+
+/// `RoutingService.routeMissingLegsOnApple`: which leg a handover from Google
+/// is stuck on, and why. Python mirror: tools/fake_dash/tests/test_google_dead_zone.py.
+@MainActor
+struct RouteMissingLegsOnAppleTests {
+
+    private final class Asked { var legs: [String] = [] }
+
+    private let plan = PlannedRoute(waypoints: ["O", "A", "B", "C"].enumerated().map { i, name in
+        Waypoint(name: name, coordinate: CLLocationCoordinate2D(latitude: 50 + Double(i) / 10, longitude: 14))
+    })
+    private let noFilters = RoutePreferences(avoidHighways: false, avoidTolls: false)
+
+    private static func road() -> [RouteOption] {
+        [RouteOption(index: 0, google: GoogleRoute(coordinates: [], distance: 1, duration: 60,
+                                                   description: "", warnings: [], hasTolls: false))]
+    }
+
+    @Test func stopsAtTheFirstGapAndAsksOnlyForWhatIsMissing() async {
+        let asked = Asked()
+        let routing = RoutingService()
+        // No signal for the second leg; the third would be a closed road.
+        routing.legStub = { _, to in
+            asked.legs.append(to.name)
+            if to.name == "B" { throw URLError(.notConnectedToInternet) }
+            if to.name == "C" { throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: "NH 1") }
+            return Self.road()
+        }
+        let first = await routing.routeMissingLegsOnApple(plan, preferences: noFilters, timeout: 5, isStillLive: { true })
+        #expect(first?.leg == 1)
+        #expect(first?.gap == .unanswered)
+        #expect(asked.legs == ["A", "B"])
+        // Signal back: the leg that has a route isn't asked for again.
+        asked.legs = []
+        routing.legStub = { _, to in
+            asked.legs.append(to.name)
+            if to.name == "C" { throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: "NH 1") }
+            return Self.road()
+        }
+        let second = await routing.routeMissingLegsOnApple(plan, preferences: noFilters, timeout: 5, isStillLive: { true })
+        #expect(second?.leg == 2)
+        #expect(second?.gap == .closedToMotorcycles)
+        #expect(asked.legs == ["B", "C"])
+        routing.legStub = { _, _ in Self.road() }
+        let done = await routing.routeMissingLegsOnApple(plan, preferences: noFilters, timeout: 5, isStillLive: { true })
+        #expect(done?.leg == nil)
+        #expect(plan.isComputed)
+    }
+
+    @Test func applesOwnNoRouteIsNotADeadZone() async {
+        let routing = RoutingService()
+        routing.legStub = { _, _ in throw MKError(.directionsNotFound) }
+        let unknown = await routing.routeMissingLegsOnApple(plan, preferences: noFilters, timeout: 5, isStillLive: { true })
+        #expect(unknown?.leg == 0)
+        #expect(unknown?.gap == .noRoute)
+        routing.legStub = { _, _ in throw MKError(.serverFailure) }
+        let busy = await routing.routeMissingLegsOnApple(plan, preferences: noFilters, timeout: 5, isStillLive: { true })
+        #expect(busy?.leg == 0)
+        #expect(busy?.gap == .unanswered)
+    }
+
+    @Test func aRideThatMovedOnIsLeftAlone() async {
+        let asked = Asked()
+        let routing = RoutingService()
+        routing.legStub = { _, to in
+            asked.legs.append(to.name)
+            return Self.road()
+        }
+        let gap = await routing.routeMissingLegsOnApple(plan, preferences: noFilters, timeout: 5, isStillLive: { false })
+        #expect(gap?.leg == nil)
+        #expect(asked.legs == ["A"])
+        #expect(plan.legs.allSatisfy { !$0.isComputed })
+    }
+}
+
+/// The library on disk: one file per route, and the take-over of the single
+/// UserDefaults value that builds up to 2.0.0 (2) kept. Python mirror:
+/// tools/fake_dash/tests/test_saved_routes_migration.py.
+@MainActor
+struct SavedRoutesStorageTests {
+
+    private let v1Key = "SavedRoutesStore.v1"
+    private let defaults = UserDefaults(suiteName: "test.routes.\(UUID().uuidString)")!
+    private let folder = newFolder()
+
+    private func launch() -> SavedRoutesStore { SavedRoutesStore(defaults: defaults, directory: folder) }
+
+    private func route(_ name: String, day: Double = 0, points: Int = 2) -> SavedRoute {
+        SavedRoute(name: name, kind: .track,
+                   points: (0..<points).map { RoutePoint(latitude: 50 + Double($0) / 1e5, longitude: 14.123456789) },
+                   totalDistanceMeters: 1234.5678,
+                   createdAt: Date(timeIntervalSince1970: 1_790_000_000.123 - day * 86_400))
+    }
+
+    private func oldBuildSaves(_ routes: [SavedRoute]) throws -> Data {
+        let data = try JSONEncoder().encode(SavedRoutesPayload(routes: routes))
+        defaults.set(data, forKey: v1Key)
+        return data
+    }
+
+    private func file(_ r: SavedRoute) -> URL { folder.appending(path: "\(r.id.uuidString).json") }
+
+    @Test func aSaveIsOnDiskWhenItReturns() {
+        let r = route("Alps", points: 60_000)
+        let store = launch()
+        store.add(r)
+        let same = launch().routes == [r]              // the app killed right here
+        #expect(same)
+        #expect(defaults.data(forKey: v1Key) == nil)   // never into UserDefaults
+        store.rename(id: r.id, to: "Dolomites")
+        #expect(launch().routes.map(\.name) == ["Dolomites"])
+        store.remove(id: r.id)
+        #expect(launch().routes.isEmpty)
+    }
+
+    @Test func theOldLibraryComesOverWholeInOrderAndStaysAsABackup() throws {
+        // `createdAt` runs against the order: sorting by date would show.
+        let library = [route("C", day: 0), route("A", day: 1), route("B", day: 2)]
+        let v1 = try oldBuildSaves(library)
+        let store = launch()
+        #expect(store.routes == library)
+        #expect(defaults.data(forKey: v1Key) == v1)
+        for r in library {
+            #expect(FileManager.default.fileExists(atPath: file(r).path(percentEncoded: false)))
+        }
+        // What the rider does from now on isn't undone by the old value.
+        store.remove(id: library[1].id)
+        let added = store.add(route("D", day: 3))
+        #expect(launch().routes == [library[0], library[2], added])
+    }
+
+    @Test func oneUnreadableOldRouteCostsOnlyItself() throws {
+        let v1 = try oldBuildSaves([route("A"), route("B"), route("C")])
+        var json = try #require(try JSONSerialization.jsonObject(with: v1) as? [String: Any])
+        var rows = try #require(json["routes"] as? [[String: Any]])
+        rows[1]["points"] = "garbage"
+        json["routes"] = rows
+        let broken = try JSONSerialization.data(withJSONObject: json)
+        defaults.set(broken, forKey: v1Key)
+        #expect(launch().routes.map(\.name) == ["A", "C"])
+        #expect(defaults.data(forKey: v1Key) == broken)
+    }
+
+    @Test func oneUnreadableFileCostsOnlyItselfAndIsNotOverwritten() throws {
+        let store = launch()
+        let a = store.add(route("A"))
+        let b = store.add(route("B"))
+        let c = store.add(route("C"))
+        let garbage = Data("not a route".utf8)
+        try garbage.write(to: file(b))
+        let next = launch()
+        #expect(next.routes == [a, c])
+        next.add(route("D"))
+        let kept = try Data(contentsOf: file(b))
+        #expect(kept == garbage)
+    }
+
+    @Test func aMigrationThatCouldNotWriteShowsTheRoutesAndIsDoneLater() throws {
+        let library = [route("A"), route("B")]
+        let v1 = try oldBuildSaves(library)
+        try Data("in the way".utf8).write(to: folder)   // no folder, no write
+        #expect(launch().routes == library)
+        #expect(defaults.data(forKey: v1Key) == v1)
+        try FileManager.default.removeItem(at: folder)
+        #expect(launch().routes == library)
+        defaults.removeObject(forKey: v1Key)            // the files alone will do
+        #expect(launch().routes == library)
+    }
+
+    @Test func aMigrationCutShortCarriesOnAndKeepsLaterEdits() throws {
+        let library = [route("A"), route("B"), route("C")]
+        _ = try oldBuildSaves(library)
+        let store = launch()
+        // As if killed with B and the marker not written yet.
+        try FileManager.default.removeItem(at: file(library[1]))
+        try FileManager.default.removeItem(at: folder.appending(path: "v1-migrated.json"))
+        store.rename(id: library[2].id, to: "C renamed")
+        #expect(launch().routes.map(\.name) == ["A", "B", "C renamed"])
+    }
+
+    @Test func aMarkerThatWasNotWrittenAddsNoSecondCopy() throws {
+        let a = route("A")
+        _ = try oldBuildSaves([a])
+        _ = launch()
+        let marker = folder.appending(path: "v1-migrated.json")
+        let before = try Data(contentsOf: marker)
+        let edited = SavedRoute(id: a.id, name: "A there", kind: a.kind, points: a.points,
+                                totalDistanceMeters: a.totalDistanceMeters, createdAt: a.createdAt)
+        _ = try oldBuildSaves([edited])
+        _ = launch()
+        try before.write(to: marker)   // as if writing the new one had failed
+        let names = launch().routes.map(\.name)
+        #expect(names == ["A", "A there"])
+    }
+
+    @Test func backFromAnOlderBuildNothingIsLost() throws {
+        let library = [route("A"), route("B"), route("C")]
+        _ = try oldBuildSaves(library)
+        launch().rename(id: library[0].id, to: "A here")
+        // The older build renames A, deletes C and saves D.
+        var edited = library[0]
+        edited.name = "A there"
+        _ = try oldBuildSaves([edited, library[1], route("D")])
+        let back = launch()
+        #expect(back.routes.map(\.name) == ["A here", "B", "C", "A there", "D"])
+        #expect(Set(back.routes.map(\.id)).count == 5)
+        #expect(launch().routes == back.routes)         // taken over once
+    }
+
+    @Test func aFailedSaveIsWrittenWithTheNextOne() throws {
+        try Data("in the way".utf8).write(to: folder)
+        let store = launch()
+        let a = store.add(route("A"))
+        #expect(store.routes == [a])
+        try FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let b = store.add(route("B"))
+        #expect(launch().routes == [a, b])
     }
 }

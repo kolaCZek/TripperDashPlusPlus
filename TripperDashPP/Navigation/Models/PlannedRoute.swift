@@ -354,6 +354,12 @@ final class PlannedRoute {
         legs[legIndex].selectedOptionIndex = options.indices.contains(prior) ? prior : 0
     }
 
+    /// Where leg `id` is now; nil once an edit removed it. A leg keeps its
+    /// id for as long as its two stops stay neighbours.
+    func legIndex(id: UUID) -> Int? {
+        legs.firstIndex { $0.id == id }
+    }
+
     /// Waypoint lookup by id (used when seeding the navigator's
     /// per-leg destination).
     func waypoint(id: UUID) -> Waypoint? {

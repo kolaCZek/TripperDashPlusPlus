@@ -1397,10 +1397,10 @@ struct MapPickerView: View {
         } else {
             dirty = plan.insertBeforeDestination(wp)
         }
-        Task {
-            await reverseGeocodeAndName(wp.id, coord, in: plan)
-            await status.recomputeDirtyLegs(dirty, in: plan)
-        }
+        // Not after the name lookup: the stops can be edited during it, and
+        // `dirty` then names other legs. The name doesn't change the route.
+        Task { await status.recomputeDirtyLegs(dirty, in: plan) }
+        Task { await reverseGeocodeAndName(wp.id, coord, in: plan) }
     }
 
     /// Best-effort reverse geocode to give a long-pressed pin a real
@@ -1545,7 +1545,8 @@ struct MapPickerView: View {
     private func installRouteChangedHook() {
         // Dash "exit navigation" button (0x12) → same teardown as holding
         // "Stop navigation" in the app. Registered alongside the route-changed hook so
-        // it shares the session's lifecycle; cleared in stopNavigation().
+        // it shares the session's lifecycle; cleared in stopNavigation() and
+        // finishArrival().
         status.activeNavigator.onExitNavRequested = { [weak status] in
             guard status != nil else { return }
             self.stopNavigation()
@@ -1832,6 +1833,8 @@ struct MapPickerView: View {
         // below (the link-down one used to keep it current).
         status.mapViewSource.setCurrentRoute(nil)
         status.activeNavigator.onActiveRouteChanged = nil
+        // The ride goes on as a free ride, which AppStatus ends on the dash's Exit.
+        status.activeNavigator.onExitNavRequested = nil
         status.plannedRoute = nil
         selectedDestination = nil
         // Keep the live map up by transitioning the RUNNING stream into

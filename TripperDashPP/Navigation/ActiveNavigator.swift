@@ -33,7 +33,14 @@ final class ActiveNavigator {
     private(set) var hasArrived: Bool = false
 
     /// The route currently being followed (may be replaced on reroute).
-    private(set) var activeRoute: MKRoute?
+    private(set) var activeRoute: MKRoute? = nil {
+        didSet { stepVertices = activeRoute.map { PolylineMath.stepVertices(in: $0) } ?? [] }
+    }
+
+    /// Where each step of `activeRoute` starts on its line. Follows
+    /// `activeRoute`, so no start, swap or stop can leave an old route's;
+    /// empty while Google guides (no MKRoute).
+    @ObservationIgnored private var stepVertices: [Int?] = []
 
     /// The line of the route being followed, for the consumers that only
     /// need its geometry (speed cameras, limits, the dash renderer).
@@ -56,6 +63,14 @@ final class ActiveNavigator {
     private var googleRouteEpoch = 0
     /// The current Google leg's line.
     private var googleRouteLine: MKPolyline?
+    /// A ride with no route to guide on for now: Google can't start the leg
+    /// without signal, or Apple is being asked in its place. The dash shows
+    /// "recalculating" instead of "straight, 0 m".
+    private(set) var isAwaitingRoute = false
+    /// The leg whose end the rider reached (or removed) while the next one
+    /// had no route yet (`completeLegs` moves on when it arrives). By id, so
+    /// no other plan or leg can inherit it.
+    private var finishedLegID: UUID?
 
     /// The destination we set out for.
     private(set) var destination: Destination?
@@ -240,6 +255,7 @@ final class ActiveNavigator {
     /// `isWrongWay`. `nil` only in the pre-first-fix transient when no
     /// arriving step is known yet.
     var upcomingManeuver: ManeuverKind? {
+        if isAwaitingRoute { return .recalculating }
         if let googleStep { return googleStep.maneuver }
         guard let arriving = stepBeforeNext else { return nil }
         if isWrongWay, let here = currentCoordinate {
@@ -277,6 +293,7 @@ final class ActiveNavigator {
     /// arriving step's `.instructions` (the turn at the end of the leg the
     /// rider is on), NOT `nextStep`'s (which is one maneuver further on).
     var upcomingInstructions: String? {
+        if isAwaitingRoute { return "No route yet, retrying" }
         if let googleStep { return googleStep.instructions }
         return isWrongWay ? "Make a U-turn" : stepBeforeNext?.instructions
     }
@@ -811,6 +828,7 @@ final class ActiveNavigator {
     /// `isNavigating` or fire `onActiveRouteChanged` — the caller owns
     /// those so it can order them correctly.
     private func seed(route: MKRoute, destination: Destination) {
+        self.isAwaitingRoute = false
         self.activeRoute = route
         self.destination = destination
         self.lastSegmentIndex = 0
@@ -852,9 +870,67 @@ final class ActiveNavigator {
         refreshAlternatives()
     }
 
-    /// Google refused this ride's guidance (its quota or the key): the rest
-    /// of the ride is routed on Apple, from here, instead of riding a line
-    /// with no turns. `MapProvider.current` is Apple once guidance ends.
+    /// Still no route to guide on: say so on the dash (every time), on the
+    /// phone when it starts.
+    func noRouteYet(_ text: String = "No route yet, retrying") {
+        guard isNavigating, !hasArrived else { return }
+        if !isAwaitingRoute { AppStatus.shared.showNotice("No route yet. The app keeps trying.") }
+        isAwaitingRoute = true
+        AppStatus.shared.mapViewSource.showNotice(DashNotice(text: text, level: .warning, duration: 5))
+    }
+
+    /// Google has the leg's route after all.
+    func routeFound() {
+        isAwaitingRoute = false
+    }
+
+    /// Pause between two rounds of asking Apple during a handover.
+    private static let handoverRetrySeconds = 10.0
+    /// How far the rider must get before a leg Apple has no route for is
+    /// asked for again: from the same place the answer is the same.
+    private static let handoverRetryMeters: CLLocationDistance = 1000
+
+    /// What a handover does about a leg Apple gave no route for.
+    nonisolated enum HandoverStep: Equatable {
+        case retry
+        /// Ride as far as Apple can route: up to the start of that leg.
+        case shorten
+        /// Not even the first leg: nothing to shorten to.
+        case retryAfterMoving
+    }
+
+    /// How many rounds in a row Apple knew no route for the same leg.
+    nonisolated struct NoRouteRounds: Equatable {
+        private var leg = -1
+        private var count = 0
+
+        mutating func note(_ gap: AppleLegGap, leg: Int) -> Int {
+            guard gap == .noRoute else {
+                count = 0
+                return 0
+            }
+            count = leg == self.leg ? count + 1 : 1
+            self.leg = leg
+            return count
+        }
+    }
+
+    /// `leg` is the first one without a route; `rounds` how many in a row
+    /// ended with Apple knowing no route for it. A closed road is Apple's
+    /// answer; "no route" is believed the third time (it may just be offline).
+    nonisolated static func handoverStep(for gap: AppleLegGap, leg: Int, rounds: Int) -> HandoverStep {
+        switch gap {
+        case .unanswered: return .retry
+        case .noRoute where rounds < 3: return .retry
+        case .noRoute, .closedToMotorcycles: return leg > 0 ? .shorten : .retryAfterMoving
+        }
+    }
+
+    /// Google can't guide this ride (its quota, the key, no session, no
+    /// route): the rest of it is routed on Apple, from here, instead of
+    /// riding a line with no turns. `MapProvider.current` is Apple once
+    /// guidance ends. Keeps asking until Apple has a route or the ride
+    /// changes (stop, skipped or edited stop).
     func handOverToApple() async {
         guard isNavigating, isGoogleGuided, let plan, plan.legs.indices.contains(currentLegIndex) else { return }
         let legStart = plan.waypoint(id: plan.legs[currentLegIndex].fromWaypointId)?.coordinate
@@ -862,24 +938,142 @@ final class ActiveNavigator {
               let wps = PlannedRoute.replacementWaypoints(
                 currentLocation: here, stops: PlannedRoute.remainingStops(of: plan, fromLegIndex: currentLegIndex))
         else { return }
-        log.info("Google refused guidance: the ride goes on with Apple")
+        log.info("No Google guidance: the ride goes on with Apple")
         let leg = currentLegIndex
         endGoogleGuidance()
         isRerouting = false
+        isAwaitingRoute = true
         let apple = PlannedRoute(waypoints: wps)
-        do {
-            try await AppStatus.shared.routingService.recompute(
-                apple, dirtyLegIndices: apple.allLegIndices,
-                preferences: AppStatus.shared.navigationStore.routePreferences,
-                timeout: Self.routeRequestTimeout, isStillLive: { [weak self] in self?.plan === plan })
-        } catch {
-            log.error("Apple route after Google refused: \(error.localizedDescription, privacy: .public)")
+        apple.isTrack = plan.isTrack
+        // False once the rider stopped, changed or skipped (a skip may have
+        // started Google again): checked after every wait.
+        let isLive: @MainActor () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return self.isNavigating && !self.hasArrived && self.plan === plan
+                && self.currentLegIndex == leg && !self.isGoogleGuided
         }
-        // The rider stopped, changed or skipped meanwhile (a skip may have started Google again).
-        guard self.plan === plan, currentLegIndex == leg, !isGoogleGuided else { return }
-        if !(await replacePlan(apple)) {
-            AppStatus.shared.showNotice("Google Maps isn't available and Apple Maps couldn't find a route. Stop and start the ride again.")
+        var noRoute = NoRouteRounds()
+        while isLive() {
+            // The first leg starts at the rider: an earlier round's is stale.
+            apple.setOptions([], forLegIndex: 0)
+            let from = AppStatus.shared.locationService.lastFix?.coordinate ?? here
+            let result = await AppStatus.shared.routingService.routeMissingLegsOnApple(
+                apple, preferences: AppStatus.shared.navigationStore.routePreferences,
+                timeout: Self.routeRequestTimeout, isStillLive: isLive)
+            guard isLive() else { return }
+            guard let missing = result else {
+                if await replacePlan(apple) { return }
+                try? await Task.sleep(for: .seconds(Self.handoverRetrySeconds))
+                continue
+            }
+            let rounds = noRoute.note(missing.gap, leg: missing.leg)
+            switch Self.handoverStep(for: missing.gap, leg: missing.leg, rounds: rounds) {
+            case .retry:
+                // The road to the next stop is here: ride it, ask for the rest meanwhile.
+                if missing.leg > 0, await replacePlan(apple, allowingMissingLegs: true) {
+                    // Arrival time and distance cover only the legs there are.
+                    let next = apple.waypoints[1].name
+                    AppStatus.shared.showNotice("Route to \(next) ready, still looking for the rest of the way.")
+                    AppStatus.shared.mapViewSource.showNotice(
+                        DashNotice(text: "Rest of route pending", level: .warning, duration: 5))
+                    await completeLegs(of: apple)
+                    return
+                }
+                noRouteYet()
+            case .shorten:
+                let part = Self.shortened(apple, at: missing.leg)
+                if await replacePlan(part) {
+                    tellRideEnds(part)
+                    return
+                }
+            case .retryAfterMoving:
+                let stop = apple.waypoints[1].name
+                log.error("Apple has no route to \(stop, privacy: .public) from here")
+                noRouteYet("No route to \(stop.prefix(24))")
+                // The dash can only remove a stop that isn't the last one.
+                let way = leg + 1 < plan.legs.count ? "Remove that stop on the dash, or stop the ride." : "Stop the ride and pick another destination."
+                AppStatus.shared.showNotice("Apple Maps has no route to \(stop) that a motorcycle may use. \(way)")
+                while isLive(), PolylineMath.haversine(
+                    from, AppStatus.shared.locationService.lastFix?.coordinate ?? from) < Self.handoverRetryMeters {
+                    try? await Task.sleep(for: .seconds(Self.handoverRetrySeconds))
+                }
+                continue
+            }
+            try? await Task.sleep(for: .seconds(Self.handoverRetrySeconds))
         }
+    }
+
+    /// `ridden` up to its waypoint `last`, with the legs it has.
+    private static func shortened(_ ridden: PlannedRoute, at last: Int) -> PlannedRoute {
+        let part = PlannedRoute(waypoints: Array(ridden.waypoints.prefix(last + 1)))
+        part.isTrack = ridden.isTrack
+        PlannedRoute.carryComputedLegs(from: ridden, into: part)
+        return part
+    }
+
+    /// Apple has no route past the last stop of `part`.
+    private func tellRideEnds(_ part: PlannedRoute) {
+        let end = part.waypoints.last?.name ?? "the last stop"
+        log.error("Apple has no route past \(end, privacy: .public): the ride ends there")
+        AppStatus.shared.showNotice("Apple Maps has no route past \(end) that a motorcycle may use, so the ride now ends there.")
+        AppStatus.shared.mapViewSource.showNotice(
+            DashNotice(text: "Route now ends at \(end.prefix(24))", level: .warning, duration: 10))
+    }
+
+    /// `ridden` is being ridden with later legs still without a route: ask
+    /// Apple until it has them all, or says there is none.
+    private func completeLegs(of ridden: PlannedRoute) async {
+        let isLive: @MainActor () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return self.isNavigating && !self.hasArrived && self.plan === ridden && !self.isGoogleGuided
+        }
+        var noRoute = NoRouteRounds()
+        while isLive() {
+            try? await Task.sleep(for: .seconds(Self.handoverRetrySeconds))
+            guard isLive() else { return }
+            let routed = ridden.legs.filter(\.isComputed).count
+            // Read before the new legs add to it, like `replacePlan`; less the
+            // ridden part of this leg, which the new baseline counts whole.
+            let covered = plannedTotalDistance - finalDestinationRemainingDistance
+                - max(0, (ridden.legs[currentLegIndex].selected?.distanceMeters ?? 0) - remainingDistance)
+            let missing = await AppStatus.shared.routingService.routeMissingLegsOnApple(
+                ridden, preferences: AppStatus.shared.navigationStore.routePreferences,
+                timeout: Self.routeRequestTimeout, isStillLive: isLive)
+            guard isLive() else { return }
+            if ridden.legs.filter(\.isComputed).count > routed {
+                await legsAheadChanged(in: ridden, covered: covered)
+                // The rider is already done with this leg and the next one is here.
+                if isLegFinished { await skipCurrentLeg() }
+                guard isLive() else { return }
+            }
+            guard let missing else { return }
+            let rounds = noRoute.note(missing.gap, leg: missing.leg)
+            if Self.handoverStep(for: missing.gap, leg: missing.leg, rounds: rounds) == .shorten,
+               missing.leg > currentLegIndex {
+                // The leg being ridden stays as it is: only the far end goes.
+                let part = Self.shortened(ridden, at: missing.leg)
+                plan = part
+                remainingWaypoints = part.legs.count - currentLegIndex
+                editedDestinationName = part.waypoints.last?.name
+                tellRideEnds(part)
+                await legsAheadChanged(in: part, covered: covered)
+                return
+            }
+        }
+    }
+
+    /// Legs after the current one joined or left the plan: the progress bar,
+    /// the line ahead and the dash's map follow. The current leg stays.
+    private func legsAheadChanged(in ridden: PlannedRoute, covered: Double) async {
+        setProgressBaseline(plan: ridden, fromLegIndex: currentLegIndex, alreadyCovered: covered)
+        refreshOverviewCaches()
+        refreshNextLegFirstStep()
+        if let route = activeRoute { await onActiveRouteChanged?(route.polyline) }
+    }
+
+    private var isLegFinished: Bool {
+        guard let plan, plan.legs.indices.contains(currentLegIndex) else { return false }
+        return plan.legs[currentLegIndex].id == finishedLegID
     }
 
     private func endGoogleGuidance() {
@@ -899,6 +1093,7 @@ final class ActiveNavigator {
         self.lastSegmentIndex = 0
         self.isOffRoute = false
         self.isRerouting = false
+        self.isAwaitingRoute = false
         self.googleStep = nil
         self.stepBeforeNext = nil
         self.nextStep = nil
@@ -1075,6 +1270,7 @@ final class ActiveNavigator {
         self.isNavigating = false
         endGoogleGuidance()
         self.isRerouting = false
+        self.isAwaitingRoute = false
         self.activeRoute = nil
         self.destination = nil
         self.remainingDistance = 0
@@ -1156,7 +1352,14 @@ final class ActiveNavigator {
             lastSegmentIndex = segIdx
             return
         }
-        guard isNavigating, let route = activeRoute else { return }
+        guard isNavigating else { return }
+        guard let route = activeRoute else {
+            // Between Google and Apple: no line, but the ride goes on.
+            currentCoordinate = fix.coordinate
+            if let course = fix.usableCourse { travelCourse = (course, .now) }
+            appendBreadcrumb(fix.coordinate)
+            return
+        }
         let coord = fix.coordinate
         let previousCoordinate = self.currentCoordinate
         self.currentCoordinate = coord
@@ -1304,7 +1507,7 @@ final class ActiveNavigator {
         // its turn ANGLE comes from arriving→departing geometry. The
         // derived `upcomingManeuver` / `upcomingInstructions` resolve that
         // pairing — consumers must read those, never `nextStep.instructions`.
-        if let stepIdx = PolylineMath.nextStepIndex(in: route, afterPolylineIndex: segIdx),
+        if let stepIdx = PolylineMath.nextStepIndex(in: stepVertices, afterPolylineIndex: segIdx),
            stepIdx < route.steps.count {
             let step = route.steps[stepIdx]            // DEPARTING (leaves the node)
             self.nextStep = step
@@ -1317,9 +1520,14 @@ final class ActiveNavigator {
             // roundabout's exit ordinal across MapKit's split entry/exit
             // steps. nil when the arriving step is the route's first.
             self.precedingStep = stepIdx > 1 ? route.steps[stepIdx - 2] : nil
-            self.distanceToNextStep = PolylineMath.haversine(
-                coord,
-                step.polyline.firstCoordinate ?? coord
+            // Along the road, like the leg tail below and Google: in a
+            // straight line a turn one switchback down is "now" while there
+            // is still most of a kilometre to ride.
+            self.distanceToNextStep = PolylineMath.remainingDistance(
+                on: route.polyline,
+                from: segIdx,
+                to: stepVertices[stepIdx],
+                currentCoord: coord
             )
             // F2c: secondary (look-ahead) maneuver = the step AFTER the
             // departing one. The distance from the rider to the SECONDARY
@@ -1382,9 +1590,8 @@ final class ActiveNavigator {
             // point-to-point route takes this path for its final stretch
             // too (modelled: the last ~36% of a short A→B route). That is
             // intended — the old behaviour there was the same freeze, just
-            // shorter and therefore unnoticed. What must NOT change is
-            // mid-leg behaviour, and that is guaranteed by the `if` branch
-            // above being byte-for-byte untouched.
+            // shorter and therefore unnoticed. Mid-leg, the `if` branch
+            // above applies.
             //
             // The look-ahead is cleared rather than left stale: a wrong
             // secondary chip is worse than none.
@@ -1409,7 +1616,7 @@ final class ActiveNavigator {
             if let since = offRouteSince,
                Date.now.timeIntervalSince(since) >= offRouteDurationThreshold,
                Date.now.timeIntervalSince(lastRerouteAt) >= rerouteCooldown,
-               !isRerouting {
+               !isRerouting, !isLegFinished {   // not back to a stop the rider is done with
                 await requestReroute(from: coord)
             }
         } else {
@@ -1559,7 +1766,10 @@ final class ActiveNavigator {
         }
         guard let route = leg.selected?.route,
               let destWp = plan.waypoint(id: leg.toWaypointId) else {
-            log.error("Leg advance \(self.currentLegIndex)→\(next): next leg has no selected route — staying put")
+            if finishedLegID != plan.legs[currentLegIndex].id {   // asked on every fix at the stop
+                finishedLegID = plan.legs[currentLegIndex].id
+                log.error("Leg advance \(self.currentLegIndex)→\(next): next leg has no selected route — staying put")
+            }
             return
         }
         log.info("Leg advance \(self.currentLegIndex + 1)→\(next + 1) of \(plan.legs.count) — now to \(destWp.name, privacy: .public)")
@@ -1644,9 +1854,9 @@ final class ActiveNavigator {
     /// new plan's leg 0 with the OLD destination), or `newPlan` has no
     /// route for leg 0.
     @discardableResult
-    func replacePlan(_ newPlan: PlannedRoute) async -> Bool {
+    func replacePlan(_ newPlan: PlannedRoute, allowingMissingLegs: Bool = false) async -> Bool {
         guard isNavigating, plan != nil, !hasArrived, !isRerouting,
-              newPlan.isComputed,
+              newPlan.isComputed || allowingMissingLegs,
               let leg = newPlan.legs.first,
               let option = leg.selected,
               option.route != nil || option.google != nil,

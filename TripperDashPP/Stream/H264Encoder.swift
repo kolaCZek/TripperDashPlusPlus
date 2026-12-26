@@ -67,6 +67,47 @@ nonisolated struct EncodedNAL: @unchecked Sendable {
     }
 }
 
+/// When the encoder needs a new `VTCompressionSession`: whenever a wanted
+/// stream has none, the session died, or a second's worth of frames in a
+/// row failed. At most one try a second, for as long as the stream is
+/// wanted: iOS can refuse a new session right when it takes the old one away
+/// (screen lock), and giving up then froze the dash picture for the ride.
+nonisolated struct EncoderRecovery {
+    static let retrySeconds: TimeInterval = 1
+
+    /// From `start()` to `stop()`.
+    let wanted: Bool
+    /// Frames in a row that produced no picture.
+    private(set) var failures = 0
+    /// Those since the last rebuild: a new session gets a second of its own.
+    private var failuresSinceTry = 0
+    private var lastTry = -TimeInterval.infinity
+
+    init(wanted: Bool) { self.wanted = wanted }
+
+    /// Returns the length of the failed run so far.
+    mutating func frameFailed() -> Int {
+        failures += 1
+        failuresSinceTry += 1
+        return failures
+    }
+
+    /// Returns how many frames had failed before this one.
+    mutating func frameEncoded() -> Int {
+        defer { (failures, failuresSinceTry) = (0, 0) }
+        return failures
+    }
+
+    /// True = try now (counts as the try).
+    mutating func shouldRebuild(hasSession: Bool, sessionDied: Bool, fps: Int, now: TimeInterval) -> Bool {
+        guard wanted, !hasSession || sessionDied || failuresSinceTry >= fps,
+              now - lastTry >= Self.retrySeconds else { return false }
+        lastTry = now
+        failuresSinceTry = 0
+        return true
+    }
+}
+
 final class H264Encoder {
 
     let width: Int32
@@ -86,10 +127,11 @@ final class H264Encoder {
     /// session rebuild so the depacketizer can resynchronise without
     /// waiting for the regular keyframe cadence.
     private var pendingForceKeyframe = false
-    /// Throttle for noisy `VTCompressionSessionEncodeFrame` errors —
-    /// when iOS suspends the app the encoder fails at the frame rate until we
-    /// rebuild the session, and we don't want to spam the log.
-    private var consecutiveEncodeErrors = 0
+    /// Behind `recoveryLock`: frames also fail on the callback thread.
+    private var recovery = EncoderRecovery(wanted: false)
+    private let recoveryLock = NSLock()
+    /// Session builds that failed in a row: the log gets the first and a count.
+    private var failedBuilds = 0
     /// Frames the encoder dropped in a row (callback thread only): the log
     /// gets the first and a count, not one line per frame.
     private var droppedRun = 0
@@ -112,19 +154,23 @@ final class H264Encoder {
 
     // MARK: - Lifecycle
 
-    func start() throws {
+    /// A session that can't be built now is retried from `encode`.
+    func start() {
         guard session == nil else { return }
-        try createSession()
+        recoveryLock.withLock { recovery = EncoderRecovery(wanted: true) }
+        rebuildSession()
     }
 
     func stop() {
+        // First, session or not: a stopped stream must not build a new one.
+        recoveryLock.withLock { recovery = EncoderRecovery(wanted: false) }
+        failedBuilds = 0
         guard let session else { return }
         VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
         VTCompressionSessionInvalidate(session)
         self.session = nil
         lastFormatDescription = nil
         pendingForceKeyframe = false
-        consecutiveEncodeErrors = 0
         droppedRun = 0
         log.info("H264Encoder stopped")
     }
@@ -191,12 +237,12 @@ final class H264Encoder {
         log.info("H264Encoder session ready \(self.width)x\(self.height) @ \(self.fps)fps, \(self.bitrate / 1000) kbps")
     }
 
-    /// Tear the current VT session down and build a fresh one. Called
-    /// when `VTCompressionSessionEncodeFrame` returns
-    /// `kVTInvalidSessionErr` (-12903), which happens any time iOS
+    /// Tear the current VT session down (if any) and build a fresh one. The
+    /// usual reason is `kVTInvalidSessionErr`, which happens any time iOS
     /// briefly suspends the app and reclaims GPU access — most commonly
     /// when the screen locks while streaming. The session itself is
-    /// unrecoverable; only a rebuild restores hardware encoding.
+    /// unrecoverable; only a rebuild restores hardware encoding. If that
+    /// fails too, `encode` tries again (`EncoderRecovery`).
     private func rebuildSession() {
         if let s = session {
             VTCompressionSessionInvalidate(s)
@@ -204,15 +250,37 @@ final class H264Encoder {
         }
         do {
             try createSession()
-            log.notice("H264Encoder session rebuilt after invalidation")
+            if failedBuilds > 0 {
+                log.notice("H264Encoder session built after \(self.failedBuilds, privacy: .public) failed tries")
+            }
+            failedBuilds = 0
         } catch {
-            log.error("H264Encoder session rebuild failed: \(String(describing: error), privacy: .public)")
+            failedBuilds += 1
+            if failedBuilds == 1 {
+                log.error("H264Encoder session build failed, retrying every second: \(String(describing: error), privacy: .public)")
+            }
         }
     }
 
     // MARK: - Encode
 
+    private func rebuildIfDue(sessionDied: Bool) {
+        let hasSession = session != nil
+        let now = ProcessInfo.processInfo.systemUptime
+        let due = recoveryLock.withLock {
+            recovery.shouldRebuild(hasSession: hasSession, sessionDied: sessionDied, fps: Int(fps), now: now)
+        }
+        if due { rebuildSession() }
+    }
+
+    /// One frame produced no picture (encode or callback thread).
+    private func noteFailedFrame(_ status: OSStatus) {
+        let run = recoveryLock.withLock { recovery.frameFailed() }
+        if run == 1 { log.error("encoder failed a frame: \(status, privacy: .public)") }
+    }
+
     func encode(pixelBuffer: CVPixelBuffer, presentationTime: CMTime) {
+        rebuildIfDue(sessionDied: false)
         guard let session else { return }
         // The first frame after a session rebuild MUST be an IDR so the
         // dash can resync — same flag is set by createSession() for the
@@ -237,21 +305,12 @@ final class H264Encoder {
                                 encodeMs: Int((doneAt - submittedAt) * 1000), doneAt: doneAt)
         }
         if status != noErr {
-            consecutiveEncodeErrors += 1
-            // -12903 kVTInvalidSessionErr — most common cause: app got
-            // suspended (screen lock) and lost GPU access. Rebuild the
-            // session once; subsequent frames will succeed.
-            // -12902 kVTSessionMalfunctionErr — same recovery path.
-            if status == -12903 || status == -12902 {
-                if consecutiveEncodeErrors == 1 {
-                    log.notice("VTCompressionSessionEncodeFrame failed: \(status) — rebuilding session")
-                }
-                rebuildSession()
-            } else if consecutiveEncodeErrors == 1 {
-                log.error("VTCompressionSessionEncodeFrame failed: \(status)")
+            noteFailedFrame(status)
+            // Dead for good: a new session now, not after a second of failed
+            // frames (every other error).
+            if status == kVTInvalidSessionErr || status == kVTVideoEncoderMalfunctionErr {
+                rebuildIfDue(sessionDied: true)
             }
-        } else {
-            consecutiveEncodeErrors = 0
         }
     }
 
@@ -259,13 +318,19 @@ final class H264Encoder {
 
     private func handleEncoded(status: OSStatus, flags: VTEncodeInfoFlags, sampleBuffer: CMSampleBuffer?,
                                encodeMs: Int, doneAt: TimeInterval) {
-        if flags.contains(.frameDropped) {
+        // A drop is the rate control's choice, not a failure.
+        if status == noErr, flags.contains(.frameDropped) {
             droppedRun += 1
             if droppedRun == 1 { log.notice("encoder dropped a frame") }
             return
         }
         guard status == noErr, let sampleBuffer, CMSampleBufferDataIsReady(sampleBuffer) else {
+            noteFailedFrame(status)
             return
+        }
+        let failed = recoveryLock.withLock { recovery.frameEncoded() }
+        if failed > 0 {
+            log.notice("encoder back after \(failed, privacy: .public) failed frames")
         }
         if droppedRun > 0 {
             log.notice("encoder frames back after \(self.droppedRun, privacy: .public) dropped")

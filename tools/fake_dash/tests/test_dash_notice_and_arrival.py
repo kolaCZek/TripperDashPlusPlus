@@ -272,3 +272,98 @@ def test_draw_text_resets_the_text_matrix():
     order = [src.find(f"{f}(into: ctx)\n") for f in
              ("drawSpeedLimitSign", "drawSpeedSectionPanel", "drawNotice")]
     assert -1 not in order and order == sorted(order)
+
+
+# --- Dash "exit navigation" (0x12) outside navigation ------------------------
+
+
+class _Ride:
+    """The state behind the dash's Exit: `AppStatus` (free ride, stream), the
+    navigator (`isNavigating`, the hook the picker sets) and the picker's
+    `stopNavigation` / `finishArrival`."""
+
+    def __init__(self, *, dispatch_on_state=True, arrival_clears_hook=True):
+        self.navigating = self.free_riding = self.streaming = self.staged_plan = False
+        self.hook = None
+        self.dispatch_on_state = dispatch_on_state
+        self.arrival_clears_hook = arrival_clears_hook
+
+    def start_navigation(self):
+        self.navigating = self.streaming = True
+        self.hook = self.stop_navigation
+
+    def stop_navigation(self):
+        self.navigating = self.streaming = self.staged_plan = False
+        self.hook = None
+
+    def start_free_ride(self):
+        self.free_riding = self.streaming = True
+
+    def stop_free_ride(self):
+        if self.free_riding:
+            self.free_riding = self.streaming = False
+
+    def arrive(self):
+        self.navigating = False
+        self.free_riding = True          # the stream goes on in place
+        if self.arrival_clears_hook:
+            self.hook = None
+
+    def exit_pressed(self):
+        if not self.dispatch_on_state or self.navigating:
+            if self.hook:
+                self.hook()
+        else:
+            self.stop_free_ride()
+
+    def reconnect_starts_a_free_ride(self):
+        return self.free_riding          # `observeBikeLink`: the rider's intent
+
+
+def test_dash_exit_ends_whichever_ride_is_on():
+    for start in (_Ride.start_navigation, _Ride.start_free_ride,
+                  lambda r: (r.start_navigation(), r.arrive())):
+        r = _Ride()
+        start(r)
+        r.exit_pressed()
+        assert not (r.streaming or r.navigating or r.reconnect_starts_a_free_ride())
+
+
+def test_dash_exit_after_the_free_ride_leaves_a_plan_being_built():
+    r = _Ride()
+    r.start_navigation()
+    r.arrive()
+    r.stop_free_ride()                   # from the phone
+    r.staged_plan = True
+    r.exit_pressed()
+    assert r.staged_plan
+
+
+def test_the_old_exit_did_nothing_or_left_a_ghost_ride():
+    r = _Ride(dispatch_on_state=False, arrival_clears_hook=False)
+    r.start_free_ride()
+    r.exit_pressed()
+    assert r.streaming                   # ignored
+    r = _Ride(dispatch_on_state=False, arrival_clears_hook=False)
+    r.start_navigation()
+    r.arrive()
+    r.exit_pressed()
+    assert not r.streaming and r.reconnect_starts_a_free_ride()
+    # Clearing the hook alone still ignores the press.
+    r = _Ride(dispatch_on_state=False)
+    r.start_navigation()
+    r.arrive()
+    r.exit_pressed()
+    assert r.streaming
+
+
+def test_swift_dash_exit_matches_the_mirror():
+    from tests.swift_source import decl_body, strip_comments
+    wire = strip_comments(decl_body(_read("TripperDashPP/App/AppStatus.swift"), "private func wireDashButtons()"))
+    case = " ".join(wire[wire.index("case .exitNav:"):].split())
+    assert case.startswith(
+        "case .exitNav: if self.activeNavigator.isNavigating { self.activeNavigator.onExitNavRequested?() } "
+        "else { self.stopFreeRide() }"), case
+    body = _finish_arrival_body()
+    clear = body.index("status.activeNavigator.onExitNavRequested = nil")
+    assert body.index("status.activeNavigator.stop()") < clear < body.index("transitionToFreeRideInPlace()")

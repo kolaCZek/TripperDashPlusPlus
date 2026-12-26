@@ -109,97 +109,109 @@ enum PolylineMath {
         return (bestDist, bestIdx)
     }
 
-    /// Remaining distance from `segmentIndex` (and the projection
-    /// onto that segment) all the way to the end of the polyline.
+    /// Distance along the polyline from `segmentIndex` (and the projection
+    /// onto that segment) to vertex `endIndex`; nil = the end of the line.
     static func remainingDistance(on polyline: MKPolyline,
                                   from segmentIndex: Int,
+                                  to endIndex: Int? = nil,
                                   currentCoord: CLLocationCoordinate2D)
                                   -> CLLocationDistance {
-        let count = polyline.pointCount
-        guard count >= 2, segmentIndex < count - 1 else { return 0 }
+        let last = polyline.pointCount - 1
+        let end = min(endIndex ?? last, last)
+        guard segmentIndex < end else { return 0 }
         let points = polyline.points()
         // From currentCoord projected onto [segmentIndex, segmentIndex+1]
         // to the segment end, then sum the rest of the segments.
         let segEnd = points[segmentIndex + 1].coordinate
         var total = haversine(currentCoord, segEnd)
-        for i in (segmentIndex + 1)..<(count - 1) {
+        for i in (segmentIndex + 1)..<end {
             total += haversine(points[i].coordinate, points[i + 1].coordinate)
         }
         return total
     }
 
-    /// Index of the next step whose start lies beyond `segmentIndex`.
-    /// Used to surface the upcoming maneuver in the HUD.
-    ///
-    /// MKRoute.Step's polyline is a subset of the route polyline but we
-    /// get no global index, so we map each step's start onto the route
-    /// polyline ourselves. We snap each step start to the NEAREST route
-    /// vertex (argmin), walking a forward cursor so steps stay in route
-    /// order, and advance the cursor to just AFTER the matched vertex so
-    /// two steps can never share one vertex.
-    ///
-    /// Why not the previous "first vertex within 5 m" match: a step's
-    /// start rarely lands on a route vertex to within a few metres — the
-    /// route polyline is decimated (vertices ~10–30 m apart). With a hard
-    /// 5 m threshold, a step whose start had no vertex that close ran the
-    /// SHARED forward cursor all the way to the end of the polyline,
-    /// corrupting the mapping for every later step. And two maneuvers
-    /// spaced closer than the vertex pitch — MapKit's roundabout
-    /// entry/exit split, or two junctions in quick succession — could
-    /// match the SAME vertex and silently drop one maneuver from the
-    /// turn-by-turn stream. That was the Slaný 6/2026 field bug: the
-    /// junction at 50.22517,14.11473 vanished from the instructions, and
-    /// the roundabout glyph showed with no exit number then flipped to a
-    /// plain right arrow as the dropped step's stale classification leaked
-    /// through. Nearest-vertex + cursor=bestIdx+1 keeps adjacent
-    /// maneuvers on distinct vertices, so neither is lost.
-    static func nextStepIndex(in route: MKRoute,
-                              afterPolylineIndex segmentIndex: Int) -> Int? {
-        let routePoints = route.polyline.points()
-        let routeCount = route.polyline.pointCount
-        guard routeCount > 0 else { return nil }
+    // MARK: - Steps on the route line
 
-        var cursor = 0
-        for (stepIdx, step) in route.steps.enumerated() {
-            // MapKit can hand back a step with an EMPTY polyline (notably the
-            // terminal "arrive" step, and occasionally on a fresh reroute
-            // result). `points()[0]` on a zero-point polyline reads past the
-            // buffer and traps — skip such steps instead of crashing.
-            guard step.polyline.pointCount > 0 else { continue }
-            let stepStart = step.polyline.points()[0].coordinate
-            // Nearest route vertex to this step's start, searching forward
-            // from the cursor.
-            var bestIdx = cursor
-            var bestDist = CLLocationDistance.greatestFiniteMagnitude
-            var risingStreak = 0
-            var i = cursor
-            while i < routeCount {
-                let d = haversine(routePoints[i].coordinate, stepStart)
-                if d < bestDist {
-                    bestDist = d
-                    bestIdx = i
-                    risingStreak = 0
-                } else {
-                    // Past the local minimum. A short rising streak
-                    // tolerates a roundabout briefly doubling back near an
-                    // earlier vertex without scanning the whole remaining
-                    // polyline for every step (keeps this ~O(points), not
-                    // O(points × steps), on long routes).
-                    risingStreak += 1
-                    if risingStreak >= 8 { break }
-                }
-                i += 1
-            }
-            // Advance to just AFTER the matched vertex so the next step —
-            // strictly later along the route — starts its own search there
-            // and can't collapse onto this step's vertex.
-            cursor = min(bestIdx + 1, routeCount - 1)
+    /// Picking a step's vertex: what a metre along the route away from where
+    /// the step should start (the lengths of the steps before it) weighs
+    /// against a metre between the vertex and the start. Small enough that
+    /// neighbouring vertices (~10–30 m apart) are told apart by the start
+    /// alone, big enough to tell two passes of the same place apart.
+    private static let stepOffsetWeight = 0.02
+    /// A vertex this close to a step's start is a sure match: the next
+    /// step's length counts from there, so length errors don't add up.
+    private static let stepMatchMeters: CLLocationDistance = 50
 
-            if bestIdx > segmentIndex {
-                return stepIdx
-            }
+    /// The route vertex where each step starts; nil for a step with an EMPTY
+    /// polyline (MapKit's terminal "arrive" step, occasionally one on a fresh
+    /// reroute). Built once per installed route.
+    static func stepVertices(in route: MKRoute) -> [Int?] {
+        stepVertices(on: route.polyline,
+                     starts: route.steps.map { $0.polyline.firstCoordinate },
+                     lengths: route.steps.map { $0.distance })
+    }
+
+    /// `MKRoute.Step` has its own polyline but no index into the route's, so
+    /// each step's start is snapped to the NEAREST route vertex: the route
+    /// line is decimated and a start rarely lands on a vertex exactly. The
+    /// search starts just past the previous step's vertex, so two steps
+    /// closer than the vertex pitch (a roundabout's entry/exit, two quick
+    /// junctions) can't share one and drop a maneuver (Slaný, 6/2026).
+    ///
+    /// A route can pass the same place twice, so the vertex must also fit the
+    /// lengths of the steps before it. The previous rule, giving up after 8
+    /// vertices in a row that were no closer, pinned the turn at the end of a
+    /// pass to an early switchback leg, and it vanished from the dash and the
+    /// voice.
+    static func stepVertices(on polyline: MKPolyline,
+                             starts: [CLLocationCoordinate2D?],
+                             lengths: [CLLocationDistance]) -> [Int?] {
+        let coords = polyline.coordinateList()
+        guard !coords.isEmpty else { return [Int?](repeating: nil, count: starts.count) }
+        var along: [CLLocationDistance] = [0]   // metres from the start of the line to each vertex
+        along.reserveCapacity(coords.count)
+        for i in coords.indices.dropFirst() {
+            along.append(along[i - 1] + haversine(coords[i - 1], coords[i]))
         }
-        return nil
+
+        var vertices: [Int?] = []
+        var cursor = 0
+        var expected: CLLocationDistance = 0   // where on the line this step should start
+        for (stepStart, length) in zip(starts, lengths) {
+            defer { expected += length }
+            guard let start = stepStart else {
+                vertices.append(nil)
+                continue
+            }
+            var best = cursor
+            var bestMeters = CLLocationDistance.greatestFiniteMagnitude
+            var bestCost = CLLocationDistance.greatestFiniteMagnitude
+            for i in cursor..<coords.count {
+                let offset = (along[i] - expected) * stepOffsetWeight
+                if offset >= bestCost { break }   // only grows from here on
+                let meters = haversine(coords[i], start)
+                let cost = meters + abs(offset)
+                if cost < bestCost {
+                    best = i
+                    bestMeters = meters
+                    bestCost = cost
+                }
+            }
+            if bestMeters <= stepMatchMeters { expected = along[best] }
+            // Just AFTER the match, so the next step can't collapse onto it.
+            cursor = min(best + 1, coords.count - 1)
+            vertices.append(best)
+        }
+        return vertices
+    }
+
+    /// Index of the next step whose start lies beyond `segmentIndex` (the
+    /// upcoming maneuver), given the route's `stepVertices`.
+    static func nextStepIndex(in stepVertices: [Int?], afterPolylineIndex segmentIndex: Int) -> Int? {
+        stepVertices.firstIndex { vertex in
+            guard let vertex else { return false }
+            return vertex > segmentIndex
+        }
     }
 
     // MARK: - Geometry primitives

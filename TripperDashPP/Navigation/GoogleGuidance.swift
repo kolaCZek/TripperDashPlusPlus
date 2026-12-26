@@ -29,8 +29,19 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
     /// The first route change after `setDestinations` is the route we
     /// asked for, not a reroute.
     private var awaitingFirstRoute = false
-    /// The request in flight, to retry once without the token.
+    /// What the ride is being routed to: asked again until Google answers.
     private var pending: (destination: Destination, token: String?, twoWheeler: Bool)?
+    /// Bumped by every request and by `stop()`: an answer to an older one is
+    /// not acted on.
+    private var requestID = 0
+    /// Tries of `pending` in a row without an answer (no signal, no GPS), and
+    /// the latest of them in a row that didn't say why.
+    private var failedTries = 0
+    private var unclearTries = 0
+    /// The next try, or the reminder while a request hangs. Never outlives a
+    /// new request or `stop()`: a stale one would steer to the old stop.
+    private var waiting: Task<Void, Never>?
+    private static let retrySeconds = 15.0
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "GoogleGuidance")
 
     init(navigator: ActiveNavigator) {
@@ -38,45 +49,79 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
     }
 
     /// Guide to `destination`, on `routeToken` when given (the planned
-    /// alternative), else on Google's own route from here.
+    /// alternative), else on Google's own route from here. With no signal it
+    /// is asked again until Google answers; what Google can't route goes on
+    /// with Apple.
     func route(to destination: Destination, routeToken: String?, twoWheeler: Bool) {
-        guard let nav = startSession() else {
-            log.error("no Navigation SDK session (terms not accepted?)")
-            fail("Google navigation couldn't start. Check Google's terms under Maps in Settings, or switch to Apple.")
-            return
-        }
         pending = (destination, routeToken, twoWheeler)
-        session?.travelMode = twoWheeler ? .twoWheeler : .driving
-        awaitingFirstRoute = true
-        let done = { @Sendable [weak self] (route: (any NavigationRouteDescription)?, error: (any Error)?) in
-            let status = route?.routeStatus ?? .internalError
-            let message = error?.localizedDescription ?? ""
-            MainActor.assumeIsolated {   // main queue per the SDK
-                // Counted here, not in routeSet: a guidance stopped before the
-                // answer still sent the request. A retry is a new request;
-                // Google's own refusal is not counted.
-                if status != .quotaExceeded, status != .apiKeyNotAuthorized {
-                    Pro.shared.charge(GoogleMaps.navigationDestinationCredits)
-                }
-                self?.routeSet(status, message)
-            }
-        }
-        if let routeToken {
-            nav.setDestinationsWithToken(routeToken, completionHandler: done)
-        } else if let waypoint = GMSNavigationWaypoint(location: destination.coordinate, title: destination.name) {
-            nav.setDestinations([waypoint], completionHandler: done)
-        }
-        log.info("setDestinations to \(destination.name, privacy: .public) token=\(routeToken != nil, privacy: .public) twoWheeler=\(twoWheeler, privacy: .public)")
+        failedTries = 0
+        unclearTries = 0
+        request()
     }
 
-    /// No guidance and no retry left: tell the rider instead of riding on
-    /// a line with no turns.
-    private func fail(_ message: String) {
-        log.error("\(message, privacy: .public)")
-        AppStatus.shared.showNotice(message)
+    private func request() {
+        waiting?.cancel()
+        guard let p = pending else { return }
+        guard let nav = startSession() else {
+            log.error("no Navigation SDK session (terms not accepted?)")
+            goOnWithApple("Google navigation couldn't start, so the ride goes on with Apple Maps. Check Google's terms under Maps in Settings.")
+            return
+        }
+        session?.travelMode = p.twoWheeler ? .twoWheeler : .driving
+        requestID += 1
+        let id = requestID
+        let isRetry = failedTries > 0
+        // By a retry the rider has ridden on: its route is new geometry.
+        awaitingFirstRoute = !isRetry
+        let sentAt = ProcessInfo.processInfo.systemUptime
+        let done = { @Sendable [weak self] (route: (any NavigationRouteDescription)?, error: (any Error)?) in
+            let status = route?.routeStatus.rawValue
+            let cause = error ?? route?.error
+            let offline = GoogleRouteAnswer.isConnectionFailure(cause)
+            let message = cause?.localizedDescription ?? ""
+            MainActor.assumeIsolated {   // main queue per the SDK
+                // Counted here, not in routeSet: a guidance stopped before the
+                // answer still sent the request.
+                let hung = ProcessInfo.processInfo.systemUptime - sentAt >= Self.retrySeconds
+                if GoogleRouteAnswer.isCharged(status: status, offline: offline, isRetry: isRetry, hung: hung) {
+                    Pro.shared.charge(GoogleMaps.navigationDestinationCredits)
+                }
+                if self?.requestID == id { self?.routeSet(status, offline: offline, message) }
+            }
+        }
+        if let routeToken = p.token {
+            nav.setDestinationsWithToken(routeToken, completionHandler: done)
+        } else if let waypoint = GMSNavigationWaypoint(location: p.destination.coordinate, title: p.destination.name) {
+            nav.setDestinations([waypoint], completionHandler: done)
+        } else {
+            goOnWithApple("Google can't navigate to \(p.destination.name), so the ride goes on with Apple Maps.")
+            return
+        }
+        log.info("setDestinations to \(p.destination.name, privacy: .public) token=\(p.token != nil, privacy: .public) twoWheeler=\(p.twoWheeler, privacy: .public) retry=\(isRetry, privacy: .public)")
+        // The SDK may sit on a request while there is no signal: the dash
+        // says so meanwhile. The answer ends this.
+        waiting = Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: .seconds(Self.retrySeconds))
+                guard !Task.isCancelled, let self else { return }
+                self.navigator?.noRouteYet()
+            }
+        }
+    }
+
+    /// Google can't guide this leg: Apple does, instead of a line with no turns.
+    private func goOnWithApple(_ message: String?) {
+        if let message {
+            log.error("\(message, privacy: .public)")
+            AppStatus.shared.showNotice(message)
+        }
+        let nav = navigator
+        Task { await nav?.handOverToApple() }
     }
 
     func stop() {
+        waiting?.cancel()
+        requestID += 1
         session?.locationSimulator?.stopSimulation()
         session?.navigator?.isGuidanceActive = false
         session?.navigator?.clearDestinations()
@@ -104,26 +149,39 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         return nav
     }
 
-    private func routeSet(_ status: GMSRouteStatus, _ message: String) {
-        log.info("route status=\(status.rawValue, privacy: .public) \(message, privacy: .public)")
-        // Google's own refusal (its quota, or the key): nothing to retry on
-        // Google, the ride carries on with Apple.
-        guard status != .quotaExceeded, status != .apiKeyNotAuthorized else {
-            GoogleMaps.pause()
-            let nav = navigator
-            Task { await nav?.handOverToApple() }
+    private func routeSet(_ status: Int?, offline: Bool, _ message: String) {
+        log.info("route status=\(status ?? -1, privacy: .public) offline=\(offline, privacy: .public) \(message, privacy: .public)")
+        waiting?.cancel()
+        switch GoogleRouteAnswer.of(status: status, offline: offline,
+                                    hasToken: pending?.token != nil, unclearTries: unclearTries) {
+        case .guide:
+            break
+        case .tryAgain(let unclear):   // same token: the rider's alternative
+            failedTries += 1
+            unclearTries = unclear ? unclearTries + 1 : 0
+            navigator?.noRouteYet()
+            waiting = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Self.retrySeconds))
+                guard !Task.isCancelled else { return }
+                self?.request()
+            }
             return
-        }
-        guard status != .canceled else { return }   // a newer request replaced it
-        guard status == .OK else {
-            // A rejected token: once more on Google's own route from here.
-            if let p = pending, p.token != nil {
-                route(to: p.destination, routeToken: nil, twoWheeler: p.twoWheeler)
+        case .tryWithoutToken:
+            pending?.token = nil
+            request()
+            return
+        case .useApple(let googleRefused):
+            if googleRefused {
+                GoogleMaps.pause()   // tells the rider
+                goOnWithApple(nil)
             } else {
-                fail("Google couldn't find a route. Check your connection or switch to Apple.")
+                goOnWithApple("Google has no route to \(pending?.destination.name ?? "the next stop"), so the ride goes on with Apple Maps.")
             }
             return
         }
+        failedTries = 0
+        unclearTries = 0
+        navigator?.routeFound()
         session?.navigator?.isGuidanceActive = true
         #if DEBUG
         if Self.simulate, let sim = session?.locationSimulator {
@@ -185,6 +243,57 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
             }
         }
         #endif
+    }
+}
+
+/// What the SDK's answer to a route request means for the ride. `status` is
+/// the raw `GMSRouteStatus` (11.4.0 header), nil when no description came
+/// back. Pure, so it is tested without the SDK.
+nonisolated enum GoogleRouteAnswer: Equatable {
+    case guide
+    /// Nobody answered (no signal, no GPS), or it is `unclear` whether anyone did.
+    case tryAgain(unclear: Bool)
+    /// Google turned the planned alternative down: its own route from here.
+    case tryWithoutToken
+    case useApple(googleRefused: Bool)
+
+    /// About two minutes of answers that don't say what is wrong. Apple's
+    /// side keeps trying after that, so a long dead zone still ends no ride.
+    static let maxUnclearTries = 8
+
+    static func of(status: Int?, offline: Bool, hasToken: Bool, unclearTries: Int) -> GoogleRouteAnswer {
+        switch status {
+        case 1?: return .guide                               // OK
+        case 4?, 5?: return .useApple(googleRefused: true)   // quota exceeded, key not authorized
+        case 3?, 9?: return .tryAgain(unclear: false)        // network error, location unavailable
+        case _ where offline: return .tryAgain(unclear: false)
+        case nil, 6?:                                        // no description; canceled, but not by us
+            return unclearTries < maxUnclearTries ? .tryAgain(unclear: true) : .useApple(googleRefused: false)
+        default:                                             // no route found, internal or waypoint error, ...
+            return hasToken ? .tryWithoutToken : .useApple(googleRefused: false)
+        }
+    }
+
+    /// Only what Google answered counts against the allowance. A canceled
+    /// request was sent, so it counts too, unless there was likely no signal
+    /// to send it with: the try before it got no answer, or it `hung`.
+    static func isCharged(status: Int?, offline: Bool, isRetry: Bool, hung: Bool = false) -> Bool {
+        guard let status, !offline else { return false }
+        switch status {
+        case 3, 4, 5, 9: return false
+        case 6: return !isRetry && !hung
+        default: return true
+        }
+    }
+
+    /// iOS's own network error, as it is or underneath the SDK's.
+    static func isConnectionFailure(_ error: (any Error)?) -> Bool {
+        var next = error as NSError?
+        while let e = next {
+            if e.domain == NSURLErrorDomain { return true }
+            next = e.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
     }
 }
 

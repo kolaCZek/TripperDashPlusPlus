@@ -6,6 +6,7 @@
 //  reconnect budget or carries the running one over. A dash that handshakes
 //  and then goes quiet used to reset the budget on every connect → drop
 //  cycle and reconnect forever; these tests pin the carry-over.
+//  Below: `EncoderRecovery`, the video encoder's own retry rule.
 //
 
 import Testing
@@ -50,5 +51,49 @@ struct ReconnectBudgetTests {
         #expect(!MapPickerView.offersConnectMidRide(.connecting))
         #expect(!MapPickerView.offersConnectMidRide(.handshaking))
         #expect(!MapPickerView.offersConnectMidRide(.connected))
+    }
+}
+
+struct EncoderRecoveryTests {
+
+    @Test func noSessionIsRetriedOncePerSecondWhileWanted() {
+        var r = EncoderRecovery(wanted: true)
+        var tries: [Double] = []
+        for k in 0..<20 {   // 5 s at 4 fps, iOS refuses every session
+            let now = 100 + Double(k) / 4
+            if r.shouldRebuild(hasSession: false, sessionDied: false, fps: 4, now: now) { tries.append(now) }
+        }
+        #expect(tries == [100, 101, 102, 103, 104])
+    }
+
+    @Test func aStoppedStreamNeverRebuilds() {
+        var r = EncoderRecovery(wanted: false)
+        let rebuild = r.shouldRebuild(hasSession: false, sessionDied: true, fps: 4, now: 100)
+        #expect(!rebuild)
+    }
+
+    @Test func aSecondOfFailedFramesOrADeadSessionRebuilds() {
+        var r = EncoderRecovery(wanted: true)
+        for _ in 0..<3 { _ = r.frameFailed() }
+        let early = r.shouldRebuild(hasSession: true, sessionDied: false, fps: 4, now: 100)
+        #expect(!early)
+        #expect(r.failures == 3)
+        _ = r.frameFailed()
+        let due = r.shouldRebuild(hasSession: true, sessionDied: false, fps: 4, now: 100.25)
+        #expect(due)
+
+        var died = EncoderRecovery(wanted: true)
+        let atOnce = died.shouldRebuild(hasSession: true, sessionDied: true, fps: 4, now: 100)
+        #expect(atOnce)
+    }
+
+    @Test func aGoodFrameEndsTheRun() {
+        var r = EncoderRecovery(wanted: true)
+        for _ in 0..<4 { _ = r.frameFailed() }
+        let lost = r.frameEncoded()
+        #expect(lost == 4)
+        #expect(r.failures == 0)
+        let rebuild = r.shouldRebuild(hasSession: true, sessionDied: false, fps: 4, now: 100)
+        #expect(!rebuild)
     }
 }

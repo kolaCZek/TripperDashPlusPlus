@@ -1483,12 +1483,12 @@ final class AppStatus {
     /// shrinks the legs it can go into: no loop, and a round trip over the
     /// same bridge gets one stop per crossing). A stop whose route then fails
     /// again stays in the plan next to the error: it shows what was tried.
-    private func addDetourStop(past road: String, to plan: PlannedRoute, dirty: Set<Int>) async -> Bool {
+    private func addDetourStop(past road: String, to plan: PlannedRoute, legs: Set<UUID>) async -> Bool {
         guard !plan.isTrack,
               let detour = await MotorcycleBans.current()?.detour(for: road),
-              plannedRoute === plan,
-              let leg = plan.legForDetour(detour.coordinate, among: dirty)
-        else { return false }
+              plannedRoute === plan else { return false }
+        let dirty = Set(plan.legs.indices.filter { legs.contains(plan.legs[$0].id) })
+        guard let leg = plan.legForDetour(detour.coordinate, among: dirty) else { return false }
         // A shortcut's own plan is recognised by its stop ids: keep it its own.
         let own = ownPlanStaged
         plan.addWaypoint(Waypoint(name: detour.name, coordinate: detour.coordinate), at: leg + 1)
@@ -1522,6 +1522,8 @@ final class AppStatus {
         guard plannedRoute === plan else { return }
         recomputingLegs.formUnion(dirty)
         defer { recomputingLegs.subtract(dirty) }
+        // The stops can be edited during the wait: by id (see `recompute`).
+        let dirtyLegs = Set(dirty.filter { plan.legs.indices.contains($0) }.map { plan.legs[$0].id })
         do {
             try await routingService.recompute(
                 plan,
@@ -1545,7 +1547,7 @@ final class AppStatus {
             // the detour is never picked again (`legForDetour`), so a round trip
             // over the bridge gets one stop per crossing and then stops.
             if case RoutingError.onlyRoadsClosedToMotorcycles(let road) = error,
-               await addDetourStop(past: road, to: plan, dirty: dirty) {
+               await addDetourStop(past: road, to: plan, legs: dirtyLegs) {
                 // Every leg still without a route, not only the two new halves:
                 // a first pass that threw left the others unrouted too.
                 recomputingLegs.subtract(dirty)   // the legs of the first pass are no longer all busy
@@ -2663,7 +2665,11 @@ final class AppStatus {
             case .removeWaypoint:
                 Task { await self.activeNavigator.skipCurrentLeg() }
             case .exitNav:
-                self.activeNavigator.onExitNavRequested?()
+                if self.activeNavigator.isNavigating {
+                    self.activeNavigator.onExitNavRequested?()
+                } else {
+                    self.stopFreeRide()   // also the ride after an arrival; no-op when not riding
+                }
             }
         }
     }
