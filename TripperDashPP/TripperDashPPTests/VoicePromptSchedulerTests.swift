@@ -49,6 +49,7 @@ struct ReroutePromptsTests {
     @Test func aNewRouteEndsTheEpisodeBeforeATickIsOnIt() {
         var p = ReroutePrompts()
         let old = NSObject(), new = NSObject()
+        _ = p.due(recalculating: false, offRoute: false, wrongWay: false, route: old)   // riding on it first
         _ = p.due(recalculating: true, offRoute: true, wrongWay: false, route: old)
         p.spoken(.recalculating)
         let between = p.due(recalculating: false, offRoute: true, wrongWay: false, route: old)
@@ -60,6 +61,7 @@ struct ReroutePromptsTests {
     @Test func aRouteThatChangesDuringARequestIsNotAnnouncedAgain() {
         var p = ReroutePrompts()
         let old = NSObject(), new = NSObject()
+        _ = p.due(recalculating: false, offRoute: false, wrongWay: false, route: old)   // riding on it first
         _ = p.due(recalculating: true, offRoute: true, wrongWay: false, route: old)
         p.spoken(.recalculating)
         let still = p.due(recalculating: true, offRoute: true, wrongWay: false, route: new)
