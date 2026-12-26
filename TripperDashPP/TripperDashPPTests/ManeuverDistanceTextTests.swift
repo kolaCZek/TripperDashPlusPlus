@@ -94,6 +94,12 @@ struct ManeuverKeywordTests {
         "rechts abbiegen auf mergentheimer straße",
         "turn left on rampart street",
         "svolta a destra in via brescia",
+        "turn right onto the ferry road",
+        "odbočte vlevo na na přívozu",
+        "skręć w lewo na przeprawowa",
+        "turn left on crampton street",
+        "svolta a destra in via ramponi",
+        "turn left onto exit street",
     ])
     func streetNameIsNoManeuver(_ s: String) {
         #expect(!Keywords.isRoundabout(s))
@@ -121,6 +127,33 @@ struct ManeuverKeywordTests {
         #expect(Keywords.isArrive("ihr ziel liegt rechts", beforeDirection: true))
         // An arrival has no turn angle, so its whole text counts.
         #expect(Keywords.isArrive("rechts liegt ihr ziel"))
+    }
+
+    @Test(arguments: [
+        "turn right to board the ferry",
+        "turn right onto the ferry",
+        "continue onto ferry",
+        "biegen sie rechts ab auf die fähre",
+        "tournez à droite et prenez le ferry",
+        "skręć w prawo na prom",
+        "przeprawa promowa do świnoujścia",
+    ])
+    func ferryBehindTheDirectionWord(_ s: String) {
+        #expect(Keywords.isFerry(s, beforeDirection: true))
+    }
+
+    @Test(arguments: [
+        "wjedź na rampę", "najeďte na rampu", "aja rampille", "ota ramppi", "zíďte zjazdom 12",
+        "turn right onto ramp", "turn right onto exit 12", "turn right onto an exit ramp",
+    ])
+    func inflectedRampAndExit(_ s: String) {
+        #expect(Keywords.isExitRamp(s))
+    }
+
+    @Test func uTurnRightBehindTheDirectionWord() {
+        #expect(Keywords.isUTurn("make a left u-turn", beforeDirection: true))
+        #expect(!Keywords.isUTurn("turn right on u turn lane", beforeDirection: true))
+        #expect(Keywords.isMerge("flette inn på e6"))
     }
 
     @Test func drivingSideAtRegionEdges() {

@@ -5,6 +5,7 @@ a turn. Mirrors of the pure rules plus guards on the Swift wiring; the Swift
 side runs in TripperDashPPTests/GoogleMapsTests.swift (GoogleModeAuditTests)."""
 import asyncio
 import math
+import re
 from pathlib import Path
 
 import pytest
@@ -57,7 +58,7 @@ class Coverage:
     """Mirror of `TwoWheelerCoverage`."""
 
     def __init__(self):
-        self.car_only, self.covered = {}, set()
+        self.legs, self.car_only, self.covered = {}, set(), set()
 
     @staticmethod
     def area(c):
@@ -66,21 +67,30 @@ class Coverage:
     @staticmethod
     def leg(a, b):
         return ((round(a[0] * 100), round(a[1] * 100)),
-                (round(b[0] * 10_000), round(b[1] * 10_000)))
+                (round(b[0] * 10_000), round(b[1] * 10_000)),
+                (round(b[0] * 100), round(b[1] * 100)))
+
+    @staticmethod
+    def share_end(one, other):
+        return any(abs(p[0] - q[0]) <= 1 and abs(p[1] - q[1]) <= 1
+                   for p in (one[0], one[2]) for q in (other[0], other[2]))
 
     def asks(self, a, b):
-        legs = self.car_only.get(self.area(a))
+        legs = self.legs.get(self.area(a))
         if legs is None:
             return True
         if self.leg(a, b) in legs:
             return False
-        return self.area(a) in self.covered or len({to for _, to in legs}) < 2
+        return self.area(a) in self.covered or self.area(a) not in self.car_only
 
     def found_two_wheeler(self, a):
         self.covered.add(self.area(a))
 
     def found_car_only(self, a, b):
-        self.car_only.setdefault(self.area(a), set()).add(self.leg(a, b))
+        legs, leg = self.legs.setdefault(self.area(a), set()), self.leg(a, b)
+        if any(not self.share_end(old, leg) for old in legs):
+            self.car_only.add(self.area(a))
+        legs.add(leg)
 
 
 def compute(coverage, a, b, answers):
@@ -115,12 +125,28 @@ def test_one_unroutable_leg_keeps_two_wheeler_routes():
     assert compute(c, DELHI, (28.35, 77.1), BOTH)[1] == "TWO_WHEELER"
 
 
-def test_a_car_only_country_is_learnt_after_two_destinations():
+def test_a_car_only_country_is_learnt_after_two_separate_legs():
     c, prague = Coverage(), (50.08, 14.42)
     compute(c, prague, (50.2, 14.5), CAR)
-    compute(c, prague, (50.3, 14.6), CAR)
-    assert compute(c, prague, (50.4, 14.7), CAR)[0] == ["DRIVE"]
+    compute(c, (50.3, 14.6), (50.4, 14.7), CAR)
+    assert compute(c, prague, (50.5, 14.8), CAR)[0] == ["DRIVE"]
     assert compute(c, DELHI, (28.3, 77.1), BOTH)[1] == "TWO_WHEELER"   # a border later
+
+
+def test_one_bad_stop_fails_two_legs_and_proves_nothing():
+    # A -> X -> B with X closed to motorcycles: the leg to it and the leg from it.
+    c, b = Coverage(), (28.4, 77.0)
+    compute(c, DELHI, BAD_STOP, CAR)
+    compute(c, (28.9049, 77.4951), b, CAR)                  # the next cell of the ~1 km grid
+    assert compute(c, DELHI, b, BOTH) == (["TWO_WHEELER"], "TWO_WHEELER")
+
+
+def test_a_bad_start_point_proves_nothing():
+    # A fix in a car park no motorcycle route leaves: every leg from it fails.
+    c = Coverage()
+    for i in range(4):
+        compute(c, DELHI, (28.0 + i / 10, 77.5), CAR)
+    assert compute(c, (28.7, 77.3), (28.3, 77.1), BOTH) == (["TWO_WHEELER"], "TWO_WHEELER")
 
 
 def test_a_leg_with_no_route_at_all_says_nothing():
@@ -134,7 +160,13 @@ def test_the_swift_coverage_rule_is_the_mirrored_one():
     s = decl_body(ROUTES, "struct TwoWheelerCoverage")
     assert "guard let legs = carOnlyLegs[area] else { return true }" in s
     assert "if legs.contains(Leg(from, to)) { return false }" in s
-    assert r"return covered.contains(area) || Set(legs.map(\.to)).count < 2" in s
+    assert "return covered.contains(area) || !carOnly.contains(area)" in s
+    assert "abs(lat - other.lat) <= 1 && abs(lon - other.lon) <= 1" in s
+    assert "[from, toArea].contains { $0.isNear(other.from) || $0.isNear(other.toArea) }" in s
+    assert "toArea = Place(to, cells: 100)" in s
+    found = decl_body(s, "mutating func foundCarOnly(")
+    assert found.index("contains(where: { !$0.sharesEnd(with: leg) }) == true { carOnly.insert(area) }") \
+        < found.index("default: []].insert(leg)")
     assert "(c.latitude / 2).rounded(.down)" in s
     assert "Place(from, cells: 100)" in s and "Place(to, cells: 10_000)" in s
     c = decl_body(ROUTES, "static func compute(")
@@ -143,13 +175,63 @@ def test_the_swift_coverage_rule_is_the_mirrored_one():
     assert "twoWheelerUnavailable" not in ROUTES
 
 
+def google_leg(compute_routes, avoid_highways=False):
+    """Mirror of the ban handling in `RoutingService.googleLeg`.
+    `compute_routes(avoid)` -> [(name, two-wheeler, closed road or None)]."""
+    def legal(routes):
+        if not routes or routes[0][1]:
+            return routes, None
+        return [r for r in routes if not r[2]], next((r[2] for r in routes if r[2]), None)
+    fetched = compute_routes(avoid_highways)
+    routes, closed = legal(fetched)
+    if not routes and fetched and not avoid_highways:
+        routes, again = legal(compute_routes(True))
+        closed = again or closed
+    if not routes and closed:
+        return f"closed: {closed}"
+    return [r[0] for r in routes]
+
+
+def test_google_is_asked_once_more_when_every_car_route_is_banned():
+    asked = []
+
+    def google(by_avoid):
+        def answer(avoid):
+            asked.append(avoid)
+            return by_avoid[avoid]
+        return answer
+    motorway, back_road = ("motorway", False, "D1"), ("back road", False, None)
+    assert google_leg(google({False: [motorway], True: [back_road]})) == ["back road"]
+    assert asked == [False, True]
+    asked.clear()
+    assert google_leg(google({False: [motorway], True: [motorway]})) == "closed: D1"
+    assert google_leg(google({False: [motorway], True: []})) == "closed: D1"
+    assert asked == [False, True] * 2                        # once more, not for ever
+    asked.clear()
+    # Already avoiding highways, one legal route, or a two-wheeler route: one request.
+    assert google_leg(google({True: [motorway]}), avoid_highways=True) == "closed: D1"
+    assert google_leg(google({False: [motorway, back_road]})) == ["back road"]
+    assert google_leg(google({False: [("lane", True, "D1")]})) == ["lane"]
+    assert google_leg(google({False: []})) == []
+    assert asked == [True, False, False, False]
+
+
 def test_googles_car_routes_obey_the_motorcycle_bans():
+    filt = decl_body(ROUTING, "private func googleRoutesOpenToMotorcycles(")
+    assert filt.index("!first.twoWheeler, let bans = await MotorcycleBans.current()") < filt.index("bans.bannedRuns(")
+    assert "ignoringLeadingRun: fromRider" in filt
     body = decl_body(ROUTING, "private func googleLeg(")
-    gate = body.index("!first.twoWheeler, let bans = await MotorcycleBans.current()")
-    assert gate < body.index("bans.bannedRuns(") < body.index("let noTolls")
-    assert "ignoringLeadingRun: fromRider" in body
-    assert "throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: road)" in body
-    assert "fetched = legal" in body
+    order = ["googleRoutesOpenToMotorcycles(fetched, fromRider: fromRider)",
+             "if legal.routes.isEmpty, !fetched.isEmpty, !preferences.avoidHighways {",
+             "noHighways.avoidHighways = true",
+             "GoogleRoutes.compute(from: origin, to: to.coordinate, preferences: noHighways)",
+             "let retry = await googleRoutesOpenToMotorcycles(fetched, fromRider: fromRider)",
+             "legal = (retry.routes, retry.closedRoad ?? legal.closedRoad)",
+             "if legal.routes.isEmpty, let road = legal.closedRoad {",
+             "throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: road)",
+             "fetched = legal.routes", "let noTolls"]
+    at = [body.index(step) for step in order]
+    assert at == sorted(at)
 
 
 # --- Cold launch -------------------------------------------------------------
@@ -195,7 +277,12 @@ class Launch:
         return "google" if self.ready and self.chose_google and self.has_key else "apple"
 
     def stop(self):
+        """The rider's Stop, Cancel or dash Exit (`cancelWaitingStarts`)."""
         self.waiting = set()
+
+    def make_room(self):
+        """The app's own `stopFreeRide()` / `cancelPlanning()`: the start that
+        got through ends the free ride, a failed one drops its plan."""
 
 
 @pytest.mark.parametrize("kw, engine, ticks", [
@@ -237,6 +324,31 @@ def test_a_stop_during_the_wait_wins_and_a_later_start_still_runs():
     assert asyncio.run(scenario()) == ("cancelled", "google")
 
 
+def test_the_apps_own_clean_up_keeps_the_start_still_waiting():
+    # Free ride running; Home tapped, then Fuel while Home waits. Home gets
+    # through first and ends the free ride: Fuel, the later tap, must survive.
+    launch = Launch(ready_at=5)
+
+    async def scenario(stopped_by_rider):
+        launch.now, launch.wait_ends = 0, None
+
+        async def home():
+            said = await launch.start()
+            launch.stop() if stopped_by_rider else launch.make_room()
+            return said
+
+        async def fuel():
+            await asyncio.sleep(0)
+            token = object()
+            launch.waiting.add(token)
+            for _ in range(20):                     # the search takes longer
+                await asyncio.sleep(0)
+            return token in launch.waiting
+        return await asyncio.gather(home(), fuel())
+    assert asyncio.run(scenario(False)) == ["google", True]
+    assert asyncio.run(scenario(True)) == ["google", False]
+
+
 def test_the_swift_wait_has_the_mirrored_exits():
     wait = decl_body(GOOGLE_MAPS, "static func waitUntilReady(")
     gate = wait.index("guard !prepared, inThisBuild, "
@@ -270,12 +382,34 @@ def test_no_entry_point_picks_the_engine_before_the_wait():
     assert geocode.index("await GoogleMaps.waitUntilReady()") < geocode.index("MapProvider.current")
 
 
-def test_stop_and_cancel_empty_the_waiting_starts():
+def test_only_the_rider_empties_the_waiting_starts():
+    clear = "func cancelWaitingStarts() { waitingStarts = [] }"
+    assert clear in APP_STATUS
+    # Nowhere else in the app, so not in stopFreeRide / cancelPlanning, which
+    # the app calls on its own too.
+    assert "waitingStarts = []" not in APP_STATUS.replace(clear, "")
+    assert "waitingStarts" not in decl_body(APP_STATUS, "func cancelPlanning(")
+    assert "waitingStarts" not in decl_body(APP_STATUS, "func stopFreeRide(")
+    # Every way the rider has to stop or cancel: Stop Ride, the dash's Exit...
     stop = decl_body(APP_STATUS, "func stopRideFromShortcut(")
-    assert stop.index("|| !waitingStarts.isEmpty") < stop.index("waitingStarts = []")   # "Ride cancelled.", not "No ride"
-    assert "waitingStarts = []" in decl_body(APP_STATUS, "func cancelPlanning(")
-    free = decl_body(APP_STATUS, "func stopFreeRide(")
-    assert free.index("waitingStarts = []") < free.index("guard isFreeRiding")
+    assert stop.index("|| !waitingStarts.isEmpty") < stop.index("cancelWaitingStarts()")   # "Ride cancelled.", not "No ride"
+    dash = decl_body(APP_STATUS, "private func wireDashButtons(")
+    exit_nav = dash[dash.index("case .exitNav:"):]
+    assert exit_nav.index("self.cancelWaitingStarts()") < exit_nav.index("onExitNavRequested") < exit_nav.index("stopFreeRide()")
+    assert APP_STATUS.count("cancelWaitingStarts()") == 3
+    # ...and the app's buttons: Stop navigation, Stop free ride, Discard, the
+    # planner's Cancel, and Cancel while connecting / reconnecting.
+    picker = _src("UI", "MapPickerView.swift")
+    assert "status.cancelWaitingStarts()" in decl_body(picker, "private func stopNavigation(")
+    for action in ("status.stopFreeRide()", "status.cancelPlanning()"):
+        assert picker.count(action) == len(re.findall(
+            r"status\.cancelWaitingStarts\(\)\s*" + re.escape(action), picker)) > 0, action
+    for control in ("private var connectingControl", "private var reconnectingControl"):
+        body = decl_body(picker, control)
+        assert re.search(r"status\.cancelWaitingStarts\(\)\s*status\.bikeLink\.disconnect\(\)", body), control
+
+
+def test_a_start_gives_up_once_it_is_not_waiting_any_more():
     assert "return waitingStarts.remove(start) != nil" in decl_body(APP_STATUS, "private func waitToStart(")
     widget = decl_body(APP_STATUS, "func runWidgetAction(")
     assert widget.index("nearestFuel(") < widget.index("guard waitingStarts.remove(start) != nil") \

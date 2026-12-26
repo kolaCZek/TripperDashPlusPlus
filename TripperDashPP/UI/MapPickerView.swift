@@ -175,9 +175,17 @@ struct MapPickerView: View {
         status.plannedRoute?.isComputed == true && status.recomputingLegs.isEmpty
     }
 
-    /// The picker (browsing or planning) is on screen: the one condition for
-    /// its own location slot. Outside `body`, like `autoStartRouteReady`.
-    private var wantsPickerLocation: Bool { scenePhase == .active && mode == .picking }
+    /// The picker (browsing or planning) is on screen, or a ride goes on
+    /// without the dash after the link has given up: `AppStatus` has let go of
+    /// its slot then (a new connect only holds one for `connectHoldSeconds`).
+    /// The one condition for this view's own location slot. Outside `body`,
+    /// like `autoStartRouteReady`.
+    private var wantsPickerLocation: Bool {
+        scenePhase == .active
+            && (mode == .picking
+                || (status.hasStreamingIntent
+                    && status.bikeLink.state != .connected && status.bikeLink.state != .reconnecting))
+    }
 
     /// The only place that takes or releases `locationToken`. It used to be
     /// taken in the planner too but released only by the browsing map, so
@@ -818,6 +826,7 @@ struct MapPickerView: View {
                             titleVisibility: .visible) {
             Button("Discard", role: .destructive) {
                 pendingAutoStart = false
+                status.cancelWaitingStarts()
                 status.cancelPlanning()
             }
             Button("Keep editing", role: .cancel) {}
@@ -832,6 +841,7 @@ struct MapPickerView: View {
                     if Self.planHasUnsavedWork(stops: Self.stopsSnapshot(plan), saved: baseline) {
                         showDiscardPlanDialog = true
                     } else {
+                        status.cancelWaitingStarts()
                         status.cancelPlanning()
                     }
                 }
@@ -1089,7 +1099,10 @@ struct MapPickerView: View {
             VStack(spacing: 8) {
                 rideConnectControl
                 HoldToConfirmButton(title: "Hold to stop free ride", spokenTitle: "Stop free ride",
-                                    systemImage: "stop.circle.fill") { status.stopFreeRide() }
+                                    systemImage: "stop.circle.fill") {
+                    status.cancelWaitingStarts()
+                    status.stopFreeRide()
+                }
             }
 
         // Connection-in-progress takes precedence over the planning UI:
@@ -1240,6 +1253,7 @@ struct MapPickerView: View {
 
             Button(role: .destructive) {
                 pendingAutoStart = false
+                status.cancelWaitingStarts()
                 status.bikeLink.disconnect()
             } label: {
                 Text("Cancel")
@@ -1264,7 +1278,10 @@ struct MapPickerView: View {
             .frame(maxWidth: .infinity).padding()
             .background(Color.yellow.opacity(0.15))
 
-            Button(role: .destructive) { status.bikeLink.disconnect() } label: {
+            Button(role: .destructive) {
+                status.cancelWaitingStarts()
+                status.bikeLink.disconnect()
+            } label: {
                 Text("Cancel")
                     .frame(maxWidth: .infinity).padding(.vertical, 8)
             }
@@ -1788,7 +1805,9 @@ struct MapPickerView: View {
         }
     }
 
+    /// The rider's Stop: the hold button, the dash's Exit, Stop Ride.
     private func stopNavigation() {
+        status.cancelWaitingStarts()
         arrivalTask?.cancel()
         arrivalTask = nil
         status.activeNavigator.stop()

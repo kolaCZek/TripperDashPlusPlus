@@ -514,6 +514,36 @@ struct AlertsAlongRouteTests {
         #expect(first && !reroute && !away && again)
     }
 
+    @Test func aBlockRiddenRoundWarnsOnBothPasses() {
+        // Past the camera, once round the block and past it again, never
+        // 700 m away from it.
+        for side in [200.0, 400.0] {
+            let block: [(Double, Double)] = [(0, -1500), (0, side), (-side, side), (-side, 0), (1500, 0)]
+            let said = callouts(block, [camera(1, -30, 0)])
+            let secondPass = 1500 + 4 * side - 30
+            #expect(said.count == 2, "side \(side)")
+            #expect(abs((said.first ?? 0) - 1100) <= 25)
+            #expect((said.last ?? 0) < secondPass - 60)
+        }
+    }
+
+    @Test func standingNextToACameraDoesNotRepeatTheWarning() {
+        var a = SpeedCameraAnnouncer()
+        let cam = camera(1, 0, 300), end = pt(0, 5000)
+        func warns(_ x: Double, _ y: Double) -> Bool {
+            let p = pt(x, y)
+            return a.onTickAlongRoute(riderLat: p.latitude, riderLon: p.longitude,
+                                      routeAhead: [(lat: pt(0, 0).latitude, lon: pt(0, 0).longitude),
+                                                   (lat: end.latitude, lon: end.longitude)],
+                                      headingDegrees: 0, cameras: [cam]) != nil
+        }
+        let first = warns(0, 200)
+        var repeated = 0
+        for k in 0..<600 where warns(4 * sin(Double(k) * 2.1), 200 + 4 * cos(Double(k) * 1.7)) { repeated += 1 }
+        #expect(first)
+        #expect(repeated == 0)
+    }
+
     @Test func outAndBackRidesEachDirectionOfASectionOnce() {
         let a = pt(2, 1000), b = pt(2, 2000)
         let up = SpeedSection(id: 10, fromLat: a.latitude, fromLon: a.longitude,

@@ -20,8 +20,8 @@ from pathlib import Path
 import pytest
 
 from tests.maneuver_keywords import (
-    ARRIVE, BOUNDED, EXIT_RAMP, FERRY, LEFT_TOKENS, MERGE, RAILROAD, RIGHT_TOKENS,
-    ROUNDABOUT, SHARP_TOKENS, SLIGHT_TOKENS, U_TURN,
+    ARRIVE, BOUNDED, EXIT_RAMP, FERRY, FERRY_LEAD, LEFT_TOKENS, MERGE, RAILROAD, RIGHT_TOKENS,
+    ROUNDABOUT, SHARP_TOKENS, SLIGHT_TOKENS, STREET_AFTER_ONTO, U_TURN, U_TURN_LEAD,
     classify, first_index, is_arrive, is_exit_ramp, is_ferry, is_merge, is_railroad,
     is_roundabout, is_u_turn, textual_turn,
 )
@@ -210,6 +210,24 @@ STREET_NAME_STRINGS = [
     ("Svolta a destra in Via Brescia", "right"),
     ("Continua su Via Brescia", "straight"),
     ("Skręć w lewo w Zjazdowa", "left"),
+    # What the wider ferry / ramp / "onto" rules must not bring back.
+    ("Turn right onto the Ferry Road", "right"),
+    ("Turn right on the Ferry Lane", "right"),
+    ("Continue on Ferry Street", "straight"),
+    ("Odbočte vlevo na Na Přívozu", "left"),
+    ("Odbočte vpravo na Přívozní", "right"),
+    ("Biegen Sie rechts ab auf die Promenade", "right"),
+    ("Skręć w prawo na Promenadę", "right"),
+    ("Skręć w lewo na Przeprawowa", "left"),
+    ("Turn left onto Exit Street", "left"),
+    ("Turn right onto A Street", "right"),
+    ("Continue on Brampton Road", "straight"),
+    ("Turn left on Crampton Street", "left"),
+    ("Turn right on Frampton Road", "right"),
+    ("Svolta a destra in Via Ramponi", "right"),
+    ("Turn left on Rampur Road", "left"),
+    ("Weiter auf Trampolinweg", "straight"),
+    ("Turn right on U Turn Lane", "right"),
 ]
 
 
@@ -256,6 +274,35 @@ GENUINE_STRINGS = [
     ("Bitte wenden", "uTurnLeft", "uTurn"),
     ("Make a left U-turn", "uTurnLeft", "uTurn"),
     ("Vire à esquerda no retorno", "sharpLeft", "uTurn"),
+    # The keyword behind the left/right word.
+    ("Turn right to board the ferry", "right", "ferry"),
+    ("Turn right onto the ferry", "right", "ferry"),
+    ("Turn left onto ferry", "left", "ferry"),
+    ("Continue onto ferry", "straight", "ferry"),
+    ("Biegen Sie rechts ab auf die Fähre", "right", "ferry"),
+    ("Tournez à droite et prenez le ferry", "right", "ferry"),
+    ("Gire a la derecha y tome el transbordador", "right", "ferry"),
+    ("Svolta a destra e prendi il traghetto", "right", "ferry"),
+    ("Sla rechtsaf naar de veerboot", "right", "ferry"),
+    ("Skręć w prawo na prom", "right", "ferry"),
+    ("Odbočte vpravo na trajekt", "right", "ferry"),
+    ("Ta til høyre til ferjekaien", "right", "ferry"),
+    ("Sväng höger till färjan", "right", "ferry"),
+    ("Make a left U-turn", "left", "uTurn"),
+    ("Make a right U-turn", "right", "uTurn"),
+    # Inflections.
+    ("Przeprawa promowa do Świnoujścia", "straight", "ferry"),
+    ("Płyń promami", "straight", "ferry"),
+    ("Wjedź na rampę", "slightRight", "exit"),
+    ("Najeďte na rampu", "slightRight", "exit"),
+    ("Aja rampille", "slightRight", "exit"),
+    ("Ota ramppi", "slightRight", "exit"),
+    ("Take the ramps on the right", "slightRight", "exit"),
+    ("Zíďte zjazdom 12", "slightRight", "exit"),
+    ("Turn right onto ramp", "right", "exit"),
+    ("Turn right onto exit 12", "right", "exit"),
+    ("Turn right onto an exit ramp", "right", "exit"),
+    ("Flette inn på E6", "slightLeft", "merge"),
     # Arrivals: the last step has no outgoing leg, so no angle.
     ("Arrive at your destination on the left", None, "arrive"),
     ("On the right, your destination", None, "arrive"),
@@ -330,8 +377,15 @@ def test_swift_bounded_patterns_match_python():
     # A key that is in no table would never be looked up.
     families = ROUNDABOUT + U_TURN + MERGE + EXIT_RAMP + FERRY + RAILROAD + ARRIVE
     assert set(BOUNDED) <= set(families)
+    for name, pattern in (("uTurnLead", U_TURN_LEAD), ("ferryLead", FERRY_LEAD),
+                          ("streetAfterOnto", STREET_AFTER_ONTO)):
+        assert f'static let {name} = #"{pattern}"#' in src, name
     matcher = decl_body(src, "private static func matches(")
-    assert r'#"\bonto\b(?! the\b)"#' in matcher
+    assert "s.range(of: streetAfterOnto, options: .regularExpression)" in matcher
+    assert "bounded[token] ?? NSRegularExpression.escapedPattern(for: token)" in matcher
+    assert 'tail.range(of: behind + "(?:" + word + ")", options: .regularExpression)' in matcher
+    assert "behind: uTurnLead)" in decl_body(src, "static func isUTurn(")
+    assert "behind: ferryLead)" in decl_body(src, "static func isFerry(")
 
 
 def _swift_array(name: str, src: str) -> set[str]:

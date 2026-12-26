@@ -122,7 +122,7 @@ enum Keywords {
         // EN
         "ferry", "board the ferry",
         // CZ / DE / PL
-        "trajekt", "přívoz", "fähre", "prom",
+        "trajekt", "přívoz", "fähre", "prom", "przepraw",
         // ES transbordador, IT traghetto, PT balsa, NL veerboot
         // (short FR "bac" / NL "veer" omitted — they collide as substrings
         // inside ordinary words, so they'd cause false ferry matches).
@@ -174,11 +174,15 @@ enum Keywords {
         "rondel": #"\brondel(?:u|em)?\b"#,         // Rondelowa
         "wenden": #"\bwenden\b"#,                  // Wendenstraße
         "merge": #"\bmerge\b"#,                    // Mergentheimer Straße
-        "flett": #"\bflett\b"#,                    // Flettnerstraße
-        "ramp": #"ramp(?:s|e|en|a|er)?\b"#,        // Rampart Street, Grampian Way
+        "flett": #"\bflette?\b"#,                  // Flettnerstraße
+        // Rampart Street, Grampian Way, Brampton / Crampton / Frampton Road,
+        // Via Ramponi, Rampazzo, Rampur, Rampally, Ramprastha, Trampolinweg
+        "ramp": #"(?<![bcfg])ramp(?!art|al|az|on|ol|r|t|ur)"#,
         "esci": #"\besci\b"#,                      // Via Brescia
-        "zjazd": #"\bzjazd(?:em|u)?\b"#,           // Zjazdowa
-        "prom": #"\bprom(?:em|u)?\b"#,             // Promenadeplatz
+        "zjazd": #"\bzjazd(?:em|om|u|y|e|ów|owi|ami|ach)?\b"#,   // Zjazdowa
+        "ferry": #"ferry(?! (?:road|street|lane)\b)"#,           // the Ferry Road
+        "prom": #"\bprom(?:em|om|u|ie|y|ów|owi|ami|ach)?\b"#,    // Promenadeplatz
+        "przepraw": #"\bprzepraw(?:a|ą|ę|y|ie)?\b"#,             // Przeprawowa
         "balsa": #"\bbalsas?\b"#,                  // Via Balsamo
         "přívoz": #"\bpřívoz(?:u|em)?\b"#,         // Přívozní
         "ferge": #"ferge(?!ve[ig]|gat)"#,          // Fergeveien
@@ -262,11 +266,13 @@ enum Keywords {
     // "Turn right on Ferry Road"). Pass true only when the geometry supplies
     // the turn instead. Not offered for the three families above: "turn right
     // at the roundabout", "keep left to merge", "keep right for the exit".
+    // Behind the left/right word a U-turn still counts as the very next word
+    // ("Make a left U-turn"), a ferry right after an article or preposition.
     static func isUTurn(_ s: String, beforeDirection: Bool = false) -> Bool {
-        matches(s, uTurn, beforeDirection: beforeDirection)
+        matches(s, uTurn, beforeDirection: beforeDirection, behind: uTurnLead)
     }
     static func isFerry(_ s: String, beforeDirection: Bool = false) -> Bool {
-        matches(s, ferry, beforeDirection: beforeDirection)
+        matches(s, ferry, beforeDirection: beforeDirection, behind: ferryLead)
     }
     static func isRailroad(_ s: String, beforeDirection: Bool = false) -> Bool {
         matches(s, railroad, beforeDirection: beforeDirection)
@@ -315,15 +321,34 @@ enum Keywords {
 
     // MARK: - Matching primitives
 
+    /// What may stand between the start of the left/right word and a U-turn.
+    static let uTurnLead = #"^\w+\W+"#
+
+    /// What stands right before a ferry that is the maneuver, not the street:
+    /// "board the ferry", "auf die Fähre", "na prom", "onto ferry". Czech "na"
+    /// with a name in -u is a street ("Na Přívozu").
+    static let ferryLead = #"\b(?:the|die|le|el|il|de|het|den|det|na(?! \w+u\b)|a|till|til|onto) "#
+
+    /// English names the street after "onto" ("Continue onto Railway Street");
+    /// "onto the ramp", "onto ferry" or "onto exit 12" is the maneuver.
+    static let streetAfterOnto = #"\bonto\b(?! (?:the|an?)\b| (?:ferry|ramp|exit)(?:$|[,.;]| \d| (?:ramp|to|towards?|for|and|then)\b))"#
+
     /// Does the instruction, minus its street name, name this family?
-    private static func matches(_ s: String, _ tokens: [String], beforeDirection: Bool = false) -> Bool {
-        // English names the street after "onto" ("Continue onto Railway
-        // Street"); "onto the ramp" / "onto the ferry" is the maneuver.
-        let onto = s.range(of: #"\bonto\b(?! the\b)"#, options: .regularExpression)
+    /// `behind`: a keyword past the left/right word (where the searched text
+    /// starts) still counts right after this pattern.
+    private static func matches(_ s: String, _ tokens: [String], beforeDirection: Bool = false,
+                                behind: String? = nil) -> Bool {
+        let onto = s.range(of: streetAfterOnto, options: .regularExpression)
         let text = onto.map { String(s[..<$0.lowerBound]) } ?? s
         guard containsToken(text, tokens) else { return false }
         guard beforeDirection, let dir = firstIndex(text, leftTokens + rightTokens) else { return true }
-        return containsToken((text as NSString).substring(to: dir), tokens)
+        if containsToken((text as NSString).substring(to: dir), tokens) { return true }
+        guard let behind else { return false }
+        let tail = (text as NSString).substring(from: dir)
+        return tokens.contains { token in
+            let word = bounded[token] ?? NSRegularExpression.escapedPattern(for: token)
+            return tail.range(of: behind + "(?:" + word + ")", options: .regularExpression) != nil
+        }
     }
 
     private static let boundedRegexes: [String: NSRegularExpression] = bounded.mapValues {

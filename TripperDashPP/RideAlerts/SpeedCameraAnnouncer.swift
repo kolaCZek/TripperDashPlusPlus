@@ -43,9 +43,10 @@
 //      pure proximity decides, so a cold start near a camera still warns.
 //   3. Once per pass — a camera fires once, also across a reroute or leg
 //      advance (the merged fetch hands the same cameras again); it is
-//      forgotten once the rider is `forgetMeters` from it, so the way back
-//      or a second lap warns again. `reset()` (nav stop, free ride /
-//      arrival) forgets all.
+//      forgotten once the rider is `forgetMeters` from it or has ridden
+//      `forgetRiddenMeters` since the warning, so the way back, a second
+//      lap or a loop around the block warns again. `reset()` (nav stop,
+//      free ride / arrival) forgets all.
 //   4. Section ends — cameras at the end of an average-speed section being
 //      approached or ridden are filtered out first
 //      (`excludingSectionEnds`), so a section is announced once, at its
@@ -94,8 +95,20 @@ struct SpeedCameraAnnouncer {
     /// so it can't fire twice on one approach.
     static let forgetMeters: Double = 700
 
-    /// Cameras already announced and not yet left behind.
-    private var fired: [Int64: Target] = [:]
+    /// Or after this much ridden since its warning: a loop that never gets
+    /// `forgetMeters` away. Along the route that is 200 m past the camera.
+    static let forgetRiddenMeters: Double = 600
+
+    /// Riding is counted in steps of at least this, so the GPS jitter of a
+    /// standing bike doesn't add up to a ride.
+    static let minStepMeters: Double = 10
+
+    /// Cameras already announced and not yet left behind, with `ridden` at
+    /// the warning.
+    private var fired: [Int64: (camera: Target, at: Double)] = [:]
+    /// Metres ridden so far, and where the last counted step ended.
+    private var ridden = 0.0
+    private var anchor: (lat: Double, lon: Double)?
 
     init() {}
 
@@ -146,16 +159,23 @@ struct SpeedCameraAnnouncer {
         }
 
         if let best {
-            fired[best.id] = best
+            fired[best.id] = (camera: best, at: ridden)
         }
         return best
     }
 
     private mutating func forgetLeftBehind(_ lat: Double, _ lon: Double) {
+        let last = anchor ?? (lat: lat, lon: lon)
+        let step = Self.haversineMeters(lat1: last.lat, lon1: last.lon, lat2: lat, lon2: lon)
+        if anchor == nil || step >= Self.minStepMeters {
+            ridden += step
+            anchor = (lat: lat, lon: lon)
+        }
         guard !fired.isEmpty else { return }
-        fired = fired.filter {
-            Self.haversineMeters(lat1: lat, lon1: lon,
-                                 lat2: $0.value.latitude, lon2: $0.value.longitude) <= Self.forgetMeters
+        fired = fired.filter { _, warned in
+            ridden - warned.at < Self.forgetRiddenMeters
+                && Self.haversineMeters(lat1: lat, lon1: lon, lat2: warned.camera.latitude,
+                                        lon2: warned.camera.longitude) <= Self.forgetMeters
         }
     }
 
@@ -233,7 +253,7 @@ struct SpeedCameraAnnouncer {
         }
 
         if let best {
-            fired[best.id] = best
+            fired[best.id] = (camera: best, at: ridden)
         }
         return best
     }

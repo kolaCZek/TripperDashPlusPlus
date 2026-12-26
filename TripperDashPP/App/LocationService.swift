@@ -100,6 +100,26 @@ nonisolated struct Fix: Sendable, Equatable {
     }
 }
 
+/// Which fixes are still the ride while the dash link is down: those at riding
+/// speed, until there was none for `parkedAfter`. The bike is parked then, and
+/// what moves the phone later (a car, a train) doesn't count until the dash is
+/// back and the owner drops this. Shared by the trip computer and the
+/// reconnect budget (`AppStatus.keepReconnectingWhileRiding`).
+nonisolated struct RideWithoutDash: Sendable {
+    static let parkedAfter: TimeInterval = 600
+    /// Last fix that counted, at first the drop. One that doesn't count leaves
+    /// it alone, so parked stays parked.
+    private var lastRiding: Date
+
+    init(since drop: Date) { lastRiding = drop }
+
+    mutating func counts(_ fix: Fix) -> Bool {
+        guard fix.isRiding, fix.timestamp.timeIntervalSince(lastRiding) <= Self.parkedAfter else { return false }
+        lastRiding = max(lastRiding, fix.timestamp)
+        return true
+    }
+}
+
 /// Heading (true / magnetic north). Phase 5 uses this for the camera
 /// bearing so the map rotates with the bike.
 nonisolated struct Heading: Sendable, Equatable {

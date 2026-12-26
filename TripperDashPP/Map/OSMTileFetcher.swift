@@ -158,6 +158,9 @@ actor OSMTileFetcher {
     /// while one tile was failing.
     private var answers = 0
     private var served = 0
+    /// The tile that last ran out of attempts on server errors, until one is
+    /// served: one bad tile is not a server that is down.
+    private var erroredKey: String?
 
     /// Dedicated URLSession with a small in-RAM URLCache. It covers the
     /// short window where a tile was just fetched but TileDiskCache
@@ -316,6 +319,7 @@ actor OSMTileFetcher {
                 case 200:
                     log.debug("OSM fetch OK \(key, privacy: .public) (\(data.count, privacy: .public) B, attempt \(attempt, privacy: .public))")
                     served += 1
+                    erroredKey = nil
                     backoffSeconds = Self.firstBackoffSeconds
                     return data
                 case 403, 429:
@@ -349,13 +353,15 @@ actor OSMTileFetcher {
             }
         }
         // Every attempt failed. Nothing came back for anything meanwhile: no
-        // signal. Only errors did: the server is down, leave it alone.
+        // signal. Only errors did, for a second tile in a row: the server is
+        // down, leave it alone.
         if answers == answersBefore {
             if !offline { log.info("No answer from the tile server, \(self.waiters.count, privacy: .public) queued tiles dropped") }
             offline = true
             dropQueue()
         } else if served == servedBefore, case .http(let status)? = lastError {
-            backOff(nil, status: status)
+            if let erroredKey, erroredKey != key { backOff(nil, status: status) }
+            erroredKey = key
         }
         throw lastError ?? OSMTileFetchError.network(underlying: URLError(.unknown))
     }

@@ -43,8 +43,15 @@ class Guidance:
         self.id = self.failed = self.unclear = self.charges = 0
         self.pending = self.timer = None
         self.sent, self.outcome = [], None
+        self.guiding, self.sdk_stop = False, None    # sdk_stop: where the SDK's turns lead
+
+    def turn_shown(self):
+        """The stop the SDK's next turn update leads to, None when it is ignored."""
+        return self.sdk_stop if self.guiding else None
 
     def route(self, stop, token=None):
+        if self.pending is None or self.pending[0] != stop:
+            self.guiding = False
         self.pending, self.failed, self.unclear, self.outcome = [stop, token], 0, 0, None
         self._request()
 
@@ -54,12 +61,15 @@ class Guidance:
         self.sent.append((self.id, *self.pending, self.failed > 0))
 
     def stop(self):
-        self.timer = None
+        self.timer = self.pending = None
+        self.guiding = False
         self.id += 1
 
     def reply(self, status, offline=False, request=-1):
-        rid, _, token, is_retry = self.sent[request]
+        rid, stop, token, is_retry = self.sent[request]
         self.charges += charged(status, offline, is_retry)
+        if status == OK:
+            self.sdk_stop = stop
         if rid != self.id:
             return
         what = answer(status, offline, token is not None, self.unclear)
@@ -72,6 +82,7 @@ class Guidance:
             self._request()
         else:
             self.outcome = what
+            self.guiding = self.guiding or what == "guide"
 
     def fifteen_seconds(self):
         if self.timer is not None:
@@ -128,6 +139,54 @@ def test_no_retry_for_a_stop_the_rider_left():
     g.stop()                                 # ride ended, or Apple took over
     g.fifteen_seconds()
     assert len(g.sent) == 2
+
+
+def test_turns_to_a_skipped_stop_are_not_shown():
+    # Skipped without signal: the SDK goes on guiding to A until B's route is there.
+    g = Guidance()
+    g.route("A", "token")
+    assert g.turn_shown() is None
+    g.reply(OK)
+    assert g.turn_shown() == "A"
+    g.route("B", "token")
+    assert g.turn_shown() is None
+    for _ in range(3):
+        g.reply(NETWORK)
+        g.fifteen_seconds()
+        assert g.turn_shown() is None
+    g.reply(NO_ROUTE)                        # the planned alternative is gone: asked without its token
+    assert g.turn_shown() is None
+    g.reply(OK)
+    assert g.turn_shown() == "B"
+    g.stop()
+    assert g.turn_shown() is None
+
+
+def test_asking_for_the_same_stop_again_does_not_silence_its_guidance():
+    # An edit further on re-asks for the leg being ridden; its turns still hold.
+    g = Guidance()
+    g.route("A", "token")
+    g.reply(OK)
+    g.route("A")
+    assert g.turn_shown() == "A"
+    g.reply(NETWORK)
+    g.fifteen_seconds()
+    assert g.turn_shown() == "A"
+
+
+def test_the_sdk_turns_wait_for_the_route_they_belong_to():
+    g = _src("Navigation", "GoogleGuidance.swift")
+    route = decl_body(g, "func route(to destination")
+    assert route.index("let last = pending?.destination.coordinate") < route.index("isGuiding = false") \
+        < route.index("pending = (destination, routeToken, twoWheeler)")
+    assert "last?.latitude != destination.coordinate.latitude || " \
+        "last?.longitude != destination.coordinate.longitude" in route
+    assert "isGuiding" not in decl_body(g, "private func request()")
+    answered = decl_body(g, "private func routeSet(")
+    assert answered.index("goOnWithApple(") < answered.index("isGuiding = true") < answered.index("routeFound()")
+    assert "isGuiding = false" in decl_body(g, "func stop()")
+    update = decl_body(g, "nonisolated func navigator(_ navigator: GMSNavigator, didUpdate")
+    assert update.index("guard self.isGuiding else { return }") < update.index("googleUpdate(")
 
 
 def test_an_answer_after_stop_is_counted_but_not_acted_on():

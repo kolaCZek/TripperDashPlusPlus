@@ -28,9 +28,10 @@ struct GoogleRoute {
 
 /// Where Google has car routes only, learnt from its answers and kept for the
 /// app's lifetime, so later legs there skip the two-wheeler request. One leg
-/// proves nothing (its stop may just not be reachable by motorcycle): an area
-/// is car-only after two different destinations, and never once a two-wheeler
-/// route was found in it.
+/// proves nothing (its stop may just not be reachable by motorcycle), nor do
+/// two that share an end: a bad stop fails the leg to it and the leg from it.
+/// An area is car-only after two failed legs with no end in common, and never
+/// once a two-wheeler route was found in it.
 /// shortcut: two such stops before the first good leg still turn an area of a
 /// two-wheeler country car-only until relaunch.
 nonisolated struct TwoWheelerCoverage {
@@ -49,24 +50,34 @@ nonisolated struct TwoWheelerCoverage {
             lat = Int((c.latitude * cells).rounded())
             lon = Int((c.longitude * cells).rounded())
         }
+        /// The same or the next cell: one spot can round to either.
+        func isNear(_ other: Place) -> Bool { abs(lat - other.lat) <= 1 && abs(lon - other.lon) <= 1 }
     }
     nonisolated private struct Leg: Hashable {
         let from: Place, to: Place
+        /// `to` on the grid of `from`, to compare the ends of two legs.
+        let toArea: Place
         /// The start to ~1 km (the rider's fix moves between two plans), the end to ~10 m.
         init(_ from: CLLocationCoordinate2D, _ to: CLLocationCoordinate2D) {
             self.from = Place(from, cells: 100)
             self.to = Place(to, cells: 10_000)
+            toArea = Place(to, cells: 100)
+        }
+        func sharesEnd(with other: Leg) -> Bool {
+            [from, toArea].contains { $0.isNear(other.from) || $0.isNear(other.toArea) }
         }
     }
 
     private var carOnlyLegs: [Area: Set<Leg>] = [:]
+    /// Two failed legs with no end in common.
+    private var carOnly: Set<Area> = []
     private var covered: Set<Area> = []
 
     func asksTwoWheeler(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) -> Bool {
         let area = Area(from)
         guard let legs = carOnlyLegs[area] else { return true }
         if legs.contains(Leg(from, to)) { return false }
-        return covered.contains(area) || Set(legs.map(\.to)).count < 2
+        return covered.contains(area) || !carOnly.contains(area)
     }
 
     mutating func foundTwoWheeler(from: CLLocationCoordinate2D) {
@@ -75,7 +86,9 @@ nonisolated struct TwoWheelerCoverage {
 
     /// No two-wheeler route, but one for a car. (With neither, the leg says nothing.)
     mutating func foundCarOnly(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) {
-        carOnlyLegs[Area(from), default: []].insert(Leg(from, to))
+        let area = Area(from), leg = Leg(from, to)
+        if carOnlyLegs[area]?.contains(where: { !$0.sharesEnd(with: leg) }) == true { carOnly.insert(area) }
+        carOnlyLegs[area, default: []].insert(leg)
     }
 }
 

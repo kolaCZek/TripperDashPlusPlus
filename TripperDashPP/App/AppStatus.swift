@@ -446,6 +446,7 @@ final class AppStatus {
                 // the phone. A failed or cancelled connect drops it.
                 switch state {
                 case .idle, .error:
+                    self.rideWithoutDash = nil
                     // A shortcut's navigation whose connect failed (bike off at
                     // home): drop its plan, or it would block the bike's Wi-Fi
                     // automation later ("A planned route is…").
@@ -457,6 +458,7 @@ final class AppStatus {
                     self.handSession = false
                     self.endConnectHold()
                 case .connected:
+                    self.rideWithoutDash = nil
                     // Not when the connect resumed a ride already running.
                     if self.handConnect && !self.hasStreamingIntent { self.handSession = true }
                     self.handConnect = false
@@ -1131,7 +1133,6 @@ final class AppStatus {
     /// free-ride flag so the picker remounts the live map. Also drops the
     /// free-ride fix subscription and the camera markers.
     func stopFreeRide() {
-        waitingStarts = []
         guard isFreeRiding else { return }
         isFreeRiding = false
         followedTrackName = nil
@@ -1789,9 +1790,12 @@ final class AppStatus {
     }
 
     /// Widget and Shortcuts starts still waiting for a fix, for Google or for
-    /// the fuel search. Stop Ride and a cancelled plan empty it; a start no
-    /// longer in it gives up.
+    /// the fuel search; a start no longer in it gives up.
     @ObservationIgnored private var waitingStarts: Set<UUID> = []
+    /// Only for the rider's own Stop, Cancel or dash Exit. The app's own
+    /// `stopFreeRide()` / `cancelPlanning()` make room for a start or clean up
+    /// after one; another start still waiting must survive them.
+    func cancelWaitingStarts() { waitingStarts = [] }
     private static let startCancelledReply = "Ride cancelled."
 
     /// `waitForFirstFix` for a start; false: the rider stopped it meanwhile.
@@ -2374,7 +2378,7 @@ final class AppStatus {
     /// app's hold-to-stop button, and drops a ride still waiting to start.
     func stopRideFromShortcut() -> String {
         let hadRequest = pendingRideRequest != nil || pendingFollowTrack != nil || !waitingStarts.isEmpty
-        waitingStarts = []
+        cancelWaitingStarts()
         let hadNavigate = pendingRideRequest == .navigate
         pendingRideRequest = nil
         let hadFollow = pendingFollowTrack != nil
@@ -2451,7 +2455,6 @@ final class AppStatus {
 
     /// Exit planning mode and drop the staged plan.
     func cancelPlanning() {
-        waitingStarts = []
         plannedRoute = nil
         recomputingLegs = []
         planError = nil
@@ -2743,6 +2746,7 @@ final class AppStatus {
             case .removeWaypoint:
                 Task { await self.activeNavigator.skipCurrentLeg() }
             case .exitNav:
+                self.cancelWaitingStarts()
                 if self.activeNavigator.isNavigating {
                     self.activeNavigator.onExitNavRequested?()
                 } else {
@@ -2775,14 +2779,20 @@ final class AppStatus {
     /// The dash is gone but the bike rides on: count the reconnect budget
     /// from the last fix at riding speed, not from the drop. Giving up ends
     /// the wakelock and the trip, and that must not happen on the road. A
-    /// parked bike (or a rider walking off) still ends 30 min after the ride.
+    /// parked bike (or a rider walking off, or driving off in a car later:
+    /// `RideWithoutDash`) still ends 30 min after the ride.
     private func keepReconnectingWhileRiding(_ fix: Fix) {
-        guard bikeLink.state == .reconnecting, hasStreamingIntent, fix.isRiding,
-              fix.timestamp.timeIntervalSince(budgetRenewedAt) >= 60 else { return }
+        guard bikeLink.state == .reconnecting, hasStreamingIntent else { return }
+        var ride = rideWithoutDash ?? RideWithoutDash(since: Date(timeIntervalSinceNow: -(bikeLink.secondsSinceDrop ?? 0)))
+        let counts = ride.counts(fix)
+        rideWithoutDash = ride
+        guard counts, fix.timestamp.timeIntervalSince(budgetRenewedAt) >= 60 else { return }
         budgetRenewedAt = fix.timestamp
         bikeLink.renewReconnectBudget()
     }
     @ObservationIgnored private var budgetRenewedAt = Date.distantPast
+    /// From the first fix after a drop until the dash is back or given up on.
+    @ObservationIgnored private var rideWithoutDash: RideWithoutDash?
 
     /// Poll the weather service (throttled) and push the result into the
     /// renderer's weather pill. No-op + cleared pill when the rider has

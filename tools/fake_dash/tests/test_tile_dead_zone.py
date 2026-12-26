@@ -47,7 +47,8 @@ BAKE_AHEAD = _const(CACHE, "initialBakeAheadMeters")
 PER_PASS, PARALLEL = int(_const(CACHE, "maxAnchorsPerExtend")), int(_const(CACHE, "parallelism"))
 SLOTS = int(_const(FETCHER, "maxConcurrent"))
 WING, RETRY = _const(FETCHER, "wingPenaltyMeters"), _const(CACHE, "repairRetrySeconds")
-TILE_M = 786.0          # a z=15 tile at 50 N
+THROTTLE = _const(VIEW, "tileExtendThrottle")
+TILE_M = 786.0        # a z=15 tile at 50 N
 SPEED = 80 / 3.6
 OK_S, DEAD_S = 0.15, 16.0   # a tile with signal; the resource timeout without
 
@@ -299,6 +300,57 @@ def test_holes_are_repaired_not_kept():
     assert not new.needs(i, 10_000) and before == len(new.net.log)
 
 
+def position_retry(repairing, missing, now):
+    """Mirror of RouteTileCache.positionRetry."""
+    return None if not repairing and missing is not None else now + RETRY
+
+
+def position_tile_whole_after(retry):
+    """Seconds until the tile around the rider has no hole, when it is first
+    baked as the signal comes back (the fetcher still thinks it is offline, so
+    only the free slots ask). Mirror of `ensurePositionFallback`, called every
+    `tileExtendThrottle` seconds."""
+    net = Fetcher(True, lambda t: 0.0, lambda want: -1)
+    net.offline = True
+    every = {(x, y) for x in range(5) for y in range(5)}
+    tile = {"missing": None, "retry_at": None, "busy": False}
+
+    def bake(t):
+        holes = tile["missing"] or set()
+        left, failed = set(holes or every), set()
+        tile["busy"] = True
+
+        def done(key, ok, t):
+            left.discard(key)
+            if not ok:
+                failed.add(key)
+            if not left:
+                came = len(failed) < len(holes or every)
+                if came:
+                    tile["missing"] = set(failed)
+                tile["retry_at"] = retry(bool(holes), len(failed) if came else None, t)
+                tile["busy"] = False
+        for key in sorted(holes or every):
+            net.fetch(key, None, done, t)
+    t = 0.0
+    while t < 60:
+        if tile["missing"] == set():
+            return t
+        if t % THROTTLE == 0 and not tile["busy"] \
+                and (tile["missing"] is None or tile["retry_at"] is None or t >= tile["retry_at"]):
+            bake(t)
+        net.step(t)
+        t += 0.25
+    return None
+
+
+def test_the_first_position_tile_with_holes_is_asked_for_again_at_once():
+    assert position_tile_whole_after(position_retry) <= 2 * THROTTLE
+    assert position_tile_whole_after(lambda repairing, missing, now: now + RETRY) >= RETRY   # before the fix
+    # A repair that didn't finish, and no tile at all, still wait.
+    assert position_retry(True, 3, 100) == position_retry(True, None, 100) == position_retry(False, None, 100) == 110
+
+
 def test_nothing_is_fetched_after_the_ride():
     for signal, wire in ((lambda t: 0.0, OK_S), (dead_zone, DEAD_S)):
         r = Ride(True, signal, km=110)
@@ -324,10 +376,10 @@ def test_rank_serves_the_rider_then_ahead_then_wings():
 # --- 403 / 429 ----------------------------------------------------------------
 
 class Policy:
-    """Mirror of OSMTileFetcher.backOff."""
+    """Mirror of OSMTileFetcher.backOff and of when a 5xx leads to it."""
 
     def __init__(self):
-        self.until, self.next = 0.0, 60.0
+        self.until, self.next, self.errored = 0.0, 60.0, None
 
     def blocked(self, t):
         return t < self.until
@@ -341,7 +393,36 @@ class Policy:
         self.until = max(self.until, t + pause)
 
     def served(self):
-        self.next = 60.0
+        self.next, self.errored = 60.0, None
+
+    def out_of_attempts(self, t, key, served_meanwhile=False):
+        """Three 5xx for one tile."""
+        if served_meanwhile:
+            return
+        if self.errored not in (None, key):
+            self.refuse(t)
+        self.errored = key
+
+
+def test_one_broken_tile_does_not_stop_the_map():
+    p = Policy()
+    for t in range(0, 3600, 10):                # its composite is repaired again and again
+        p.out_of_attempts(t, "broken")
+        assert not p.blocked(t)
+    p.served()                                  # another tile came in between
+    p.out_of_attempts(3600, "other")
+    assert not p.blocked(3600)
+    p.out_of_attempts(3601, "broken", served_meanwhile=True)
+    assert not p.blocked(3601)
+
+
+def test_a_server_that_is_down_is_left_alone():
+    p = Policy()
+    p.out_of_attempts(0, "a")
+    p.out_of_attempts(1, "b")
+    assert p.blocked(60) and not p.blocked(61)
+    p.out_of_attempts(61, "c")                  # still down after the pause: one tile is enough
+    assert p.blocked(61 + 119) and not p.blocked(61 + 120)
 
 
 def test_a_refusing_server_is_left_alone():
@@ -388,6 +469,12 @@ def test_fetcher_matches_the_mirror():
     assert "backOff(retryAfter, status: http.statusCode)" in refused
     assert "throw OSMTileFetchError.rateLimited" in refused
     assert "if answers == answersBefore {" in loop and "offline = true\n            dropQueue()" in loop
+    down = loop[loop.index("} else if served == servedBefore, case .http(let status)? = lastError {"):]
+    assert down.index("if let erroredKey, erroredKey != key { backOff(nil, status: status) }") \
+        < down.index("erroredKey = key")
+    came = loop[loop.index("case 200:"):loop.index("case 403, 429:")]
+    assert "erroredKey = nil" in came
+    assert FETCHER.count("erroredKey = ") == 2
     assert "if offline { return false }" in decl_body(FETCHER, "private func waitForSlot(")
     release = decl_body(FETCHER, "private func releaseSlot(")
     assert "guard let r = rank(of: w.key) else { w.cont.resume(returning: false); continue }" in release
@@ -414,6 +501,10 @@ def test_cache_repairs_and_retires():
     assert "didSet { window.move(to: lastRiderRouteOffset) }" in CACHE
     pos = decl_body(CACHE, "func ensurePositionFallback(")
     assert "Self.needsBake(missing: tile.missing.count, retryAt: positionRetryAt, now: Date())" in pos
+    assert "positionRetryAt = Self.positionRetry(repairing: !missing.isEmpty, " \
+        "missing: baked?.tile.missing.count, now: Date())" in pos
+    assert "!repairing && missing != nil ? nil : now.addingTimeInterval(repairRetrySeconds)" \
+        in decl_body(CACHE, "nonisolated static func positionRetry(")
 
     install = decl_body(VIEW, "func setTileCache(")
     assert "if cache == nil || currentRoute == nil {" in install

@@ -40,7 +40,7 @@ CONSTANTS = strip_comments((APP / "Tripper/K1GConstants.swift").read_text())
 
 def to_python(expr: str) -> str:
     """A Swift boolean expression (or `c ? .a : .b`) as Python."""
-    expr = " ".join(expr.split()).replace("bikeLink.", "").replace("Self.", "")
+    expr = " ".join(expr.split()).replace("status.", "").replace("bikeLink.", "").replace("Self.", "")
     ternary = re.fullmatch(r"(.+?) \? (\S+) : (\S+)", expr)
     if ternary:
         c, a, b = map(to_python, ternary.groups())
@@ -154,12 +154,35 @@ def test_the_hold_is_armed_expires_and_is_dropped_with_the_connect():
 # ───────────────────────── the picker's slot ─────────────────────────
 
 
+def picker_wants(phase: str, mode: str, state: str, ride: bool) -> bool:
+    decl = decl_body(PICKER, "private var wantsPickerLocation: Bool", include_signature=False)
+    return eval(to_python(decl.strip("{} \n")), {},   # noqa: S307
+                dict(scenePhase=phase, mode=mode, state=state, hasStreamingIntent=ride))
+
+
+STATES = ["idle", "connecting", "handshaking", "connected", "reconnecting", "error"]
+
+
 @pytest.mark.parametrize("phase", ["active", "inactive", "background"])
 @pytest.mark.parametrize("mode", ["picking", "transitioning", "navigating", "freeRiding"])
-def test_the_picker_slot_lives_exactly_as_long_as_the_picker_is_on_screen(phase, mode):
-    decl = decl_body(PICKER, "private var wantsPickerLocation: Bool", include_signature=False)
-    want = eval(to_python(decl.strip("{} \n")), {}, dict(scenePhase=phase, mode=mode))   # noqa: S307
-    assert want is (phase == "active" and mode == "picking")
+def test_the_picker_slot_lives_as_long_as_the_picker_is_on_screen(phase, mode):
+    for state in STATES:
+        ride = mode in ("navigating", "freeRiding")
+        gave_up = ride and state not in ("connected", "reconnecting")
+        assert picker_wants(phase, mode, state, ride) is (phase == "active" and (mode == "picking" or gave_up)), state
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_an_open_app_navigates_on_precise_gps_whatever_the_link_does(state):
+    """Also after the reconnect gave up: the ride is still on, AppStatus's
+    slot is gone (rightly: the phone may be in a pocket at home), and without
+    one of its own the open app got no fixes at all."""
+    ride = dict(state=state, hasStreamingIntent=True)
+    for expired in (False, True):
+        own = held(**ride, connectHoldExpired=expired)
+        assert own == "mapping" or picker_wants("active", "navigating", state, True)
+        # In the background nothing changes: only AppStatus's slot counts.
+        assert not picker_wants("background", "navigating", state, True)
 
 
 def test_the_picker_slot_has_one_owner():
@@ -175,13 +198,27 @@ def test_the_picker_slot_has_one_owner():
 # ───────────────── the trip computer across a link drop ─────────────────
 
 RIDING = 3.0     # Fix.courseMinSpeed
+PARKED_AFTER = 600
+
+
+class WithoutDash:
+    """Mirror of RideWithoutDash: what counts as the ride with the link down."""
+
+    def __init__(self, drop):
+        self.last = drop
+
+    def counts(self, t, speed):
+        if speed < RIDING or t - self.last > PARKED_AFTER:
+            return False
+        self.last = max(self.last, t)
+        return True
 
 
 class Trip:
     """Mirror of RideStatsService + the AppStatus wiring, fixes as (t, speed)."""
 
     def __init__(self):
-        self.running = self.link_down = False
+        self.running, self.without_dash, self.now = False, None, 0
         self.intent = self.streaming = False
         self.fixes: list[int] = []
         self.history: dict[int, list[int]] = {}
@@ -192,12 +229,13 @@ class Trip:
         self.stream_up()
 
     def stream_up(self):                    # startStreaming → begin()
-        self.streaming, self.link_down, self.running = True, False, True
+        self.streaming, self.without_dash, self.running = True, None, True
 
     def stream_down(self):                  # stopStreaming → endOrHoldRideStats()
         self.streaming = False
         if self.intent:
-            self.link_down = self.link_down or self.running     # linkDropped()
+            if self.running and self.without_dash is None:      # linkDropped()
+                self.without_dash = WithoutDash(self.now)
         else:
             self.end()
 
@@ -222,7 +260,8 @@ class Trip:
             self.history[self.fixes[0]] = list(self.fixes)
 
     def fix(self, t, speed=15.0):
-        if self.running and (not self.link_down or speed >= RIDING):
+        self.now = t
+        if self.running and (self.without_dash is None or self.without_dash.counts(t, speed)):
             self.fixes.append(t)
 
 
@@ -262,6 +301,57 @@ def test_walking_away_from_the_parked_bike_is_not_the_ride():
     assert trip.history == {0: [0]}
 
 
+def test_a_car_home_from_the_parked_bike_is_not_the_ride():
+    trip = Trip()
+    trip.ride_on()
+    for t in range(60):
+        trip.fix(t)
+    trip.stream_down()                                    # ignition off
+    for t in range(60, 760):
+        trip.fix(t, speed=1.4)
+    for t in range(760, 2000):                            # and then a car, for 20 minutes
+        trip.fix(t, speed=25.0)
+    trip.give_up()
+    assert trip.history == {0: list(range(60))}
+
+
+def test_a_coffee_stop_goes_on_with_the_dash():
+    trip = Trip()
+    trip.ride_on()
+    trip.fix(0)
+    trip.stream_down()
+    for t in range(1, 1500):
+        trip.fix(t, speed=0.0)
+    trip.stream_up()                                      # ignition on, reconnected
+    for t in range(1500, 1510):
+        trip.fix(t)
+    trip.ride_off()
+    assert trip.history == {0: [0, *range(1500, 1510)]}
+
+
+def test_a_dead_dash_records_on_through_short_stops():
+    trip = Trip()
+    trip.ride_on()
+    trip.fix(0)
+    trip.stream_down()
+    ridden = [t for t in range(1, 7200) if t % 900 < 400]   # 500 s stops, for two hours
+    for t in range(1, 7200):
+        trip.fix(t, speed=15.0 if t % 900 < 400 else 0.0)
+    trip.ride_off()
+    assert trip.history == {0: [0, *ridden]}
+
+
+def test_swift_parked_rule_matches_the_mirror():
+    rule = decl_body(LOCATION, "struct RideWithoutDash")
+    assert f"static let parkedAfter: TimeInterval = {PARKED_AFTER}\n" in rule
+    assert "init(since drop: Date) { lastRiding = drop }" in rule
+    counts = decl_body(rule, "mutating func counts(")
+    assert counts.index("guard fix.isRiding, fix.timestamp.timeIntervalSince(lastRiding) <= Self.parkedAfter "
+                        "else { return false }") < counts.index("lastRiding = max(lastRiding, fix.timestamp)")
+    # One rule, two owners.
+    assert "RideWithoutDash(" in SERVICE and "RideWithoutDash(" in STATUS
+
+
 def test_swift_trip_wiring_matches_the_mirror():
     assert "if hasStreamingIntent { rideStats.linkDropped() } else { rideStats.end() }" \
         in decl_body(STATUS, "private func endOrHoldRideStats(")
@@ -271,11 +361,11 @@ def test_swift_trip_wiring_matches_the_mirror():
     ended = decl_body(obs, "if !self.hasStreamingIntent, !self.isStreaming, self.rideStats.state == .running")
     assert "self.rideStats.end()" in ended
     begin = decl_body(SERVICE, "func begin(")
-    assert begin.index("linkDown = false") < begin.index("guard state != .running else { return }")
-    assert "guard state == .running, !linkDown || fix.isRiding else { return }" \
+    assert begin.index("withoutDash = nil") < begin.index("guard state != .running else { return }")
+    assert "guard state == .running, withoutDash?.counts(fix) ?? true else { return }" \
         in decl_body(SERVICE, "private func ingest(")
     dropped = decl_body(SERVICE, "func linkDropped(")
-    assert "linkDown = true" in dropped and "state = " not in dropped and "sub = nil" not in dropped
+    assert "if withoutDash == nil { withoutDash = RideWithoutDash(since: drop) }" in dropped and "state = " not in dropped and "sub = nil" not in dropped
 
 
 def test_every_stop_clears_the_intent_before_the_stream():
@@ -293,11 +383,11 @@ def test_every_stop_clears_the_intent_before_the_stream():
 def gave_up_at(fixes: list[tuple[float, float]], until: float) -> float | None:
     """Mirror of `keepReconnectingWhileRiding` on a drop at t = 0."""
     budget = _constant("reconnectMaxDuration")
-    deadline, renewed = budget, float("-inf")
+    deadline, renewed, ride = budget, float("-inf"), WithoutDash(0)
     for t, speed in fixes:
         if t >= deadline:
             return deadline
-        if speed >= RIDING and t - renewed >= 60:
+        if ride.counts(t, speed) and t - renewed >= 60:
             renewed, deadline = t, t + budget
     return deadline if deadline <= until else None
 
@@ -313,13 +403,24 @@ def test_a_parked_bike_still_ends_the_ride():
     assert end is not None and 540 + 1800 <= end <= 600 + 1800
 
 
+def test_a_car_does_not_keep_a_parked_bike_reconnecting():
+    # Parked at 10 min, driven away from at 25 min, for longer than the budget.
+    fixes = [(t, 20.0 if t < 600 or t >= 1500 else 1.4) for t in range(7200)]
+    end = gave_up_at(fixes, until=7200)
+    assert end is not None and 540 + 1800 <= end <= 600 + 1800
+
+
 def test_swift_budget_wiring_matches_the_mirror():
     body = decl_body(STATUS, "private func keepReconnectingWhileRiding(")
-    guard = body[body.index("guard"):body.index("else { return }")]
-    for part in ("bikeLink.state == .reconnecting", "hasStreamingIntent", "fix.isRiding",
-                 "fix.timestamp.timeIntervalSince(budgetRenewedAt) >= 60"):
-        assert part in guard
-    assert "bikeLink.renewReconnectBudget()" in body
+    order = ["guard bikeLink.state == .reconnecting, hasStreamingIntent else { return }",
+             "rideWithoutDash ?? RideWithoutDash(since: Date(timeIntervalSinceNow: -(bikeLink.secondsSinceDrop ?? 0)))",
+             "let counts = ride.counts(fix)", "rideWithoutDash = ride",
+             "guard counts, fix.timestamp.timeIntervalSince(budgetRenewedAt) >= 60 else { return }",
+             "bikeLink.renewReconnectBudget()"]
+    at = [body.index(step) for step in order]
+    assert at == sorted(at)
+    # Dropped when the dash is back and when the link has given up.
+    assert decl_body(STATUS, "private func observeBikeLink(").count("self.rideWithoutDash = nil") == 2
     # Navigation and free ride each have their own fix feed.
     assert "keepReconnectingWhileRiding(fix)" in decl_body(STATUS, "func navigatorIngest(")
     assert "keepReconnectingWhileRiding(fix)" in decl_body(STATUS, "private func installFreeRideContent(")

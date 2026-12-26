@@ -171,6 +171,34 @@ struct LinkDropRideTests {
         #expect(svc.stats.trackPoints.count == 21)
     }
 
+    @Test func aCarHomeFromTheParkedBikeIsNotTheRide() {
+        let gps = LocationService()
+        let (svc, _) = service(gps)
+        svc.begin()
+        for t in 0..<20 { gps.injectSimulated(gpsFix(t)) }
+        svc.linkDropped(at: gpsFix(20).timestamp)
+        gps.injectSimulated(gpsFix(500))        // on after a short stop: still the ride
+        let ridden = svc.stats
+        #expect(ridden.trackPoints.count == 21)
+
+        for t in 1_200..<1_300 { gps.injectSimulated(gpsFix(t)) }   // 700 s later: something else
+        #expect(svc.stats == ridden)
+
+        svc.begin()                             // the dash is back
+        gps.injectSimulated(gpsFix(1_300))
+        #expect(svc.stats.trackPoints.count == 22)
+    }
+
+    @Test func parkedStaysParkedUntilTheDashIsBack() {
+        var ride = RideWithoutDash(since: gpsFix(0).timestamp)
+        let atOnce = ride.counts(Fix(gpsFix(10)))
+        let slow = ride.counts(Fix(gpsFix(300, speed: 1.4)))
+        let afterAStop = ride.counts(Fix(gpsFix(600)))
+        let parked = ride.counts(Fix(gpsFix(1_300)))
+        let nextSecond = ride.counts(Fix(gpsFix(1_301)))
+        #expect(atOnce && !slow && afterAStop && !parked && !nextSecond)
+    }
+
     @Test func aRidingFixIsFastAndAccurate() {
         #expect(Fix(gpsFix(0)).isRiding)
         #expect(!Fix(gpsFix(0, speed: 1.4)).isRiding)

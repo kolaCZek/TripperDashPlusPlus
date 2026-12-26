@@ -619,8 +619,8 @@ final class ActiveNavLoop {
         }
 
         // 2b-cam. Spoken speed-camera proximity warning
-        //     (feat/speed-camera-voice-alert): fires ONCE per camera as the
-        //     rider closes in on one that's ahead. Suppressed during a
+        //     (feat/speed-camera-voice-alert): fires once per pass of a camera
+        //     as the rider closes in on it. Suppressed during a
         //     reroute (stale route → don't chase cameras off the old line).
         if !isRerouting {
             // Section first: the camera voice skips section-end cameras

@@ -20,7 +20,8 @@
 //      Arrival keeps the stream up (free ride), so totals keep folding.
 //    • A dash link drop mid-ride is not the end of the ride: folding goes
 //      on (`linkDropped()`, fixes at riding speed only) until the link is
-//      back, the rider stops, or the reconnect gives up.
+//      back, the rider stops, the bike has stood for 10 min
+//      (`RideWithoutDash`), or the reconnect gives up.
 //    • The LIVE accumulator is in-memory. To survive the stop→sleep→
 //      kill cycle (iOS suspends and then terminates the app once the
 //      streaming wakelock drops), the LAST ride summary is
@@ -80,8 +81,8 @@ final class RideStatsService {
     /// new ride doesn't fold onto last time's totals. Cleared by `begin()`.
     private var restoredFromDisk = false
 
-    /// The dash link is down mid-ride (`linkDropped()`), until `begin()`.
-    private var linkDown = false
+    /// Set while the dash link is down mid-ride (`linkDropped()`), until `begin()`.
+    @ObservationIgnored private var withoutDash: RideWithoutDash?
 
     init(location: LocationService, defaults: UserDefaults = .standard,
          history: RideHistoryStore? = nil) {
@@ -105,7 +106,7 @@ final class RideStatsService {
     /// (`restoredFromDisk`), they belong to a PREVIOUS app session and must
     /// NOT be continued — zero them first so the new ride starts clean.
     func begin() {
-        linkDown = false   // also when the link is back on a ride still running
+        withoutDash = nil   // also when the link is back on a ride still running
         guard state != .running else { return }
         if restoredFromDisk {
             // The on-screen numbers are last session's ride, shown for
@@ -136,12 +137,14 @@ final class RideStatsService {
     /// Only fixes at riding speed count until `begin()`: a drop is just as
     /// often the bike switched off, and the walk to the till (or home, until
     /// the reconnect gives up) is not part of the ride. The next riding fix
-    /// bridges what was left out, like any signal gap.
+    /// bridges what was left out, like any signal gap. After 10 min without
+    /// one nothing counts any more (`RideWithoutDash`): a parked bike, and
+    /// the rider driving off in a car.
     // ponytail: a crawl under ~11 km/h during an outage loses its moving
     // time and is a straight line on the track.
-    func linkDropped() {
+    func linkDropped(at drop: Date = Date()) {
         guard state == .running else { return }
-        linkDown = true
+        if withoutDash == nil { withoutDash = RideWithoutDash(since: drop) }
         persistLastRide(background: true)
     }
 
@@ -260,7 +263,7 @@ final class RideStatsService {
     // MARK: - Fold
 
     private func ingest(_ fix: Fix) {
-        guard state == .running, !linkDown || fix.isRiding else { return }
+        guard state == .running, withoutDash?.counts(fix) ?? true else { return }
         let before = stats.trackPoints.count
         stats = stats.folding(fix)
         let count = stats.trackPoints.count

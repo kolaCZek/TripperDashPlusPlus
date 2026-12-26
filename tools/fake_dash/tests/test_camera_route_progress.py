@@ -11,7 +11,8 @@ the warning just spoken.
 
 New: `RouteProjection.RiderAhead` places the rider once, on the first segment
 of the route ahead (the navigator's cursor), and looks at every pass of a
-camera in the next few hundred metres; a fired camera is forgotten 700 m away.
+camera in the next few hundred metres; a fired camera is forgotten 700 m away,
+or 600 m ridden after its warning (a loop that never gets that far away).
 
 The mirrors below work on a flat metre grid (x = east, y = north) and are fed
 by the mirror of the real cursor (`PolylineMath.nearestSegment`).
@@ -31,6 +32,7 @@ PROJ = strip_comments((ROOT / "RideAlerts/RouteProjection.swift").read_text(enco
 LOOP = strip_comments((ROOT / "Navigation/ActiveNavLoop.swift").read_text(encoding="utf-8"))
 
 WARN, LATERAL, FORGET, NEARER = 400.0, 60.0, 700.0, 25.0
+FORGET_RIDDEN, MIN_STEP = 600.0, 10.0
 LOOKAHEAD, SLACK = 2000.0, 200.0
 SPEED = 20.0
 
@@ -120,14 +122,20 @@ class RiderAhead:
 class NewCameras:
     """Mirror of SpeedCameraAnnouncer.onTickAlongRoute."""
 
-    def __init__(self):
-        self.fired = {}
+    def __init__(self, forget_ridden=FORGET_RIDDEN):
+        self.fired = {}             # id: (camera, ridden at the warning)
+        self.ridden, self.anchor, self.forget_ridden = 0.0, None, forget_ridden
 
     def new_set(self):
         pass
 
     def tick(self, rider, ahead, cams):
-        self.fired = {i: c for i, c in self.fired.items() if dist(c, rider) <= FORGET}
+        step = dist(self.anchor or rider, rider)
+        if self.anchor is None or step >= MIN_STEP:
+            self.ridden += step
+            self.anchor = rider
+        self.fired = {i: (c, at) for i, (c, at) in self.fired.items()
+                      if self.ridden - at < self.forget_ridden and dist(c, rider) <= FORGET}
         near = {i: c for i, c in cams.items() if i not in self.fired and dist(c, rider) <= WARN + 2 * LATERAL}
         if not near:
             return None
@@ -138,7 +146,7 @@ class NewCameras:
                 best = (p[0] - r.along, i)
         if best is None:
             return None
-        self.fired[best[1]] = cams[best[1]]
+        self.fired[best[1]] = (cams[best[1]], self.ridden)
         return best[1]
 
 
@@ -304,11 +312,43 @@ def test_reroute_does_not_repeat_the_warning():
 
 
 def test_camera_after_a_gps_gap_still_warns():
-    # Fixes stop at 500 m and come back at 2,250 m: one warning, for the
-    # camera ahead, none for the one passed meanwhile.
+    # Fixes stop at 500 m and come back at 2,250 m: a warning for the camera
+    # ahead, none for the one passed meanwhile, and one again on the way back
+    # (it is at 3,403).
     alongs = [SPEED * k for k in range(1, 26)] + [2250 + SPEED * k for k in range(60)]
     got = warnings(NewCameras(), OUT_AND_BACK, {1: (0, 1500), 2: (0, 2600)}, alongs)
-    assert [i for i, _ in got] == [2] and got[0][1] == 2250
+    assert [i for i, _ in got] == [2, 2] and got[0][1] == 2250
+    assert abs(got[1][1] - 3010) <= 20
+
+
+def around_the_block(side):
+    """East past a camera at (-30, 0), once round a block, and past it again."""
+    return dense([(0, -1500), (0, side), (-side, side), (-side, 0), (1500, 0)], step=20.0)
+
+
+def test_a_block_ridden_round_warns_on_both_passes():
+    # Never 700 m from the camera, so only the metres ridden can forget it.
+    cam = {1: (-30, 0)}
+    for side in (200, 400):
+        second = 1500 + 3 * side + (side - 30)          # metres to the second pass
+        got = [s for _, s in warnings(NewCameras(), around_the_block(side), cam)]
+        assert len(got) == 2, side
+        assert abs(got[0] - 1100) <= 25 and got[1] < second - 60, (side, got)
+        assert len(warnings(NewCameras(math.inf), around_the_block(side), cam)) == 1   # before the fix
+
+
+def test_standing_next_to_a_camera_does_not_repeat_the_warning():
+    # Ten minutes at a red light 100 m before it, the fix wandering a few metres.
+    route, cams, ann = OUT_AND_BACK, {1: (0, 1500)}, NewCameras()
+    said = [ann.tick((0, 1100 + 20 * k), route[22 + k // 3:], cams) for k in range(16)]
+    assert said.count(1) == 1
+    for k in range(600):
+        wander = (4 * math.sin(k * 2.1), 1400 + 4 * math.cos(k * 1.7))
+        assert ann.tick(wander, route[27:], cams) is None, k
+    assert ann.ridden < 400
+    # Every fix counted would be a ride of kilometres.
+    assert sum(dist((4 * math.sin(k * 2.1), 4 * math.cos(k * 1.7)),
+                    (4 * math.sin((k + 1) * 2.1), 4 * math.cos((k + 1) * 1.7))) for k in range(600)) > 2000
 
 
 def test_frozen_cursor_recovers_on_the_nearest_pass():
@@ -384,6 +424,14 @@ def test_swift_matches_the_mirror():
     assert "reach: Self.warnRadiusMeters + 200)" in cam
     assert "alongRouteDistanceAhead" not in cam
     assert "static let forgetMeters: Double = 700" in ANN
+    cams = decl_body(ANN, "struct SpeedCameraAnnouncer")
+    assert f"static let forgetRiddenMeters: Double = {FORGET_RIDDEN:g}\n" in cams
+    assert f"static let minStepMeters: Double = {MIN_STEP:g}\n" in cams
+    forget = decl_body(cams, "private mutating func forgetLeftBehind(")
+    assert forget.index("if anchor == nil || step >= Self.minStepMeters {") < forget.index("ridden += step") \
+        < forget.index("guard !fired.isEmpty") < forget.index("ridden - warned.at < Self.forgetRiddenMeters")
+    assert "<= Self.forgetMeters" in forget
+    assert cams.count("fired[best.id] = (camera: best, at: ridden)") == 2      # route and heading cone
     sec = decl_body(ANN, "struct SpeedSectionTracker")
     assert "guard inside != nil || !near.isEmpty" in sec
     assert "RouteProjection.firstPass(froms.reversed())" in sec

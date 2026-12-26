@@ -58,13 +58,29 @@ struct GoogleModeAuditTests {
         #expect(coverage.asksTwoWheeler(from: start, to: other))
     }
 
-    @Test func aCarOnlyAreaIsLearntAfterTwoDestinations() {
+    @Test func aCarOnlyAreaIsLearntAfterTwoSeparateLegs() {
         let prague = Self.at(50.08, 14.42)
         var coverage = TwoWheelerCoverage()
         coverage.foundCarOnly(from: prague, to: Self.at(50.2, 14.5))
-        coverage.foundCarOnly(from: prague, to: Self.at(50.3, 14.6))
-        #expect(!coverage.asksTwoWheeler(from: prague, to: Self.at(50.4, 14.7)))
+        coverage.foundCarOnly(from: Self.at(50.3, 14.6), to: Self.at(50.4, 14.7))
+        #expect(!coverage.asksTwoWheeler(from: prague, to: Self.at(50.5, 14.8)))
         #expect(coverage.asksTwoWheeler(from: Self.at(28.61, 77.21), to: Self.at(28.3, 77.1)))   // elsewhere
+    }
+
+    /// A -> X -> B with X closed to motorcycles fails the leg to it and the leg from it.
+    @Test func oneBadStopBetweenTwoLegsProvesNothing() {
+        let a = Self.at(28.61, 77.21), b = Self.at(28.4, 77.0)
+        var coverage = TwoWheelerCoverage()
+        coverage.foundCarOnly(from: a, to: Self.at(28.9, 77.5))
+        coverage.foundCarOnly(from: Self.at(28.9049, 77.4951), to: b)   // the next ~1 km cell
+        #expect(coverage.asksTwoWheeler(from: a, to: b))
+    }
+
+    @Test func aBadStartPointProvesNothing() {
+        let start = Self.at(28.61, 77.21)
+        var coverage = TwoWheelerCoverage()
+        for i in 0..<4 { coverage.foundCarOnly(from: start, to: Self.at(28.0 + Double(i) / 10, 77.5)) }
+        #expect(coverage.asksTwoWheeler(from: Self.at(28.7, 77.3), to: Self.at(28.3, 77.1)))
     }
 
     @Test func aTwoWheelerRouteSettlesTheArea() {

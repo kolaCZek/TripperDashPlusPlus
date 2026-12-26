@@ -745,6 +745,14 @@ final class RouteTileCache {
         return retryAt.map { now >= $0 } ?? true
     }
 
+    /// When the position tile may be baked again, nil = at once. A new one
+    /// with holes is what the dash shows now, so it is asked for again with
+    /// the next fix; a repair that didn't finish, or no tile at all, waits.
+    /// `missing`: of the new composite, nil = not baked.
+    nonisolated static func positionRetry(repairing: Bool, missing: Int?, now: Date) -> Date? {
+        !repairing && missing != nil ? nil : now.addingTimeInterval(repairRetrySeconds)
+    }
+
     /// Distance (along route) of the latest GPS fix snapped to the
     /// closest main anchor. We extend `[snapped - rollingTrailMeters,
     /// snapped + lookahead]` and the lateral wings of every main in that range.
@@ -1347,7 +1355,7 @@ final class RouteTileCache {
     /// fetches nothing extra.
     ///
     /// Idempotent + self-throttling: a valid, complete covering tile is a
-    /// no-op (one with missing tiles is baked again after a pause),
+    /// no-op (one with missing tiles is baked again, `positionRetry`),
     /// and an in-flight bake blocks a second concurrent one. BG-safe
     /// (reuses `composite`, pure URLSession + CGContext). Fire-and-forget
     /// from the caller — the freshly baked tile shows on the NEXT frame,
@@ -1383,7 +1391,7 @@ final class RouteTileCache {
         let baked = await Self.composite(center: center, zoom: zoom, gridSide: gridSide, style: style,
                                          want: TileWant(window: window), repairing: missing,
                                          png: false, urgent: true)
-        positionRetryAt = Date().addingTimeInterval(Self.repairRetrySeconds)
+        positionRetryAt = Self.positionRetry(repairing: !missing.isEmpty, missing: baked?.tile.missing.count, now: Date())
         if let baked = baked {
             positionFallbackTile = baked.tile
             positionFallbackImage = UIImage(cgImage: baked.image.cgImage)

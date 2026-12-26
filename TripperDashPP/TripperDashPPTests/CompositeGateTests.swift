@@ -192,6 +192,31 @@ struct TileFetchQueueTests {
         #expect(asked == 2)
     }
 
+    /// Each failing `get` is three attempts with 1.5 s of pauses.
+    @Test(.timeLimit(.minutes(5)))
+    func serverErrorsStopTheRequestsOnlyWhenTwoTilesFailInARow() async {
+        let server = FakeTileServer(), clock = FakeClock()
+        let fetcher = OSMTileFetcher(loader: { url in try await server.answer(url) }, now: { clock.now })
+        let want = TileWant(window: TileBakeWindow(behind: 500, ahead: 10_000))
+        await server.set(status: 500)
+        _ = await get(fetcher, 1, want)
+        _ = await get(fetcher, 1, want)          // the same broken tile again
+        await server.set()
+        let other = await get(fetcher, 2, want)
+        #expect(other)
+        await server.set(status: 500)
+        _ = await get(fetcher, 1, want)          // a tile was served since: starts over
+        _ = await get(fetcher, 3, want)          // a second one: the server is down
+        await server.set()
+        let blocked = await get(fetcher, 4, want)
+        clock.advance(61)
+        let back = await get(fetcher, 4, want)
+        #expect(!blocked && back)
+        let asked = await server.asked
+        let expected = [1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 3, 3, 3, 4]
+        #expect(asked == expected)
+    }
+
     @Test func withoutSignalATileIsAskedForOnceUntilTheServerAnswers() async {
         let server = FakeTileServer()
         let fetcher = OSMTileFetcher(loader: { url in try await server.answer(url) })
@@ -227,5 +252,17 @@ struct TileFetchQueueTests {
         #expect(!RouteTileCache.needsBake(missing: 3, retryAt: soon, now: now))
         #expect(RouteTileCache.needsBake(missing: 3, retryAt: past, now: now))
         #expect(!RouteTileCache.needsBake(missing: nil, retryAt: soon, now: now))
+    }
+
+    @Test func aNewPositionTileWithHolesIsAskedForAgainAtOnce() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let pause = now.addingTimeInterval(RouteTileCache.repairRetrySeconds)
+        let new = RouteTileCache.positionRetry(repairing: false, missing: 21, now: now)
+        #expect(new == nil)
+        #expect(RouteTileCache.needsBake(missing: 21, retryAt: new, now: now))
+        let noTile = RouteTileCache.positionRetry(repairing: false, missing: nil, now: now)
+        let partRepaired = RouteTileCache.positionRetry(repairing: true, missing: 3, now: now)
+        let failedRepair = RouteTileCache.positionRetry(repairing: true, missing: nil, now: now)
+        #expect(noTile == pause && partRepaired == pause && failedRepair == pause)
     }
 }
