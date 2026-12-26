@@ -3,8 +3,9 @@
 //  TripperDashPP
 //
 //  Roads closed to motorcycles (India first: access-controlled expressways
-//  where two-wheelers are banned). Apple's routes are car routes, so
-//  `RoutingService.calculateLeg` drops every route that runs on one of
+//  where two-wheelers are banned). Apple's routes are car routes, and so are
+//  Google's where it has no two-wheeler route, so
+//  `RoutingService.calculateLeg` drops every one of them that runs on one of
 //  these roads (issue #239).
 //
 //  The list is built by tools/motorcycle_bans/build.py (curated research +

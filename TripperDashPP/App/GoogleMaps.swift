@@ -44,15 +44,60 @@ enum GoogleMaps {
     /// StoreKit can't tell where a Release build came from.
     private(set) static var apiKey: String?
 
-    /// Once per launch. The TestFlight key for Debug, Xcode and TestFlight builds; the production key only for
+    /// This build's key and the rider's subscription, read once per launch by
+    /// whoever needs them first (Siri may launch the app without a screen).
+    static func prepare() async {
+        if preparing == nil {
+            preparing = Task {
+                let subscription = Task { await Pro.shared.refresh() }
+                await resolveKey()
+                await subscription.value
+                prepared = true
+            }
+        }
+        await preparing?.value
+    }
+    private static var preparing: Task<Void, Never>?
+    private static var prepared = false
+    private static var waitEnds: ContinuousClock.Instant?
+
+    /// For a widget, Siri or a share that may have just launched the app:
+    /// `MapProvider.current` is Apple until `prepare` is done. At most 3 s in
+    /// all per launch, and only for a rider who chose Google in a build with a
+    /// key; everyone else goes straight on.
+    static func waitUntilReady() async {
+        guard !prepared, inThisBuild, AppStatus.shared.dashNavSettings.mapProvider == .google else { return }
+        Task { await prepare() }
+        let ends = waitEnds ?? ContinuousClock.now.advanced(by: .seconds(3))
+        waitEnds = ends
+        while !prepared, !Task.isCancelled, ContinuousClock.now < ends {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        log.info("waited for Google, ready=\(prepared, privacy: .public)")
+    }
+
+    /// False in builds without keys (CI, forks).
+    static var inThisBuild: Bool { bundledKey(appStore: true) != nil || bundledKey(appStore: false) != nil }
+
+    private static func bundledKey(appStore: Bool) -> String? {
+        usableKey(Bundle.main.object(forInfoDictionaryKey: appStore ? "GMSApiKeyProd" : "GMSApiKeyTestFlight"))
+    }
+
+    /// Without Secrets.xcconfig the Info.plist value is empty or "$(NAME)".
+    nonisolated static func usableKey(_ value: Any?) -> String? {
+        guard let key = value as? String, !key.isEmpty, !key.hasPrefix("$(") else { return nil }
+        return key
+    }
+
+    /// At launch, and again when the app comes forward if StoreKit couldn't
+    /// answer then. The TestFlight key for Debug, Xcode and TestFlight builds; the production key only for
     /// App Store builds. Both come from the untracked Secrets.xcconfig via
     /// Google.xcconfig and Info.plist.
     static func resolveKey() async {
-        guard apiKey == nil, let appStore = await isAppStoreBuild() else { return }
-        let name = appStore ? "GMSApiKeyProd" : "GMSApiKeyTestFlight"
-        guard let key = Bundle.main.object(forInfoDictionaryKey: name) as? String,
-              !key.isEmpty, !key.hasPrefix("$(") else {
-            log.info("no Google key in this build")
+        guard apiKey == nil, inThisBuild, let appStore = await isAppStoreBuild(),
+              apiKey == nil else { return }   // another caller may have been faster
+        guard let key = bundledKey(appStore: appStore) else {
+            log.info("no Google key for this environment")
             return
         }
         apiKey = key

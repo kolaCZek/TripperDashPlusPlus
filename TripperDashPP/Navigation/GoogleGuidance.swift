@@ -68,6 +68,11 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
             return
         }
         session?.travelMode = p.twoWheeler ? .twoWheeler : .driving
+        // A token carries the options it was planned with; the SDK's own
+        // routes (no token, and their reroutes) know only these.
+        let preferences = AppStatus.shared.navigationStore.routePreferences
+        nav.avoidsHighways = preferences.avoidHighways
+        nav.avoidsTolls = preferences.avoidTolls
         requestID += 1
         let id = requestID
         let isRetry = failedTries > 0

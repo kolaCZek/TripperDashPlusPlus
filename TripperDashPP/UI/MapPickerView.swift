@@ -357,6 +357,7 @@ struct MapPickerView: View {
                 if mode == .picking, locationToken == nil {
                     locationToken = status.locationService.start(mode: .mapping)
                 }
+                Task { await GoogleMaps.resolveKey() }   // no-op once it has the key
             @unknown default:
                 break
             }

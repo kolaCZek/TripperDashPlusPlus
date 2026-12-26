@@ -73,7 +73,8 @@ final class RoutingService {
         // that road doesn't count (MotorcycleBans.bannedRun ignoringLeadingRun).
         let fromRider = fromRider || (from?.isCurrentLocation ?? true)
         if (provider ?? MapProvider.current) == .google {
-            return try await googleLeg(from: from, to: to, preferences: preferences, alternates: alternates)
+            return try await googleLeg(from: from, to: to, preferences: preferences, alternates: alternates,
+                                       fromRider: fromRider)
         }
         var fetched = try await directionsRoutes(from: from, to: to, preferences: preferences,
                                                  avoidHighways: preferences.avoidHighways, timeout: timeout)
@@ -128,19 +129,28 @@ final class RoutingService {
         }
     }
 
-    /// Google mode: one Routes API call for the leg. No `MotorcycleBans`
-    /// filter: that list exists for Apple's car-only routing, Google has
-    /// two-wheeler routing of its own. "Avoid tolls" drops toll routes
+    /// Google mode: one Routes API call for the leg. The `MotorcycleBans`
+    /// filter is for car routes, so it runs only where Google had no
+    /// two-wheeler route to offer. "Avoid tolls" drops toll routes
     /// unless that leaves none, as for Apple; Google can't flag highways,
     /// so "avoid highways" is only Google's preference. The live fix is
     /// the origin for a current-location start, else the waypoint (its
     /// coordinate is the fix at planning time).
     private func googleLeg(from: Waypoint?, to: Waypoint, preferences: RoutePreferences,
-                           alternates: Bool) async throws -> [RouteOption] {
+                           alternates: Bool, fromRider: Bool) async throws -> [RouteOption] {
         let fix = (from?.isCurrentLocation ?? true) ? AppStatus.shared.locationService.lastFix?.coordinate : nil
         guard let origin = fix ?? from?.coordinate else { throw RoutingError.legComputationFailed(legIndices: [0]) }
         log.info("Google leg to \(to.name, privacy: .public) (avoid highways=\(preferences.avoidHighways), tolls=\(preferences.avoidTolls))")
-        let fetched = try await GoogleRoutes.compute(from: origin, to: to.coordinate, preferences: preferences)
+        var fetched = try await GoogleRoutes.compute(from: origin, to: to.coordinate, preferences: preferences)
+        if let first = fetched.first, !first.twoWheeler, let bans = await MotorcycleBans.current() {
+            let hits = await bans.bannedRuns(on: fetched.map(\.coordinates), ignoringLeadingRun: fromRider)
+            let legal = fetched.indices.filter { hits[$0] == nil }.map { fetched[$0] }
+            if legal.isEmpty, let road = hits.compactMap({ $0 }).first {
+                log.error("No Google route to \(to.name, privacy: .public) open to motorcycles (\(road, privacy: .public))")
+                throw RoutingError.onlyRoadsClosedToMotorcycles(roadName: road)
+            }
+            fetched = legal
+        }
         let noTolls = fetched.filter { !(preferences.avoidTolls && $0.hasTolls) }
         let chosen = noTolls.isEmpty ? Array(fetched.prefix(1)) : noTolls
         return chosen.prefix(alternates ? 3 : 1).enumerated().map { idx, r in
@@ -416,8 +426,9 @@ private final class DirectionsRace {
 enum RoutingError: LocalizedError {
     case legComputationFailed(legIndices: [Int])
     case timedOut(seconds: TimeInterval)
-    /// Every route Apple offered (also avoiding highways) uses a road
-    /// closed to motorcycles (`MotorcycleBans`).
+    /// Every route Apple offered (also avoiding highways), or every car
+    /// route Google fell back to, uses a road closed to motorcycles
+    /// (`MotorcycleBans`).
     case onlyRoadsClosedToMotorcycles(roadName: String)
 
     var errorDescription: String? {

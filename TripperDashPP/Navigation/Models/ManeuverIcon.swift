@@ -218,24 +218,27 @@ enum ManeuverKind: Equatable {
         }
 
         // ---- Plain turn: DIRECTION from geometry -----------------------
-        if let turn = geoTurn {
-            switch turn {
-            case .straight:    return .straight
-            case .slightLeft:  return .slightLeft
-            case .left:        return .left
-            case .sharpLeft:   return .sharpLeft
-            case .slightRight: return .slightRight
-            case .right:       return .right
-            case .sharpRight:  return .sharpRight
-            case .uTurnLeft:   return .uTurnLeft
-            case .uTurnRight:  return .uTurnRight
-            }
-        }
+        if let turn = geoTurn { return ManeuverKind(turn) }
 
         // ---- Fallback: text direction (first step / degenerate geometry)
         // Earliest-token wins, with word boundaries, so a road name later
         // in the clause can't override the actual turn verb.
         return Keywords.textualTurn(s)
+    }
+
+    /// The plain-turn kind of a turn known from geometry.
+    init(_ turn: ManeuverGeometry.Turn) {
+        switch turn {
+        case .straight:    self = .straight
+        case .slightLeft:  self = .slightLeft
+        case .left:        self = .left
+        case .sharpLeft:   self = .sharpLeft
+        case .slightRight: self = .slightRight
+        case .right:       self = .right
+        case .sharpRight:  self = .sharpRight
+        case .uTurnLeft:   self = .uTurnLeft
+        case .uTurnRight:  self = .uTurnRight
+        }
     }
 
     /// Pick a left/right variant from a precomputed geometry `Turn`,

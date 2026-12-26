@@ -1118,6 +1118,7 @@ final class AppStatus {
     /// free-ride flag so the picker remounts the live map. Also drops the
     /// free-ride fix subscription and the camera markers.
     func stopFreeRide() {
+        waitingStarts = []
         guard isFreeRiding else { return }
         isFreeRiding = false
         followedTrackName = nil
@@ -1638,6 +1639,11 @@ final class AppStatus {
             return true
 
         case .waypoints(var resolved):
+            // Launched cold by the share, location has only just started:
+            // wait for a fix so a route starting at the rider (e.g. Home)
+            // drops that first stop below instead of keeping a 0 m leg. Before
+            // the cap, which is the engine's.
+            await waitForFirstFix()
             // A long Kurviger route (kurv.gr/LbLaJ: 50 points) is one
             // MKDirections call per leg and Apple throttles them: thin it like
             // a GPX track. `reduce` keeps named points (Kurviger's real stops;
@@ -1657,10 +1663,6 @@ final class AppStatus {
             // full route — not just the located legs — is planned. Bias each
             // geocode to the previous located stop (or the live fix) so an
             // ambiguous name resolves near the route.
-            // Launched cold by the share, location has only just started:
-            // wait for a fix so a route starting at the rider (e.g. Home)
-            // drops that first stop below instead of keeping a 0 m leg.
-            await waitForFirstFix()
             var stops: [Waypoint] = []
             var lastCoord = locationService.lastFix?.coordinate
             for r in resolved {
@@ -1754,13 +1756,30 @@ final class AppStatus {
     /// Give a fix that isn't there yet up to 3 s, for callers launched
     /// cold (the picker starts location only as it appears): a shared
     /// route, or a Shortcuts intent, so a route is joined where the rider
-    /// is rather than at its start.
+    /// is rather than at its start. In the same 3 s Google gets ready for a
+    /// rider who chose it: read `MapProvider.current` only after this.
     private func waitForFirstFix() async {
         // ponytail: polls up to 3 s; an async first-fix API on LocationService if more callers need one
         func fresh() -> Bool { (locationService.lastFix.map { -$0.timestamp.timeIntervalSinceNow < 30 }) ?? false }
-        for _ in 0..<30 where !fresh() {
+        let ends = ContinuousClock.now.advanced(by: .seconds(3))
+        await GoogleMaps.waitUntilReady()
+        while !fresh(), !Task.isCancelled, ContinuousClock.now < ends {
             try? await Task.sleep(for: .milliseconds(100))
         }
+    }
+
+    /// Widget and Shortcuts starts still waiting for a fix, for Google or for
+    /// the fuel search. Stop Ride and a cancelled plan empty it; a start no
+    /// longer in it gives up.
+    @ObservationIgnored private var waitingStarts: Set<UUID> = []
+    private static let startCancelledReply = "Ride cancelled."
+
+    /// `waitForFirstFix` for a start; false: the rider stopped it meanwhile.
+    private func waitToStart() async -> Bool {
+        let start = UUID()
+        waitingStarts.insert(start)
+        await waitForFirstFix()
+        return waitingStarts.remove(start) != nil
     }
 
     /// A shared stop's name to a place. A Google place share starting with a
@@ -2072,7 +2091,7 @@ final class AppStatus {
     /// `running`: the navigation the intent decided to redirect (nil = it
     /// decided to start one). Acting on any other ride is refused.
     func navigateFromShortcut(to dest: Destination, running: PlannedRoute?, riderOwned: Bool = false) async -> String {
-        await waitForFirstFix()
+        guard await waitToStart() else { return Self.startCancelledReply }
         let origin = Waypoint.currentLocation(locationService.lastFix?.coordinate ?? dest.coordinate)
         return await navigateFromShortcut(PlannedRoute(origin: origin, destination: .from(destination: dest)), running: running,
                                           riderOwned: riderOwned)
@@ -2081,7 +2100,7 @@ final class AppStatus {
     /// Ride a saved route, joining it at the nearest point when that skips
     /// a real part of it (the case where the app's Start asks).
     func navigateFromShortcut(to route: SavedRoute, running: PlannedRoute?) async -> String {
-        await waitForFirstFix()
+        guard await waitToStart() else { return Self.startCancelledReply }
         let decision = RouteStartPlanner.analyze(points: route.points,
                                                  riderLocation: locationService.lastFix?.coordinate)
         guard let plan = savedRoutePlan(route,
@@ -2223,6 +2242,8 @@ final class AppStatus {
                 dest = navigationStore.favorite(in: slot)?.asDestination
                 missing = "\(slot.displayName) isn't set yet. Set it in Quick Access."
             } else if to == "fuel" {
+                let start = UUID()
+                waitingStarts.insert(start)
                 await waitForFirstFix()
                 if let fix = locationService.lastFix, -fix.timestamp.timeIntervalSinceNow < 30 {
                     do {
@@ -2243,6 +2264,10 @@ final class AppStatus {
                     }
                 } else {
                     missing = "No GPS fix yet. Try again in a moment."
+                }
+                guard waitingStarts.remove(start) != nil else {
+                    showNotice(Self.startCancelledReply)
+                    return
                 }
             } else { return }
             if let dest {
@@ -2302,7 +2327,8 @@ final class AppStatus {
     /// "Stop ride": the same teardown as the dash's exit button or the
     /// app's hold-to-stop button, and drops a ride still waiting to start.
     func stopRideFromShortcut() -> String {
-        let hadRequest = pendingRideRequest != nil || pendingFollowTrack != nil
+        let hadRequest = pendingRideRequest != nil || pendingFollowTrack != nil || !waitingStarts.isEmpty
+        waitingStarts = []
         let hadNavigate = pendingRideRequest == .navigate
         pendingRideRequest = nil
         let hadFollow = pendingFollowTrack != nil
@@ -2379,6 +2405,7 @@ final class AppStatus {
 
     /// Exit planning mode and drop the staged plan.
     func cancelPlanning() {
+        waitingStarts = []
         plannedRoute = nil
         recomputingLegs = []
         planError = nil

@@ -7,8 +7,115 @@
 
 import CoreLocation
 import Foundation
+import MapKit
 import Testing
 @testable import TripperDashPP
+
+/// Google mode, second audit: toll data, two-wheeler coverage, track points,
+/// the wait at a cold launch. Python mirror: tools/fake_dash/tests/test_google_mode_audit.py.
+@MainActor
+struct GoogleModeAuditTests {
+    private static func at(_ lat: Double, _ lon: Double) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: lat, longitude: lon)
+    }
+
+    /// A plan whose legs are Google routes along `lines`.
+    private static func plan(_ lines: [[CLLocationCoordinate2D]]) -> PlannedRoute {
+        var stops: [Waypoint] = [Waypoint(name: "Start", coordinate: lines[0][0])]
+        for line in lines { stops.append(Waypoint(name: "Point", coordinate: line[line.count - 1])) }
+        let plan = PlannedRoute(waypoints: stops)
+        for (i, line) in lines.enumerated() {
+            let route = GoogleRoute(coordinates: line, distance: 1000, duration: 60,
+                                    description: "", warnings: [], hasTolls: false)
+            plan.setOptions([RouteOption(index: 0, google: route)], forLegIndex: i)
+        }
+        return plan
+    }
+
+    @Test func tollDataIsAskedForOnlyWhenAvoidingTolls() {
+        func extras(avoidTolls: Bool) -> [String]? {
+            let body = GoogleRoutes.body(from: Self.at(50, 14), to: Self.at(51, 15),
+                                         preferences: RoutePreferences(avoidHighways: true, avoidTolls: avoidTolls),
+                                         mode: "TWO_WHEELER")
+            return body["extraComputations"] as? [String]
+        }
+        let wanted: [String]? = ["TOLLS"]
+        let avoiding = extras(avoidTolls: true)
+        let notAvoiding = extras(avoidTolls: false)
+        #expect(avoiding == wanted)
+        #expect(notAvoiding == nil)
+    }
+
+    @Test func oneUnroutableLegKeepsTwoWheelerRoutes() {
+        let start = Self.at(28.61, 77.21), badStop = Self.at(28.9, 77.5), other = Self.at(28.3, 77.1)
+        var coverage = TwoWheelerCoverage()
+        coverage.foundCarOnly(from: start, to: badStop)
+        // The same leg again (the fix moved a little) goes straight to the car route …
+        #expect(!coverage.asksTwoWheeler(from: Self.at(28.6101, 77.2101), to: badStop))
+        // … any other still asks, also after the bad stop was tried from elsewhere.
+        #expect(coverage.asksTwoWheeler(from: start, to: other))
+        coverage.foundCarOnly(from: Self.at(28.7, 77.3), to: badStop)
+        #expect(coverage.asksTwoWheeler(from: start, to: other))
+    }
+
+    @Test func aCarOnlyAreaIsLearntAfterTwoDestinations() {
+        let prague = Self.at(50.08, 14.42)
+        var coverage = TwoWheelerCoverage()
+        coverage.foundCarOnly(from: prague, to: Self.at(50.2, 14.5))
+        coverage.foundCarOnly(from: prague, to: Self.at(50.3, 14.6))
+        #expect(!coverage.asksTwoWheeler(from: prague, to: Self.at(50.4, 14.7)))
+        #expect(coverage.asksTwoWheeler(from: Self.at(28.61, 77.21), to: Self.at(28.3, 77.1)))   // elsewhere
+    }
+
+    @Test func aTwoWheelerRouteSettlesTheArea() {
+        let start = Self.at(28.61, 77.21)
+        var coverage = TwoWheelerCoverage()
+        coverage.foundTwoWheeler(from: start)
+        for i in 1...5 { coverage.foundCarOnly(from: start, to: Self.at(28.61 + Double(i) / 10, 77.5)) }
+        #expect(coverage.asksTwoWheeler(from: start, to: Self.at(28.3, 77.1)))
+    }
+
+    @Test func aTrackPointIsATurnNotAnArrival() {
+        let corner = Self.at(50.01, 14)
+        let north = [Self.at(50, 14), corner]
+        let plan = Self.plan([north, [corner, Self.at(50.01, 14.01)]])
+        let line = MKPolyline(coordinates: north, count: north.count)
+        func turn(_ kind: ManeuverKind?, leg: Int = 0) -> ManeuverKind? {
+            ActiveNavigator.turnThroughTrackPoint(kind, in: plan, leg: leg, line: line)
+        }
+        #expect(turn(.arrive) == nil)          // a stop the rider chose
+        plan.isTrack = true
+        #expect(turn(.arrive) == .right)
+        #expect(turn(.arriveLeft) == .right)   // the side of a "destination" says nothing
+        #expect(turn(.left) == nil)            // the SDK's own turns stand
+        #expect(turn(nil) == nil)
+        #expect(turn(.arrive, leg: 1) == nil)  // the end of the track is an arrival
+    }
+
+    @Test func aTrackPointOnAStraightRoadIsStraightOn() {
+        let north = [Self.at(50, 14), Self.at(50.01, 14)]
+        let plan = Self.plan([north, [Self.at(50.01, 14), Self.at(50.02, 14)]])
+        plan.isTrack = true
+        let line = MKPolyline(coordinates: north, count: north.count)
+        #expect(ActiveNavigator.turnThroughTrackPoint(.arrive, in: plan, leg: 0, line: line) == .straight)
+    }
+
+    @Test func aBuildWithoutSecretsHasNoKey() {
+        #expect(GoogleMaps.usableKey(nil) == nil)
+        #expect(GoogleMaps.usableKey("") == nil)
+        #expect(GoogleMaps.usableKey("$" + "(GMS_KEY)") == nil)
+        #expect(GoogleMaps.usableKey("abc") == "abc")
+    }
+
+    /// CI has no key; a developer's build may, with Google chosen.
+    @Test func nobodyWithoutGoogleWaits() async {
+        guard !GoogleMaps.inThisBuild else { return }
+        let began = ContinuousClock.now
+        await GoogleMaps.waitUntilReady()
+        let took: Duration = ContinuousClock.now - began
+        #expect(took < .seconds(1))
+    }
+}
 
 @MainActor
 struct GoogleMapsTests {
