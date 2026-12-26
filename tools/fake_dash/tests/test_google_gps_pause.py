@@ -62,6 +62,8 @@ def test_gave_up_is_only_the_reconnect_budget_running_out():
     expired = loop[loop.index("Date() >= deadline"):]
     assert expired.index("reconnectGaveUp = true") < expired.index("self.state = .error(")
     assert "reconnectGaveUp = false" in decl_body(LINK, "func disconnect(")
+    # The Connect button goes through here, never through `connect()`'s `.error`.
+    assert "reconnectGaveUp = false" in decl_body(LINK, "func beginWifiJoin(")
     dropped = decl_body(LINK, "func handleLinkDropped(")
     assert dropped.index("reconnectGaveUp = false") < dropped.index("state = .reconnecting")
 

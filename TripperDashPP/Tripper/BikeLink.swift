@@ -414,6 +414,7 @@ final class BikeLink {
     /// until the join finally fails/succeeds — looking like nothing happened.
     func beginWifiJoin() {
         lastError = nil
+        reconnectGaveUp = false   // the Connect button comes through here, not through `.error`
         state = .connecting
         log.info("Wi-Fi join starting — state → connecting")
     }

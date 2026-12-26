@@ -184,7 +184,7 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         justResumed = true
         session.navigator?.isGuidanceActive = true
         // A route change that arrived while paused was ignored: take it now.
-        if let nav = session.navigator, let path = nav.currentRouteLeg?.path,
+        if let nav = session.navigator, let path = nav.currentRouteLeg?.path, path.count() > 1,
            !Self.isRest((0..<path.count()).map { path.coordinate(at: $0) }, of: knownRoute) {
             navigatorDidChangeRoute(nav)
         }

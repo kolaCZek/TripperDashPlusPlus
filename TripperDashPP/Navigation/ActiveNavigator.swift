@@ -471,6 +471,11 @@ final class ActiveNavigator {
     private var legClosest: CLLocationDistance = .greatestFiniteMagnitude
     /// The last fix ingested on an Apple route, to notice a GPS gap.
     private var previousFix: Fix?
+    /// What the latest GPS gap may have brought the rider to, kept for a few
+    /// fixes: the first one after a tunnel often has no course or lies off the
+    /// road. Not part of `legClosest`, which holds only what was measured.
+    private var gapEstimate: (closest: CLLocationDistance, at: Date)?
+    private static let gapEstimateSeconds: TimeInterval = 5
 
     /// Arrival radius for the FINAL destination. Kept tight (25 m); the
     /// rider has stopped, so a few metres is plenty. A fix skipping past
@@ -841,6 +846,7 @@ final class ActiveNavigator {
         self.destination = destination
         self.lastSegmentIndex = 0
         self.legClosest = .greatestFiniteMagnitude
+        self.gapEstimate = nil
         self.offRouteSince = nil
         self.isOffRoute = false
         resetWrongWay()
@@ -1402,11 +1408,17 @@ final class ActiveNavigator {
             from: segIdx,
             currentCoord: coord
         )
-        // The estimate over a GPS gap holds for this fix only: the rider may
-        // as well have stood still, so only what was measured is kept.
-        let closest = Self.closestToLegEnd(legClosest, before: remainingDistance, now: remaining,
-                                           seconds: previousFix.map { fix.timestamp.timeIntervalSince($0.timestamp) } ?? 0,
+        // The estimate over a GPS gap holds for a few seconds only: the rider
+        // may as well have stood still, so only what was measured is kept.
+        let gapSeconds = previousFix.map { fix.timestamp.timeIntervalSince($0.timestamp) } ?? 0
+        var closest = Self.closestToLegEnd(legClosest, before: remainingDistance, now: remaining,
+                                           seconds: gapSeconds,
                                            speed: max(previousFix?.speed ?? 0, fix.speed))
+        if gapSeconds > 1.5 {
+            gapEstimate = (closest, fix.timestamp)
+        } else if let gap = gapEstimate, fix.timestamp.timeIntervalSince(gap.at) <= Self.gapEstimateSeconds {
+            closest = min(closest, gap.closest)
+        }
         self.legClosest = min(legClosest, remaining)
         self.previousFix = fix
         self.remainingDistance = remaining
@@ -1454,7 +1466,8 @@ final class ActiveNavigator {
         // stop the rider chose; the final point has its own overshoot rule.
         if let plan, plan.isTrack, currentLegIndex < plan.legs.count - 1,
            plan.waypoint(id: plan.legs[currentLegIndex].toWaypointId)?.isTrackShape == true,
-           Self.passedTrackPoint(current: activeRouteCoordsCache.dropFirst(max(0, segIdx - 1)),
+           // The whole leg: GPS noise on a serpentine can move `segIdx` ahead.
+           Self.passedTrackPoint(current: activeRouteCoordsCache[...],
                                  next: plan.legs[currentLegIndex + 1].selected?.coordinates ?? [],
                                  at: coord, course: fix.usableCourse,
                                  closest: closest, remaining: remaining) {
@@ -1672,8 +1685,8 @@ final class ActiveNavigator {
     }
 
     /// Whether the rider has passed the end of the current leg: was near it,
-    /// is getting away from it again, no longer follows what is left of that
-    /// leg (`current`) and rides ON the next one (`next`) in its direction.
+    /// is getting away from it again, no longer follows that leg (`current`)
+    /// and rides ON the next one (`next`) in its direction.
     /// The direction is what tells this from the way out of an out-and-back, a
     /// crossing or a rider who turned off; `current`, from a rider still on
     /// the way to a side road both legs run along.
