@@ -84,7 +84,8 @@ class ShareParkedDuringRide(unittest.TestCase):
         self.assertEqual(body.count("stagePlan("), 2)
         self.assertEqual(body.count("replay: replay"), 4)   # both stagePlan calls, two checks here
         park = " ".join(decl_body(self.src, "private func parkIfBusy").split())
-        self.assertIn("else if !replay || plannedRoute == nil { return false } pendingShare = share return true", park)
+        self.assertIn("guard Self.parksShare(rideActive: rideActive, replay: replay, "
+                      "hasPlan: plannedRoute != nil) else { return false }", park)
         picker = strip_comments(PICKER.read_text(encoding="utf-8"))
         self.assertIn("status.beginPlanningFromShared(share, replay: true)", picker)
 

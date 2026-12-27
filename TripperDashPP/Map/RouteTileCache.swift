@@ -955,7 +955,7 @@ final class RouteTileCache {
             // Two fixes in a row: one wild fix after a tunnel moves nothing.
             let first = pendingResume
             pendingResume = resumed
-            if let resumed, let first, abs(resumed - first) <= 2 * anchorStride {
+            if let resumed, Self.confirms(resumed, first: first, stride: anchorStride) {
                 pendingResume = nil
                 log.info("Corridor goes on at \(Int(resumed), privacy: .public) m, was at \(Int(self.lastRiderRouteOffset), privacy: .public) m")
                 return resumed
@@ -971,6 +971,13 @@ final class RouteTileCache {
         // jump between them every fix. Farther off: nothing.
         return snapToMainAnchor(coord: coord, maxDistance: Self.trackSnapMeters)
             ?? snapToMainAnchor(coord: coord, allowJump: true, maxDistance: Self.trackSnapMeters)
+    }
+
+    /// Whether this fix agrees with the previous one (`first`) on where the
+    /// corridor goes on.
+    nonisolated static func confirms(_ resumed: CLLocationDistance, first: CLLocationDistance?,
+                                     stride: CLLocationDistance) -> Bool {
+        first.map { abs(resumed - $0) <= 2 * stride } ?? false
     }
 
     /// Where along the route the corridor goes on for a rider the continuity

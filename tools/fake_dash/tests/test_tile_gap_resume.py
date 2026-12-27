@@ -12,6 +12,9 @@ A mirror of `RouteTileCache.riderOffset` (navigation), `resumeOffset`,
 from __future__ import annotations
 
 import math
+from pathlib import Path
+
+from tests.swift_source import decl_body, strip_comments
 
 STRIDE, TRAIL, AHEAD, EVICT, CAP = 700.0, 500.0, 5000.0, 7000.0, 12
 BACK_WIN, FWD_WIN = 1500.0, 5000.0
@@ -98,6 +101,8 @@ def out_and_back(o, turn=15_000.0):
 LONG = 60_000.0
 
 
+APP = Path(__file__).resolve().parents[3] / "TripperDashPP"
+
 def test_the_corridor_goes_on_after_a_gap_of_any_length():
     for gap in (2_000, 5_000, 8_000, 12_000, 25_000):
         fixes = steps(0, 10_000) + steps(10_000 + gap, 50_000)
@@ -167,3 +172,10 @@ def test_off_the_route_the_corridor_holds_still():
     ride = corridor(LONG, straight, steps(0, 10_000) + away)
     assert abs(ride["at"][-1] - 10_000) <= STRIDE
     assert ride["composites"] == corridor(LONG, straight, steps(0, 10_000) + away[:1])["composites"]
+
+
+def test_the_two_fix_rule_is_wired():
+    rider = decl_body(strip_comments((APP / "Map/RouteTileCache.swift").read_text(encoding="utf-8")),
+                      "private func riderOffset(")
+    assert "let first = pendingResume pendingResume = resumed" in " ".join(rider.split())
+    assert "Self.confirms(resumed, first: first, stride: anchorStride)" in rider

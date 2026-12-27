@@ -1726,12 +1726,18 @@ final class AppStatus {
     /// Parks a share if a ride is running, or if a replayed one would replace a
     /// plan the rider started while it was looked up (that one just waits again:
     /// it was announced when first parked).
+    /// A share waits while a ride is on; a replayed one also while a plan is open.
+    nonisolated static func parksShare(rideActive: Bool, replay: Bool, hasPlan: Bool) -> Bool {
+        rideActive || (replay && hasPlan)
+    }
+
     private func parkIfBusy(_ share: ShareResolution, replay: Bool) -> Bool {
+        guard Self.parksShare(rideActive: rideActive, replay: replay, hasPlan: plannedRoute != nil) else {
+            return false
+        }
         if rideActive {
             pendingSearch = nil   // older than this share
             mapViewSource.showNotice(DashNotice(text: "Share saved for later", level: .info, duration: 5))
-        } else if !replay || plannedRoute == nil {
-            return false
         }
         pendingShare = share
         return true

@@ -62,7 +62,10 @@ def test_the_rest_of_the_legs_is_asked_for_while_riding():
     for step in ("setProgressBaseline(", "refreshOverviewCaches()", "refreshNextLegFirstStep()",
                  "onActiveRouteChanged?("):
         assert step in ahead, step
-    assert "- remainingDistance)" in rest[rest.index("let covered = "):rest.index("routeMissingLegsOnApple(")]
+    assert "- remainingDistance)" in decl_body(nav, "private func coveredSoFar(")
+    # A closed road known from the handover ends the ride without asking again.
+    assert over.index("if missing.gap == .closedToMotorcycles {") \
+        < over.index("await endRide(of: apple, before: missing.leg") < over.index("await completeLegs(of: apple)")
     # A stop passed while the next leg was missing: no reroute back, move on when it comes.
     assert "finishedLegID = plan.legs[currentLegIndex].id" in decl_body(nav, "private func advanceToNextLeg(")
     assert "if isLegFinished { await skipCurrentLeg() }" in rest

@@ -354,16 +354,14 @@ struct PassedTrackPointTests {
         #expect(passed(onward, at(0, 650), course: 0, closest: 0, remaining: 350, current: toPoint))
     }
 
-    @Test func aGapCountsTheLineBetweenItsTwoFixes() {
-        // The leg ends at (0, 0).
-        func closest(from: CLLocationCoordinate2D?, to: CLLocationCoordinate2D, now: Double) -> Double {
-            ActiveNavigator.closestToLegEnd(400, now: now, end: at(0, 0), from: from, to: to)
+    @Test func aGapCountsTheDistanceTheRiderCanHaveRidden() {
+        func closest(_ seconds: Double, speed: Double) -> Double {
+            ActiveNavigator.closestToLegEnd(400, before: 60, now: 45, seconds: seconds, speed: speed)
         }
-        #expect(closest(from: at(0, -300), to: at(0, 200), now: 200) < 1)     // over the point
-        #expect(abs(closest(from: at(100, -300), to: at(100, 300), now: 316) - 100) < 1)
-        #expect(closest(from: nil, to: at(0, 200), now: 200) == 200)          // the first fix
-        // Every second, on the serpentine 8 m below the end, still 350 m of road before it.
-        #expect(closest(from: at(-10, -8), to: at(10, -8), now: 350) == 350)
+        #expect(closest(1, speed: 25) == 45)       // no gap: what was measured
+        #expect(closest(3, speed: 25) == 0)        // 3 s at 90 km/h: over the point
+        #expect(closest(2, speed: 10) == 35)
+        #expect(closest(30, speed: -1) == 45)      // speed unknown
     }
 }
 

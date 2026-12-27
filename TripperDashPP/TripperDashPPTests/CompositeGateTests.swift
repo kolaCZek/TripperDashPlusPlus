@@ -94,6 +94,12 @@ struct CorridorResumeTests {
         #expect(back == 21_000)
     }
 
+    @Test func aJumpTakesTwoFixesThatAgree() {
+        #expect(!RouteTileCache.confirms(9_100, first: nil, stride: 700))       // one wild fix
+        #expect(!RouteTileCache.confirms(9_100, first: 21_000, stride: 700))    // two that disagree
+        #expect(RouteTileCache.confirms(9_800, first: 9_100, stride: 700))
+    }
+
     @Test func goesBackWhenNothingIsAheadAndHoldsOffTheRoute() {
         let back = resume(length: 60_000, rider: 10_010, last: 40_600) { $0 }
         #expect(back == 9_800)

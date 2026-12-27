@@ -469,6 +469,13 @@ final class ActiveNavigator {
     /// Closest the rider came to the current leg's end (`closestToLegEnd`).
     /// Kept across a reroute (same stop), reset by `seed()`.
     private var legClosest: CLLocationDistance = .greatestFiniteMagnitude
+    /// The last fix ingested on an Apple route, to notice a GPS gap.
+    private var previousFix: Fix?
+    /// What the latest GPS gap may have brought the rider to, kept for a few
+    /// fixes: the first one after a tunnel often has no course or lies off the
+    /// road. Not part of `legClosest`, which holds only what was measured.
+    private var gapEstimate: (closest: CLLocationDistance, at: Date)?
+    private static let gapEstimateSeconds: TimeInterval = 5
 
     /// Arrival radius for the FINAL destination. Kept tight (25 m); the
     /// rider has stopped, so a few metres is plenty. A fix skipping past
@@ -731,6 +738,7 @@ final class ActiveNavigator {
         self.arrivalArmed = false
         self.minRemainingSinceArmed = .greatestFiniteMagnitude
         self.stationaryInRadiusSince = nil
+        self.previousFix = nil
         self.currentCoordinate = nil    // the last ride's: this one didn't come from there
         self.traveledCoordinates = []   // fresh ride → empty breadcrumb
 
@@ -815,6 +823,7 @@ final class ActiveNavigator {
         self.destination = destination
         self.lastSegmentIndex = 0
         self.legClosest = .greatestFiniteMagnitude
+        self.gapEstimate = nil
         self.offRouteSince = nil
         self.isOffRoute = false
         resetWrongWay()
@@ -924,7 +933,13 @@ final class ActiveNavigator {
             guard isLive() else { return }
             // The road to the next stop is here: ride it, ask for the rest meanwhile.
             if missing?.leg != 0, await replacePlan(apple, allowingMissingLegs: true) {
-                guard missing != nil else { return }
+                guard let missing else { return }
+                // Apple already said the road is closed: don't ask again, the
+                // signal may be gone by then.
+                if missing.gap == .closedToMotorcycles {
+                    await endRide(of: apple, before: missing.leg, covered: coveredSoFar(of: apple))
+                    return
+                }
                 // Arrival time and distance cover only the legs there are.
                 let next = apple.waypoints[1].name
                 AppStatus.shared.showNotice("Route to \(next) ready, still looking for the rest of the way.")
@@ -964,10 +979,7 @@ final class ActiveNavigator {
             try? await Task.sleep(for: .seconds(Self.handoverRetrySeconds))
             guard isLive() else { return }
             let routed = ridden.legs.filter(\.isComputed).count
-            // Read before the new legs add to it, like `replacePlan`; less the
-            // ridden part of this leg, which the new baseline counts whole.
-            let covered = plannedTotalDistance - finalDestinationRemainingDistance
-                - max(0, (ridden.legs[currentLegIndex].selected?.distanceMeters ?? 0) - remainingDistance)
+            let covered = coveredSoFar(of: ridden)   // before the new legs add to it
             let missing = await AppStatus.shared.routingService.routeMissingLegsOnApple(
                 ridden, preferences: AppStatus.shared.navigationStore.routePreferences,
                 timeout: Self.routeRequestTimeout, isStillLive: isLive)
@@ -980,22 +992,34 @@ final class ActiveNavigator {
             }
             guard let missing else { return }
             if refusals.isFinal(missing.gap, leg: missing.leg), missing.leg > currentLegIndex {
-                // The leg being ridden stays as it is: only the far end goes.
-                let part = PlannedRoute(waypoints: Array(ridden.waypoints.prefix(missing.leg + 1)))
-                part.isTrack = ridden.isTrack
-                PlannedRoute.carryComputedLegs(from: ridden, into: part)
-                plan = part
-                remainingWaypoints = part.legs.count - currentLegIndex
-                let end = ridden.waypoints[missing.leg].name
-                editedDestinationName = end
-                log.error("Apple has no route past \(end, privacy: .public): the ride ends there")
-                AppStatus.shared.showNotice("Apple Maps has no route past \(end) that a motorcycle may use, so the ride now ends there.")
-                AppStatus.shared.mapViewSource.showNotice(
-                    DashNotice(text: "Route now ends at \(end.prefix(24))", level: .warning, duration: 10))
-                await legsAheadChanged(in: part, covered: covered)
+                await endRide(of: ridden, before: missing.leg, covered: covered)
                 return
             }
         }
+    }
+
+    /// Metres of the plan behind the rider, as `replacePlan` reads them; less
+    /// the ridden part of this leg, which a new baseline counts whole.
+    private func coveredSoFar(of ridden: PlannedRoute) -> Double {
+        plannedTotalDistance - finalDestinationRemainingDistance
+            - max(0, (ridden.legs[currentLegIndex].selected?.distanceMeters ?? 0) - remainingDistance)
+    }
+
+    /// Apple has no route for `leg`, a later one: the ride ends at its start.
+    /// The leg being ridden stays as it is, only the far end goes.
+    private func endRide(of ridden: PlannedRoute, before leg: Int, covered: Double) async {
+        let part = PlannedRoute(waypoints: Array(ridden.waypoints.prefix(leg + 1)))
+        part.isTrack = ridden.isTrack
+        PlannedRoute.carryComputedLegs(from: ridden, into: part)
+        plan = part
+        remainingWaypoints = part.legs.count - currentLegIndex
+        let end = ridden.waypoints[leg].name
+        editedDestinationName = end
+        log.error("Apple has no route past \(end, privacy: .public): the ride ends there")
+        AppStatus.shared.showNotice("Apple Maps has no route past \(end) that a motorcycle may use, so the ride now ends there.")
+        AppStatus.shared.mapViewSource.showNotice(
+            DashNotice(text: "Route now ends at \(end.prefix(24))", level: .warning, duration: 10))
+        await legsAheadChanged(in: part, covered: covered)
     }
 
     /// Legs after the current one joined or left the plan: the progress bar,
@@ -1321,8 +1345,19 @@ final class ActiveNavigator {
             from: segIdx,
             currentCoord: coord
         )
-        self.legClosest = Self.closestToLegEnd(legClosest, now: remaining, end: activeRouteCoordsCache.last,
-                                               from: previousCoordinate, to: coord)
+        // The estimate over a GPS gap holds for a few seconds only: the rider
+        // may as well have stood still, so only what was measured is kept.
+        let gapSeconds = previousFix.map { fix.timestamp.timeIntervalSince($0.timestamp) } ?? 0
+        var closest = Self.closestToLegEnd(legClosest, before: remainingDistance, now: remaining,
+                                           seconds: gapSeconds,
+                                           speed: max(previousFix?.speed ?? 0, fix.speed))
+        if gapSeconds > 1.5 {
+            gapEstimate = (closest, fix.timestamp)
+        } else if let gap = gapEstimate, fix.timestamp.timeIntervalSince(gap.at) <= Self.gapEstimateSeconds {
+            closest = min(closest, gap.closest)
+        }
+        self.legClosest = min(legClosest, remaining)
+        self.previousFix = fix
         self.remainingDistance = remaining
 
         // F3 auto-switch (Volba 2): if the rider has physically turned onto
@@ -1372,8 +1407,8 @@ final class ActiveNavigator {
            Self.passedTrackPoint(current: activeRouteCoordsCache[...],
                                  next: plan.legs[currentLegIndex + 1].selected?.coordinates ?? [],
                                  at: coord, course: fix.usableCourse,
-                                 closest: legClosest, remaining: remaining) {
-            log.info("Track point of leg \(self.currentLegIndex + 1) passed without a fix at it (closest \(Int(self.legClosest)) m)")
+                                 closest: closest, remaining: remaining) {
+            log.info("Track point of leg \(self.currentLegIndex + 1) passed without a fix at it (closest \(Int(closest)) m)")
             await advanceToNextLeg(in: plan)
             return
         }
@@ -1574,16 +1609,16 @@ final class ActiveNavigator {
         }
     }
 
-    /// `legClosest` after a fix at `to`, `remaining` m along the route from the
-    /// leg's `end`. Over a GPS gap (60 m or more) the straight line from the
-    /// last fix counts too. Not between closer fixes: one of them is near an
-    /// end they pass, and a serpentine runs close by its end long before it.
-    static func closestToLegEnd(_ closest: CLLocationDistance, now remaining: CLLocationDistance,
-                                end: CLLocationCoordinate2D?, from: CLLocationCoordinate2D?,
-                                to: CLLocationCoordinate2D) -> CLLocationDistance {
+    /// `legClosest` after a fix `remaining` m from the leg's end. During a GPS
+    /// gap (`seconds` between two fixes of a 1 Hz source) the rider may have
+    /// come closer than either fix says: as far as the speed allows, with a
+    /// quarter to spare.
+    static func closestToLegEnd(_ closest: CLLocationDistance, before: CLLocationDistance,
+                                now remaining: CLLocationDistance,
+                                seconds: TimeInterval, speed: CLLocationSpeed) -> CLLocationDistance {
         let measured = min(closest, remaining)
-        guard let end, let from, PolylineMath.haversine(from, to) >= 60 else { return measured }
-        return min(measured, PolylineMath.perpendicularDistance(point: end, segmentStart: from, segmentEnd: to))
+        guard seconds > 1.5 else { return measured }
+        return min(measured, max(0, before - seconds * max(0, speed) * 1.25))
     }
 
     /// Whether the rider has passed the end of the current leg: was near it,
