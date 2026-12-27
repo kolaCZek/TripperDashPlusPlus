@@ -59,11 +59,9 @@ struct MapPickerView: View {
 
     // Sheet flags
     @State private var showSearch = false
-    /// Seed text passed into DestinationSearchSheet when opened via a
+    /// What DestinationSearchSheet is seeded with when opened via a
     /// "Share to TripperDash++" fallback (un-geocodable shared link).
-    @State private var sharedSearchSeed: String? = nil
-    /// Shown in that sheet (`AppStatus.pendingSearchNote`).
-    @State private var sharedSearchNote: String? = nil
+    @State private var sharedSearch: AppStatus.PendingSearch? = nil
     @State private var showFavoriteEditor = false
     @State private var favoriteEditorSeed: Destination?
     /// The destination currently selected on the home map: drives both
@@ -323,12 +321,11 @@ struct MapPickerView: View {
             // nový cíl").
             addingStopToPlan = false
             slotToFill = nil
-            sharedSearchSeed = nil
-            sharedSearchNote = nil
+            sharedSearch = nil
         }) {
             DestinationSearchSheet(onPick: { dest in
                 handlePickedDestination(dest)
-            }, initialQuery: sharedSearchSeed, note: sharedSearchNote, onRoute: pastedRouteHandler)
+            }, initialQuery: sharedSearch?.query, note: sharedSearch?.note, onRoute: pastedRouteHandler)
             .environment(status)
             .environment(status.navigationStore)
         }
@@ -435,9 +432,9 @@ struct MapPickerView: View {
                 status.requestDismissSavedRoutes = false
             }
         }
-        .onChange(of: status.pendingSearchHint) { _, hint in
+        .onChange(of: status.pendingSearch) { _, search in
             // Also with a sheet up: the old plan must not start meanwhile.
-            if hint?.isEmpty == false { disarmAutoStart() }
+            if search != nil { disarmAutoStart() }
             consumePendingShare()
         }
         .onChange(of: status.pendingShare) { _, _ in consumePendingShare() }
@@ -460,7 +457,7 @@ struct MapPickerView: View {
     private var whatsNewGateOpen: Bool {
         WhatsNew.pending && shareGateOpen && !isPlanning && !status.isStreaming
             && status.bikeLink.state == .idle && status.pendingRideRequest == nil
-            && status.pendingShare == nil && (status.pendingSearchHint ?? "").isEmpty
+            && status.pendingShare == nil && status.pendingSearch == nil
     }
 
     /// Search can only be presented from the idle picker with nothing else
@@ -483,14 +480,13 @@ struct MapPickerView: View {
                 defer { status.shareProgress = nil }
                 await status.beginPlanningFromShared(share, replay: true)
             }
-        } else if let hint = status.pendingSearchHint, !hint.isEmpty {
+        } else if let search = status.pendingSearch {
             // The rider picks a new destination now: an armed start must not
             // ride off to the old plan's meanwhile.
             disarmAutoStart()
-            sharedSearchSeed = hint
-            sharedSearchNote = status.pendingSearchNote
+            sharedSearch = search
             showSearch = true
-            status.pendingSearchHint = nil
+            status.pendingSearch = nil
         }
     }
 
@@ -1743,27 +1739,10 @@ struct MapPickerView: View {
                          toPolyline polyline: [CLLocationCoordinate2D]) -> CLLocationDistance {
         var nearest = CLLocationDistance.greatestFiniteMagnitude
         for j in 0..<(polyline.count - 1) {
-            nearest = min(nearest, distance(from: p, toSegment: polyline[j], polyline[j + 1]))
+            nearest = min(nearest, PolylineMath.perpendicularDistance(point: p, segmentStart: polyline[j],
+                                                                      segmentEnd: polyline[j + 1]))
         }
         return nearest
-    }
-
-    /// Metres from `p` to the segment `a`–`b`, on a local equirectangular
-    /// plane centred at `p` (exact enough at the tens-of-km scale of one
-    /// route segment, and far cheaper than geodesic cross-track maths).
-    static func distance(from p: CLLocationCoordinate2D,
-                         toSegment a: CLLocationCoordinate2D,
-                         _ b: CLLocationCoordinate2D) -> CLLocationDistance {
-        let mPerDegLat = 111_320.0
-        let mPerDegLon = 111_320.0 * cos(p.latitude * .pi / 180)
-        let ax = (a.longitude - p.longitude) * mPerDegLon, ay = (a.latitude - p.latitude) * mPerDegLat
-        let bx = (b.longitude - p.longitude) * mPerDegLon, by = (b.latitude - p.latitude) * mPerDegLat
-        let dx = bx - ax, dy = by - ay
-        let len2 = dx * dx + dy * dy
-        // Projection of the origin (p) onto the segment, clamped to [a, b].
-        let t = len2 > 0 ? max(0, min(1, -(ax * dx + ay * dy) / len2)) : 0
-        let cx = ax + t * dx, cy = ay + t * dy
-        return (cx * cx + cy * cy).squareRoot()
     }
 
     /// Start navigation from a multi-stop plan. Bakes the first leg's

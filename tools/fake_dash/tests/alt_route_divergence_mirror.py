@@ -33,8 +33,8 @@ def haversine(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 
 def _dist_to_segment(p, a, b) -> float:
-    """Metres from p to segment a–b on a local equirectangular plane
-    centred at p. Mirrors `MapPickerView.distance(from:toSegment:_:)`."""
+    """Metres from p to segment a–b on a local equirectangular plane.
+    Mirrors `PolylineMath.perpendicularDistance`."""
     m_lat = 111_320.0
     m_lon = 111_320.0 * math.cos(math.radians(p[0]))
     ax, ay = (a[1] - p[1]) * m_lon, (a[0] - p[0]) * m_lat

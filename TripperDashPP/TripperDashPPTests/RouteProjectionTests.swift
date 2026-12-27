@@ -2,17 +2,14 @@
 //  RouteProjectionTests.swift
 //  TripperDashPPTests
 //
-//  Tests the along-route projection geometry AND the along-route speed-
-//  camera selection it powers. The key scenario is the SHARP BEND: a camera
-//  just past a hairpin is only ~170 m away in a straight line yet ~600 m
-//  ahead ALONG THE ROAD, and the along-route distance is what must be
-//  reported. Pure value types, headless (no CoreLocation/MapKit). The
-//  file also holds the reroute-heading / wrong-way clock and the on-route
-//  turn-arrow geometry tests (further down, on real MKPolylines / pixels).
+//  Tests the along-route projection geometry (what the camera and hazard
+//  warnings make of it: SpeedCameraAnnouncerTests.swift). Pure value types,
+//  headless (no CoreLocation/MapKit). The file also holds the reroute-heading
+//  / wrong-way clock and the on-route turn-arrow geometry tests (further
+//  down, on real MKPolylines / pixels).
 //
 //  Geometry note: 0.001° latitude ≈ 111 m; 0.001° longitude at ~50°N ≈
-//  71 m. Fixtures use a simple L-shaped / hairpin polyline so along-route
-//  arc-lengths are hand-verifiable.
+//  71 m.
 //
 
 import CoreLocation
@@ -23,7 +20,6 @@ import Testing
 struct RouteProjectionTests {
 
     private typealias Point = RouteProjection.Point
-    private typealias Target = RouteProjection.Target
 
     // MARK: - Follow track: nearest point and the line back
 
@@ -106,7 +102,6 @@ struct RouteProjectionTests {
             Point(latitude: 50.010, longitude: 14.0),
         ]
         let proj = RouteProjection(coords: line)
-        #expect(proj.isUsable)
         // A point at 50.005 on the line → ~half the length along, ~0 lateral.
         let p = proj.project(Point(latitude: 50.005, longitude: 14.0))
         #expect(p != nil)
@@ -129,83 +124,7 @@ struct RouteProjectionTests {
 
     @Test func unusablePolylineReturnsNil() {
         let proj = RouteProjection(coords: [Point(latitude: 50.0, longitude: 14.0)])
-        #expect(!proj.isUsable)
         #expect(proj.project(Point(latitude: 50.0, longitude: 14.0)) == nil)
-    }
-
-    // MARK: - Along-route camera selection
-
-    /// A hairpin: the road runs north, then doubles back south on a parallel
-    /// leg slightly east. A camera on the SECOND leg is ~170 m away in a
-    /// straight line but ~600 m ahead ALONG THE ROAD — the along-route
-    /// distance is what must be reported.
-    @Test func cameraPastSharpBendIsAhead() {
-        // Leg 1: north up lon 14.000, from 50.000 to 50.004 (~444 m).
-        // Leg 2: back south down lon 14.0006 (~43 m east), 50.004 → 50.000.
-        let route = [
-            Point(latitude: 50.000, longitude: 14.0000),
-            Point(latitude: 50.004, longitude: 14.0000),
-            Point(latitude: 50.000, longitude: 14.0006),
-        ]
-        let proj = RouteProjection(coords: route)
-        // Rider near the start of leg 1.
-        let rider = Point(latitude: 50.0005, longitude: 14.0000)
-        // Camera on leg 2 at latitude 50.002 (past the bend). Straight-line
-        // it's ~170 m away (bearing ~14°), but along the road it's: rest of
-        // leg 1 up to 50.004, then down leg 2 to 50.002 — ~600 m ahead.
-        let cam = Target(id: 1, latitude: 50.002, longitude: 14.0006)
-        let ahead = proj.alongRouteDistanceAhead(
-            rider: rider, target: cam, maxLateralMeters: 60)
-        #expect(ahead != nil)
-        // Roughly: (50.004-50.0005)=~389 m up + (50.004-50.002)=~222 m down
-        // ≈ 611 m. Allow a wide band — the point is it's POSITIVE and in the
-        // right ballpark, not the cone's "behind/reject".
-        #expect((ahead ?? 0) > 400 && (ahead ?? 0) < 800)
-    }
-
-    @Test func cameraAlreadyPassedIsNotAhead() {
-        let route = [
-            Point(latitude: 50.000, longitude: 14.0),
-            Point(latitude: 50.010, longitude: 14.0),
-        ]
-        let proj = RouteProjection(coords: route)
-        // Rider well up the line; camera behind (further back down the road).
-        let rider = Point(latitude: 50.006, longitude: 14.0)
-        let cam = Target(id: 2, latitude: 50.002, longitude: 14.0)
-        let ahead = proj.alongRouteDistanceAhead(
-            rider: rider, target: cam, maxLateralMeters: 60)
-        #expect(ahead == nil)   // behind → not ahead
-    }
-
-    @Test func cameraOnParallelRoadIsRejected() {
-        let route = [
-            Point(latitude: 50.000, longitude: 14.0),
-            Point(latitude: 50.010, longitude: 14.0),
-        ]
-        let proj = RouteProjection(coords: route)
-        let rider = Point(latitude: 50.002, longitude: 14.0)
-        // Camera ~350 m east of the route (0.005° lon ≈ 357 m) — a parallel
-        // road the route never takes. Lateral gate (60 m) rejects it.
-        let cam = Target(id: 3, latitude: 50.005, longitude: 14.005)
-        let ahead = proj.alongRouteDistanceAhead(
-            rider: rider, target: cam, maxLateralMeters: 60)
-        #expect(ahead == nil)
-    }
-
-    @Test func alongRouteDistanceMeasuresArcLength() {
-        // Straight 0.010° north line ≈ 1113 m. Rider at start, camera at
-        // 50.003 → ~334 m ahead along the road.
-        let route = [
-            Point(latitude: 50.000, longitude: 14.0),
-            Point(latitude: 50.010, longitude: 14.0),
-        ]
-        let proj = RouteProjection(coords: route)
-        let rider = Point(latitude: 50.000, longitude: 14.0)
-        let cam = Target(id: 4, latitude: 50.003, longitude: 14.0)
-        let ahead = proj.alongRouteDistanceAhead(
-            rider: rider, target: cam, maxLateralMeters: 60)
-        #expect(ahead != nil)
-        #expect(abs((ahead ?? 0) - 334) < 15)
     }
 
     // MARK: - Along-route fuel pick
@@ -447,7 +366,7 @@ struct PassedTrackPointTests {
 }
 
 /// `PolylineMath.stepVertices` / `nextStepIndex` and the road distance to a
-/// step. Python mirrors: tools/fake_dash/tests/test_next_step_index.py.
+/// step.
 @MainActor
 struct StepVertexTests {
 
@@ -483,6 +402,10 @@ struct StepVertexTests {
         let vertices = PolylineMath.stepVertices(on: line(c), starts: [c[0], c[160], nil],
                                                  lengths: [4800, 500, 0])
         #expect(vertices == [0, 160, nil])
+        for off in [0.95, 1.2] {   // Apple's step length against the drawn line
+            #expect(PolylineMath.stepVertices(on: line(c), starts: [c[0], c[160], nil],
+                                              lengths: [4800 * off, 500, 0]) == vertices)
+        }
         for v in 0..<160 {
             #expect(PolylineMath.nextStepIndex(in: vertices, afterPolylineIndex: v) == 1)
         }
@@ -504,6 +427,15 @@ struct StepVertexTests {
         let c: [CLLocationCoordinate2D] = out + back + side
         let vertices = PolylineMath.stepVertices(on: line(c), starts: [c[0], out[40]], lengths: [5000, 1000])
         #expect(vertices == [0, 200])
+        // Turning there on the way out, and through it once more later.
+        var through = Array(out[...40])
+        through += side
+        through += side.dropLast().reversed()
+        through += out[40...80]
+        let passes = PolylineMath.stepVertices(on: line(through), starts: [through[0], out[40], side[39], out[40]],
+                                               lengths: [1000, 1000, 1000, 1000])
+        let ownPass: [Int?] = [0, 40, 80, 120]
+        #expect(passes == ownPass)
     }
 
     @Test func anEmptyLineHasNoSteps() {

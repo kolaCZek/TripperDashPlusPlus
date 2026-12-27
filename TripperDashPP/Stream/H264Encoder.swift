@@ -21,15 +21,11 @@
 //  This follows the stock Royal Enfield app's stream shape (better-dash
 //  `DASH_FPS` / `DASH_GOP_SEC` / `-maxrate = -b:v`: 4 fps, IDR every 1 s,
 //  no bursts), at 2.5× its 204.8 kbps so street labels stay legible.
-//  History: 450 → 800 → 1200 → 1024 kbps at 6 fps with a 2-s GOP and a 3×
-//  burst window. The rider then saw the picture freeze and break into
-//  fragments until the next keyframe repaired it — the signature of a
-//  lost RTP packet. Every frame leaves as a back-to-back run of 1200-byte
-//  packets, and one lost packet corrupts that frame and every P-frame
-//  after it until the next IDR. At 512 kbps / 4 fps the average frame is
-//  ~16 KB (~13 packets, was ~21 KB / ~18), the cap no longer lets a 1-s
-//  window run to 3× the average bitrate, and the 1-s GOP halves the
-//  worst-case time a corrupted picture stays on the dash.
+//  Fewer, smaller packets and no bursts because a lost RTP packet corrupts
+//  its frame and every P-frame after it until the next IDR: every frame
+//  leaves as a back-to-back run of 1200-byte packets, ~16 KB (~13 packets)
+//  on average here, and the 1-s GOP bounds how long a corrupted picture
+//  stays on the dash.
 //  Above ~12 fps the dash decoder blinks. High profile + B-frames break
 //  the firmware decoder, so those stay off.
 //
@@ -122,7 +118,6 @@ final class H264Encoder {
 
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "H264")
     private var session: VTCompressionSession?
-    private var lastFormatDescription: CMFormatDescription?
     /// Set when the next emitted frame must be an IDR. Used after a
     /// session rebuild so the depacketizer can resynchronise without
     /// waiting for the regular keyframe cadence.
@@ -169,7 +164,6 @@ final class H264Encoder {
         VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
         VTCompressionSessionInvalidate(session)
         self.session = nil
-        lastFormatDescription = nil
         pendingForceKeyframe = false
         droppedRun = 0
         log.info("H264Encoder stopped")
@@ -203,7 +197,7 @@ final class H264Encoder {
         // Property bag — baseline profile, no frame delay, average bitrate capped by DataRateLimits.
         let props: [(CFString, CFTypeRef)] = [
             // Not RealTime: at 4 fps there is no latency pressure, and
-            // RealTime lets VideoToolbox trade quality for speed (#257 audit).
+            // RealTime lets VideoToolbox trade quality for speed.
             (kVTCompressionPropertyKey_RealTime, kCFBooleanFalse),
             // …but every frame still leaves the encoder at once (no
             // look-ahead queue holding it back).
@@ -216,11 +210,9 @@ final class H264Encoder {
             (kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, NSNumber(value: Double(keyframeInterval) / Double(fps))),
             // Data-rate limit: no more than one second's average worth of
             // bytes in any 1 s window — no burst headroom, like the stock
-            // app (better-dash: `-maxrate` = `-b:v`). It used to allow 3×
-            // the average so a heavy frame (route line + text) got through
-            // unclipped at 1.2 Mbps, but a burst is exactly what the dash's
-            // small jitter buffer and the Wi-Fi link drop packets on. At the
-            // lower bitrate a heavy frame now gets coarser instead.
+            // app (better-dash: `-maxrate` = `-b:v`): a burst is exactly what
+            // the dash's small jitter buffer and the Wi-Fi link drop packets
+            // on. A heavy frame (route line + text) gets coarser instead.
             (kVTCompressionPropertyKey_DataRateLimits, [NSNumber(value: bitrate / 8), NSNumber(value: 1)] as CFArray),
         ]
         for (key, value) in props {
@@ -230,9 +222,8 @@ final class H264Encoder {
             }
         }
         VTCompressionSessionPrepareToEncodeFrames(session)
-        // The format description rotates with the rebuilt session, so
-        // force the next coded slice to be an IDR + re-emit SPS/PPS.
-        lastFormatDescription = nil
+        // A new session has new SPS/PPS: start it with an IDR, which
+        // carries them.
         pendingForceKeyframe = true
         log.info("H264Encoder session ready \(self.width)x\(self.height) @ \(self.fps)fps, \(self.bitrate / 1000) kbps")
     }
@@ -349,19 +340,10 @@ final class H264Encoder {
 
         let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
 
-        // On keyframes, extract SPS+PPS from the format description and
-        // emit them BEFORE the IDR so the depacketizer can build a decoder.
-        if isKey,
-           let fmt = CMSampleBufferGetFormatDescription(sampleBuffer) {
-            if !areFormatDescriptionsEqual(fmt, lastFormatDescription) {
-                emitParameterSets(from: fmt, at: pts, doneAt: doneAt)
-                lastFormatDescription = fmt
-            } else {
-                // Same SPS/PPS, but still re-send on every IDR so a late
-                // joiner can pick up the stream without waiting for an
-                // encoder restart.
-                emitParameterSets(from: fmt, at: pts, doneAt: doneAt)
-            }
+        // SPS+PPS from the format description go out BEFORE every IDR,
+        // changed or not: a late joiner needs them to build a decoder.
+        if isKey, let fmt = CMSampleBufferGetFormatDescription(sampleBuffer) {
+            emitParameterSets(from: fmt, at: pts, doneAt: doneAt)
         }
 
         // The compressed sample buffer holds NALs in AVCC format — each
@@ -425,11 +407,6 @@ final class H264Encoder {
             let kind: EncodedNAL.Kind = (nalType == 7) ? .sps : (nalType == 8) ? .pps : .other(nalType)
             onNAL?(EncodedNAL(kind: kind, bytes: bytes, timestamp: pts, isKeyframe: true, emittedAt: doneAt))
         }
-    }
-
-    private func areFormatDescriptionsEqual(_ a: CMFormatDescription?, _ b: CMFormatDescription?) -> Bool {
-        guard let a, let b else { return false }
-        return CMFormatDescriptionEqual(a, otherFormatDescription: b)
     }
 
     enum EncoderError: Error {

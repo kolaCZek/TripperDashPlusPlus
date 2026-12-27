@@ -64,10 +64,10 @@ def test_a_refused_ride_goes_on_with_apple_not_a_line_without_turns():
               "self.currentLegIndex == leg", "!self.isGoogleGuided"):
         assert c in live, c
     assert nav.index("let leg = currentLegIndex") < ask
-    assert ask < nav.index("guard isLive() else { return }") < nav.index("replacePlan(apple)")
-    assert "showNotice(" in nav[nav.index("replacePlan(apple)"):]
+    assert ask < nav.index("guard isLive() else { return }") < nav.index("replacePlan(apple,")
+    assert "showNotice(" in nav[nav.index("replacePlan(apple,"):]
     # a Google "rerouting" left set would make replacePlan refuse the Apple plan
-    assert nav.index("isRerouting = false") < nav.index("replacePlan(apple)")
+    assert nav.index("isRerouting = false") < nav.index("replacePlan(apple,")
     rp = decl_body(an, "func replacePlan(")
     apple = rp[rp.index("if let route = option.route {"):rp.index("} else if let google = option.google {")]
     assert apple.index("endGoogleGuidance()") < apple.index("seed(route:")

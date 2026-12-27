@@ -39,11 +39,11 @@ class SearchHintWaitsForGate(unittest.TestCase):
         consume = decl_body(self.src, "private func consumePendingShare")
         self.assertIn("guard shareGateOpen else { return }", consume)
         self.assertLess(consume.index("guard shareGateOpen"),
-                        consume.index("status.pendingSearchHint = nil"))
+                        consume.index("status.pendingSearch = nil"))
         self.assertIn("status.beginPlanningFromShared(share", consume)
         # The hint onChange must not present Search / clear the hint itself.
-        hint = decl_body(self.src, ".onChange(of: status.pendingSearchHint)")
-        self.assertIn("if hint?.isEmpty == false { disarmAutoStart() } consumePendingShare()",
+        hint = decl_body(self.src, ".onChange(of: status.pendingSearch)")
+        self.assertIn("if search != nil { disarmAutoStart() } consumePendingShare()",
                       " ".join(hint.split()))
         self.assertNotIn("showSearch", hint)
         self.assertIn(".onChange(of: status.pendingShare) { _, _ in consumePendingShare() }",
@@ -70,8 +70,8 @@ class ShareParkedDuringRide(unittest.TestCase):
 
     def test_begin_parks_before_staging(self):
         body = decl_body(self.src, "func beginPlanningFromShared")
-        self.assertLess(body.index("rideActive"), body.index("switch resolution"))
-        self.assertIn("parkShare(resolution)", body)
+        self.assertLess(body.index("if parkIfBusy(resolution, replay: replay) { return true }"),
+                        body.index("switch resolution"))
 
     def test_empty_share_leaves_a_parked_one_alone(self):
         # An unreadable share has nothing to replace a parked one with.
@@ -81,11 +81,11 @@ class ShareParkedDuringRide(unittest.TestCase):
 
     def test_replay_does_not_replace_a_plan_started_during_its_geocode(self):
         body = decl_body(self.src, "func beginPlanningFromShared")
-        self.assertEqual(body.count("replay: replay"), 2)   # both stagePlan calls
-        stage = decl_body(self.src, "private func stagePlan")
-        guard = stage.index("guard !(replay && plannedRoute != nil)")
-        self.assertLess(guard, stage.index("plannedRoute = plan"))
-        self.assertIn("pendingShare = shared", stage[guard:stage.index("plannedRoute = plan")])
+        self.assertEqual(body.count("stagePlan("), 2)
+        self.assertEqual(body.count("replay: replay"), 4)   # both stagePlan calls, two checks here
+        park = " ".join(decl_body(self.src, "private func parkIfBusy").split())
+        self.assertIn("guard Self.parksShare(rideActive: rideActive, replay: replay, "
+                      "hasPlan: plannedRoute != nil) else { return false }", park)
         picker = strip_comments(PICKER.read_text(encoding="utf-8"))
         self.assertIn("status.beginPlanningFromShared(share, replay: true)", picker)
 
@@ -98,19 +98,17 @@ class ShareParkedDuringRide(unittest.TestCase):
         # Latest wins: once not parking, the handled share clears the slot
         # before it's staged, so an older parked share can't replay over it.
         body = decl_body(self.src, "func beginPlanningFromShared")
-        park = body.index("parkShare(resolution)")
+        park = body.index("parkIfBusy(resolution")
         clear = body.index("pendingShare = nil", park)
         self.assertLess(clear, body.index("switch resolution"))
 
     def test_stage_plan_rechecks_after_geocode(self):
         body = decl_body(self.src, "private func stagePlan")
-        self.assertLess(body.index("guard !rideActive"), body.index("plannedRoute = plan"))
-        self.assertIn("parkShare(", body)
+        self.assertLess(body.index("if parkIfBusy(shared, replay: replay) { return }"),
+                        body.index("plannedRoute = plan"))
 
     def test_park_is_single_slot_and_tells_rider(self):
-        body = decl_body(self.src, "private func parkShare")
-        self.assertIn("pendingShare = resolution", body)
-        self.assertIn("showNotice(", body)
+        self.assertIn("showNotice(", decl_body(decl_body(self.src, "private func parkIfBusy"), "if rideActive"))
 
 
 class EmptyShareNotSilent(unittest.TestCase):
@@ -161,9 +159,9 @@ class DestinationOfASharedRoute(unittest.TestCase):
     def test_search_opens_for_the_destination_and_says_why(self):
         search = self.body[self.body.index("case .search(let destination):"):self.body.index("case .plan(let names):")]
         self.assertNotIn("stagePlan(", search)
-        self.assertLess(search.index("parkShare(lookedUp)"), search.index("pendingSearchNote ="))
-        self.assertLess(search.index("pendingSearchNote ="), search.index("pendingSearchHint = destination"))
-        self.assertIn("note: sharedSearchNote", self.picker)
+        self.assertLess(search.index("parkIfBusy(lookedUp"),
+                        search.index("pendingSearch = PendingSearch(query: destination, note:"))
+        self.assertIn("note: sharedSearch?.note", self.picker)
 
     def test_a_missing_stop_is_named_in_the_planner(self):
         self.assertIn("missingStops: leftOut", self.body)

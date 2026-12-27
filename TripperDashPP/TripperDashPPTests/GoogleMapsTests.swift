@@ -12,7 +12,7 @@ import Testing
 @testable import TripperDashPP
 
 /// Google mode, second audit: toll data, two-wheeler coverage, track points,
-/// the wait at a cold launch. Python mirror: tools/fake_dash/tests/test_google_mode_audit.py.
+/// the wait at a cold launch. Wiring: tools/fake_dash/tests/test_google_mode_audit.py.
 @MainActor
 struct GoogleModeAuditTests {
     private static func at(_ lat: Double, _ lon: Double) -> CLLocationCoordinate2D {
@@ -46,49 +46,25 @@ struct GoogleModeAuditTests {
         #expect(notAvoiding == nil)
     }
 
-    @Test func oneUnroutableLegKeepsTwoWheelerRoutes() {
-        let start = Self.at(28.61, 77.21), badStop = Self.at(28.9, 77.5), other = Self.at(28.3, 77.1)
+    @Test func aCarOnlyAreaIsNotAskedForTwoWheelersAgain() {
+        let prague = Self.at(50.08, 14.42), delhi = Self.at(28.61, 77.21)
         var coverage = TwoWheelerCoverage()
-        coverage.foundCarOnly(from: start, to: badStop)
-        // The same leg again (the fix moved a little) goes straight to the car route …
-        #expect(!coverage.asksTwoWheeler(from: Self.at(28.6101, 77.2101), to: badStop))
-        // … any other still asks, also after the bad stop was tried from elsewhere.
-        #expect(coverage.asksTwoWheeler(from: start, to: other))
-        coverage.foundCarOnly(from: Self.at(28.7, 77.3), to: badStop)
-        #expect(coverage.asksTwoWheeler(from: start, to: other))
+        #expect(coverage.asksTwoWheeler(from: prague))
+        coverage.foundCarOnly(from: prague)
+        #expect(!coverage.asksTwoWheeler(from: Self.at(50.3, 14.6)))   // the same area
+        #expect(coverage.asksTwoWheeler(from: delhi))
     }
 
-    @Test func aCarOnlyAreaIsLearntAfterTwoSeparateLegs() {
-        let prague = Self.at(50.08, 14.42)
-        var coverage = TwoWheelerCoverage()
-        coverage.foundCarOnly(from: prague, to: Self.at(50.2, 14.5))
-        coverage.foundCarOnly(from: Self.at(50.3, 14.6), to: Self.at(50.4, 14.7))
-        #expect(!coverage.asksTwoWheeler(from: prague, to: Self.at(50.5, 14.8)))
-        #expect(coverage.asksTwoWheeler(from: Self.at(28.61, 77.21), to: Self.at(28.3, 77.1)))   // elsewhere
-    }
-
-    /// A -> X -> B with X closed to motorcycles fails the leg to it and the leg from it.
-    @Test func oneBadStopBetweenTwoLegsProvesNothing() {
-        let a = Self.at(28.61, 77.21), b = Self.at(28.4, 77.0)
-        var coverage = TwoWheelerCoverage()
-        coverage.foundCarOnly(from: a, to: Self.at(28.9, 77.5))
-        coverage.foundCarOnly(from: Self.at(28.9049, 77.4951), to: b)   // the next ~1 km cell
-        #expect(coverage.asksTwoWheeler(from: a, to: b))
-    }
-
-    @Test func aBadStartPointProvesNothing() {
-        let start = Self.at(28.61, 77.21)
-        var coverage = TwoWheelerCoverage()
-        for i in 0..<4 { coverage.foundCarOnly(from: start, to: Self.at(28.0 + Double(i) / 10, 77.5)) }
-        #expect(coverage.asksTwoWheeler(from: Self.at(28.7, 77.3), to: Self.at(28.3, 77.1)))
-    }
-
+    /// One stop a motorcycle can't reach: the area goes on asking.
     @Test func aTwoWheelerRouteSettlesTheArea() {
-        let start = Self.at(28.61, 77.21)
-        var coverage = TwoWheelerCoverage()
-        coverage.foundTwoWheeler(from: start)
-        for i in 1...5 { coverage.foundCarOnly(from: start, to: Self.at(28.61 + Double(i) / 10, 77.5)) }
-        #expect(coverage.asksTwoWheeler(from: start, to: Self.at(28.3, 77.1)))
+        let delhi = Self.at(28.61, 77.21)
+        var before = TwoWheelerCoverage(), after = TwoWheelerCoverage()
+        before.foundTwoWheeler(from: delhi)
+        before.foundCarOnly(from: delhi)
+        after.foundCarOnly(from: delhi)
+        after.foundTwoWheeler(from: delhi)
+        #expect(before.asksTwoWheeler(from: delhi))
+        #expect(after.asksTwoWheeler(from: delhi))
     }
 
     @Test func aTrackPointIsATurnNotAnArrival() {
@@ -106,6 +82,8 @@ struct GoogleModeAuditTests {
         #expect(turn(.left) == nil)            // the SDK's own turns stand
         #expect(turn(nil) == nil)
         #expect(turn(.arrive, leg: 1) == nil)  // the end of the track is an arrival
+        plan.setOptions([], forLegIndex: 1)
+        #expect(turn(.arrive) == nil)          // the road on isn't known yet
     }
 
     @Test func aTrackPointOnAStraightRoadIsStraightOn() {
@@ -349,57 +327,48 @@ struct GoogleMapsTests {
         // Canceled: sent and dropped by us, unless there was no signal to send it with.
         #expect(GoogleRouteAnswer.isCharged(status: 6, offline: false, isRetry: false))
         #expect(!GoogleRouteAnswer.isCharged(status: 6, offline: false, isRetry: true))
-        #expect(!GoogleRouteAnswer.isCharged(status: 6, offline: false, isRetry: false, hung: true))
-        #expect(GoogleRouteAnswer.isCharged(status: 1, offline: false, isRetry: false, hung: true))
     }
 
-    @Test func noRouteIsCountedPerLeg() {
-        var rounds = ActiveNavigator.NoRouteRounds()
-        let first = rounds.note(.noRoute, leg: 0)
-        let second = rounds.note(.noRoute, leg: 0)
-        let otherLeg = rounds.note(.noRoute, leg: 1)
-        let silence = rounds.note(.unanswered, leg: 1)
-        let again = rounds.note(.noRoute, leg: 1)
-        let counted: [Int] = [first, second, otherLeg, silence, again]
-        let expected: [Int] = [1, 2, 1, 0, 1]
-        #expect(counted == expected)
+    @Test func applesNoIsFinalTheThirdTimeInARowForTheSameLeg() {
+        func rounds(_ gaps: [(AppleLegGap, Int)]) -> [Bool] {
+            var refusals = ActiveNavigator.AppleRefusals()
+            return gaps.map { refusals.isFinal($0.0, leg: $0.1) }
+        }
+        let inARow = rounds([(.noRoute, 0), (.noRoute, 0), (.noRoute, 0)])
+        let otherLeg = rounds([(.noRoute, 0), (.noRoute, 0), (.noRoute, 1), (.noRoute, 1), (.noRoute, 1)])
+        let silence = rounds([(.noRoute, 1), (.noRoute, 1), (.unanswered, 1), (.noRoute, 1)])
+        let deadZone = rounds(Array(repeating: (AppleLegGap.unanswered, 2), count: 20))
+        let closedRoad = rounds([(.closedToMotorcycles, 2)])
+        let third: [Bool] = [false, false, true]
+        let thirdOfTheOther: [Bool] = [false, false, false, false, true]
+        #expect(inARow == third)
+        #expect(otherLeg == thirdOfTheOther)
+        #expect(!silence.contains(true))
+        #expect(!deadZone.contains(true))   // never costs a stop
+        #expect(closedRoad.contains(true))
     }
 
     /// Google's SDK keeps the app awake with its own GPS. It may let go only
     /// once the reconnect has given up on the dash, with the phone put away.
     @Test @MainActor func googleGpsRestsOnlyAfterTheReconnectGaveUp() {
-        func rests(_ link: BikeLink.LinkState, gaveUp: Bool = true, inBackground: Bool = true,
-                   navigating: Bool = true, freeRiding: Bool = false, demo: Bool = false,
+        func rests(gaveUp: Bool = true, inBackground: Bool = true, navigating: Bool = true,
                    startWanted: Bool = false) -> Bool {
-            AppStatus.googleGpsMayRest(link: link, gaveUp: gaveUp, inBackground: inBackground,
-                                       navigating: navigating, freeRiding: freeRiding, demo: demo,
+            AppStatus.googleGpsMayRest(gaveUp: gaveUp, inBackground: inBackground, navigating: navigating,
                                        startWanted: startWanted)
         }
-        let gone = BikeLink.LinkState.error("Reconnect timed out")
-        #expect(rests(gone))
-        let alive: [BikeLink.LinkState] = [.idle, .connecting, .handshaking, .reconnecting, .connected]
-        for link in alive { #expect(!rests(link)) }
-        #expect(!rests(gone, gaveUp: false))        // a first connect that failed
-        #expect(!rests(gone, inBackground: false))
-        #expect(!rests(gone, navigating: false))
-        #expect(!rests(gone, freeRiding: true))
-        #expect(!rests(gone, demo: true))
-        #expect(!rests(gone, startWanted: true))
+        #expect(rests())
+        #expect(!rests(gaveUp: false))        // still trying, or a first connect that failed
+        #expect(!rests(inBackground: false))
+        #expect(!rests(navigating: false))
+        #expect(!rests(startWanted: true))
     }
 
-    @Test @MainActor func theRestOfTheSameRoadIsNoReroute() {
-        func at(_ lat: Double, _ lon: Double) -> CLLocationCoordinate2D {
-            CLLocationCoordinate2D(latitude: lat, longitude: lon)
-        }
-        let route = [at(50, 14), at(50.01, 14), at(50.02, 14), at(50.02, 14.02)]
-        #expect(GoogleGuidance.isRest(route, of: route))
-        #expect(GoogleGuidance.isRest([at(50.005, 14.0001), route[1], route[2], route[3]], of: route))
-        #expect(GoogleGuidance.isRest([at(50.015, 14), route[2], route[3]], of: route))
-        // From a side road, over another road, to another end, no route before.
-        #expect(!GoogleGuidance.isRest([at(50.015, 14.01), route[2], route[3]], of: route))
-        #expect(!GoogleGuidance.isRest([at(50.005, 14), at(50.01, 14.01), route[3]], of: route))
-        #expect(!GoogleGuidance.isRest([at(50.015, 14), route[2], at(50.03, 14)], of: route))
-        #expect(!GoogleGuidance.isRest(route, of: []))
+    @Test func aFailedShortcutRouteSaysWhatTheRiderCanDoAboutIt() {
+        let used = GoogleAPIError.allowanceUsedUp
+        #expect(AppStatus.routeFailure(used, "Home") == used.localizedDescription)
+        #expect(AppStatus.routeFailure(RoutingError.throttled, "Home") == RoutingError.throttled.localizedDescription)
+        #expect(AppStatus.routeFailure(RoutingError.onlyRoadsClosedToMotorcycles(roadName: "NH 1"), "Home").contains("NH 1"))
+        #expect(AppStatus.routeFailure(URLError(.timedOut), "Home") == "Couldn't find a route to Home.")
     }
 
     @Test func iosNetworkErrorIsFoundUnderTheSdksOwn() {
@@ -409,16 +378,5 @@ struct GoogleMapsTests {
         #expect(GoogleRouteAnswer.isConnectionFailure(wrapped))
         #expect(!GoogleRouteAnswer.isConnectionFailure(NSError(domain: "com.google.sdk", code: 1)))
         #expect(!GoogleRouteAnswer.isConnectionFailure(nil))
-    }
-
-    @Test func aHandoverToAppleRetriesShortensOrWaitsForTheRiderToMove() {
-        for leg in [0, 2] {   // a dead zone never costs a stop
-            #expect(ActiveNavigator.handoverStep(for: .unanswered, leg: leg, rounds: 99) == .retry)
-        }
-        #expect(ActiveNavigator.handoverStep(for: .noRoute, leg: 1, rounds: 2) == .retry)
-        #expect(ActiveNavigator.handoverStep(for: .noRoute, leg: 1, rounds: 3) == .shorten)
-        #expect(ActiveNavigator.handoverStep(for: .noRoute, leg: 0, rounds: 3) == .retryAfterMoving)
-        #expect(ActiveNavigator.handoverStep(for: .closedToMotorcycles, leg: 2, rounds: 0) == .shorten)
-        #expect(ActiveNavigator.handoverStep(for: .closedToMotorcycles, leg: 0, rounds: 0) == .retryAfterMoving)
     }
 }

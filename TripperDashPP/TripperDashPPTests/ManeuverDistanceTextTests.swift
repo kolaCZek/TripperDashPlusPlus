@@ -177,25 +177,3 @@ struct ManeuverKeywordTests {
         }
     }
 }
-
-/// Dash zoom presses: one log line a second at most, no press uncounted.
-struct LogThrottleTests {
-    @Test func oneLinePerIntervalWithTheCount() {
-        var throttle = LogThrottle(interval: 1)
-        let start = Date(timeIntervalSinceReferenceDate: 0)
-        let first = throttle.hit(at: start)
-        let second = throttle.hit(at: start.addingTimeInterval(0.25))
-        let third = throttle.hit(at: start.addingTimeInterval(0.5))
-        let fourth = throttle.hit(at: start.addingTimeInterval(1))
-        let fifth = throttle.hit(at: start.addingTimeInterval(1.25))
-        let left = throttle.flush()
-        let none = throttle.flush()
-        #expect(first == 1)
-        #expect(second == nil)
-        #expect(third == nil)
-        #expect(fourth == 3)
-        #expect(fifth == nil)
-        #expect(left == 1)
-        #expect(none == 0)
-    }
-}

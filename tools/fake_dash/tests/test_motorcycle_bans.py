@@ -253,9 +253,6 @@ def test_recompute_surfaces_the_ban_error():
         < rec.index("throw RoutingError.legComputationFailed(")
     err = decl_body(_routing(), "enum RoutingError")
     assert '"No route without roads closed to motorcycles (\\(road))."' in err
-    # Siri / Shortcuts say why, not "Couldn't find a route".
-    app = (REPO / "TripperDashPP" / "App" / "AppStatus.swift").read_text(encoding="utf-8")
-    assert app.count("if case RoutingError.onlyRoadsClosedToMotorcycles = error {") == 2
 
 
 def test_list_refreshes_at_launch():

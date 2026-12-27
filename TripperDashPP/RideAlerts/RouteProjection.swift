@@ -2,45 +2,23 @@
 //  RouteProjection.swift
 //  TripperDashPP
 //
-//  Along-route geometry so a speed-camera warning fires by DISTANCE ALONG
-//  THE ROUTE, not by an as-the-crow-flies cone from the rider's GPS
-//  heading. `SpeedSectionTracker` uses the same projection to decide
-//  whether a section's `from` / `to` point is still ahead.
+//  Along-route geometry, so speed cameras, sections and road hazards are
+//  judged by DISTANCE ALONG THE ROUTE, not by the straight line and the
+//  rider's GPS heading (`SpeedCameraAnnouncer.onTick`, only the fallback
+//  when no route is known). A camera just past a hairpin lies outside a
+//  heading cone though it is 300 m further along the road, and one on a
+//  parallel road the route never takes can lie inside it.
 //
-//  ── The problem it solves ─────────────────────────────────────────────
+//  The rider and each target are projected onto the route polyline:
 //
-//  `SpeedCameraAnnouncer.onTick` decides "is this camera ahead?" with a
-//  75° heading cone and measures proximity with a straight-line haversine
-//  (it is now only the fallback when no route polyline is known). That
-//  breaks on a sharp bend: a camera 300 m further along the road, but
-//  sitting just past a hairpin, lies >75° off the rider's current heading
-//  (the road doubles back), so the cone REJECTS it — the rider gets no
-//  warning, or a late one only once the bend straightens out. Conversely a
-//  camera on a parallel road the route never takes can fall INSIDE the cone
-//  and warn spuriously.
+//    * "ahead" = the target's arc position is past the rider's;
+//    * its distance is the arc length BETWEEN the two, never the straight
+//      line;
+//    * a target too far from the route itself is not on this road
+//      (lateral gate).
 //
-//  ── The fix ──────────────────────────────────────────────────────────
-//
-//  When navigation is active we know the route polyline
-//  (`SpeedCameraAnnouncer.onTickAlongRoute`). We project both
-//  the rider and each camera onto that polyline and compare their
-//  ALONG-ROUTE arc positions:
-//
-//    * A camera is "ahead" iff its projected arc-length is greater than the
-//      rider's projected arc-length (it lies further down the route).
-//    * Its warning distance is the arc-length BETWEEN the two projections
-//      (sum of segment lengths along the polyline), never the straight
-//      line. So the camera past the hairpin is correctly reported as ~300 m
-//      ahead and warns on time.
-//    * A camera whose nearest point on the route is far from the camera
-//      itself (i.e. it isn't really on this road — a parallel-road false
-//      positive) is rejected by an off-route lateral gate.
-//
-//  This whole type is PURE: plain `Double` lat/lon, no CoreLocation /
-//  MapKit, so it unit-tests headless exactly like
-//  `SpeedCameraAnnouncer`. `ActiveNavLoop` passes the navigator's
-//  route-ahead coordinates as plain `(lat, lon)` tuples and
-//  `SpeedCameraAnnouncer` / `SpeedSectionTracker` turn them into `[Point]`.
+//  PURE: plain `Double` lat/lon, no CoreLocation / MapKit, so it unit-tests
+//  headless.
 //
 //  ── Performance ──────────────────────────────────────────────────────
 //
@@ -116,9 +94,6 @@ struct RouteProjection {
         self.cumulative = cum
     }
 
-    /// Whether this projector has a usable polyline (≥ 2 points).
-    var isUsable: Bool { coords.count >= 2 }
-
     /// Total polyline length in metres.
     var totalMeters: Double { cumulative.last ?? 0 }
 
@@ -168,41 +143,6 @@ struct RouteProjection {
         wasVisible ? lateralMeters >= backLineHideMeters : lateralMeters > backLineShowMeters
     }
 
-    // MARK: - Along-route camera selection
-
-    /// A camera reduced to the primitives this projector needs.
-    struct Target: Equatable {
-        let id: Int64
-        let latitude: Double
-        let longitude: Double
-        init(id: Int64, latitude: Double, longitude: Double) {
-            self.id = id
-            self.latitude = latitude
-            self.longitude = longitude
-        }
-    }
-
-    /// Along-route distance (metres) from `rider` to `target`, or nil when
-    /// the target is not usefully ahead on THIS route. Returns nil if:
-    ///   * the polyline is unusable (< 2 points),
-    ///   * the target projects further than `maxLateralMeters` off the
-    ///     route (it's on a different road — a false positive), or
-    ///   * the target's arc-length is at or behind the rider's (already
-    ///     passed).
-    /// Otherwise returns `targetAlong - riderAlong`, the true remaining
-    /// distance along the road.
-    func alongRouteDistanceAhead(rider: Point,
-                                 target: Target,
-                                 maxLateralMeters: Double) -> Double? {
-        guard let riderProj = project(rider) else { return nil }
-        let targetPoint = Point(latitude: target.latitude, longitude: target.longitude)
-        guard let targetProj = project(targetPoint) else { return nil }
-        guard targetProj.lateralMeters <= maxLateralMeters else { return nil }
-        let ahead = targetProj.alongMeters - riderProj.alongMeters
-        guard ahead > 0 else { return nil }
-        return ahead
-    }
-
     // MARK: - Passes (loops, out-and-back)
 
     /// The nearest point of EVERY separate stretch of the polyline that goes
@@ -212,6 +152,9 @@ struct RouteProjection {
     func passes(of p: Point, alongRange: ClosedRange<Double>? = nil,
                 maxLateralMeters: Double) -> [Projection] {
         guard coords.count >= 2 else { return [] }
+        func meters(to q: Point) -> Double {
+            Self.haversineMeters(lat1: p.latitude, lon1: p.longitude, lat2: q.latitude, lon2: q.longitude)
+        }
         var out: [Projection] = []
         var current: Projection?
         for i in 0..<(coords.count - 1) {
@@ -219,9 +162,14 @@ struct RouteProjection {
                 if cumulative[i] > r.upperBound { break }
                 if cumulative[i + 1] < r.lowerBound { continue }
             }
+            // Two long segments of a turnaround both go by `p`: the vertex
+            // between them is far from it, so those are two passes.
+            if let done = current, meters(to: coords[i]) > maxLateralMeters {
+                out.append(done)
+                current = nil
+            }
             let (t, foot) = Self.projectOntoSegment(p: p, a: coords[i], b: coords[i + 1])
-            let lateral = Self.haversineMeters(lat1: p.latitude, lon1: p.longitude,
-                                               lat2: foot.latitude, lon2: foot.longitude)
+            let lateral = meters(to: foot)
             guard lateral <= maxLateralMeters else {
                 if let done = current { out.append(done) }
                 current = nil
@@ -341,9 +289,7 @@ struct RouteProjection {
 
     // MARK: - Geometry (pure)
 
-    /// Great-circle distance in metres. Same formula as
-    /// `SpeedCameraAnnouncer.haversineMeters`; duplicated here so the type
-    /// is self-contained and independently testable.
+    /// Great-circle distance in metres.
     static func haversineMeters(lat1: Double, lon1: Double,
                                 lat2: Double, lon2: Double) -> Double {
         let earthRadius = 6_371_000.0

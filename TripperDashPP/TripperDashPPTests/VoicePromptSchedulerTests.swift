@@ -81,7 +81,9 @@ struct ReroutePromptsTests {
     @Test func theUTurnIsSpokenAfterAnAnnouncedEpisodeAndOnce() {
         var p = ReroutePrompts()
         _ = tick(&p, asking: true, off: true)
-        let uTurn = tick(&p, wrongWay: true)
+        let dropped = tick(&p, off: true, wrongWay: true, busy: true)
+        #expect(dropped == nil)
+        let uTurn = tick(&p, off: true, wrongWay: true)
         let retry = tick(&p, asking: true, wrongWay: true)
         let still = tick(&p, wrongWay: true)
         #expect(uTurn == .uTurn)

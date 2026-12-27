@@ -490,11 +490,9 @@ final class AppStatus {
     /// (bike parked for 30 min) kept the phone awake for hours. ONLY then: in
     /// every other state something is running or coming that must not be
     /// suspended. Our own location slots are not decided here.
-    nonisolated static func googleGpsMayRest(link: BikeLink.LinkState, gaveUp: Bool, inBackground: Bool,
-                                             navigating: Bool, freeRiding: Bool, demo: Bool,
+    nonisolated static func googleGpsMayRest(gaveUp: Bool, inBackground: Bool, navigating: Bool,
                                              startWanted: Bool) -> Bool {
-        guard case .error = link else { return false }
-        return gaveUp && inBackground && navigating && !freeRiding && !demo && !startWanted
+        gaveUp && inBackground && navigating && !startWanted
     }
 
     /// Pause or resume Google's guidance for the current state: on every link
@@ -503,10 +501,9 @@ final class AppStatus {
     /// the pause off, see `GoogleGuidance.pause`.)
     func applyGooglePause(inBackground: Bool? = nil) {
         activeNavigator.setGooglePaused(Self.googleGpsMayRest(
-            link: bikeLink.state, gaveUp: bikeLink.reconnectGaveUp,
+            gaveUp: bikeLink.reconnectGaveUp,
             inBackground: inBackground ?? (UIApplication.shared.applicationState == .background),
             navigating: activeNavigator.isNavigating && !activeNavigator.hasArrived,
-            freeRiding: isFreeRiding, demo: bikeLink.demoMode,
             startWanted: pendingRideRequest != nil || pendingFollowTrack != nil || shortcutConnect || handConnect))
     }
 
@@ -1348,9 +1345,9 @@ final class AppStatus {
     /// resets it to false.
     var requestDismissSavedRoutes = false
 
-    /// Active turn-by-turn session. `start(plan:)` / `start(route:destination:)`
-    /// flip `isNavigating` true; stop() resets. Reroute requests are wired
-    /// through `onRerouteRequested` in `wireNavigation()`.
+    /// Active turn-by-turn session. `start(plan:)` flips `isNavigating` true;
+    /// stop() resets. Reroute requests are wired through `onRerouteRequested`
+    /// in `wireNavigation()`.
     let activeNavigator = ActiveNavigator()
 
     /// System music player for the dash now-playing screen: prev/next/
@@ -1710,12 +1707,14 @@ final class AppStatus {
 
     // MARK: - Shared-destination entry ("Share to TripperDash++")
 
-    /// A search hint handed over from a shared link we couldn't geocode —
-    /// the planning UI reads this to pre-fill its search field so the rider
-    /// can finish the lookup manually. Cleared once consumed.
-    var pendingSearchHint: String? = nil
-    /// What Search says when it opens for that hint; always set before it.
-    var pendingSearchNote: String? = nil
+    /// A label from a shared link we couldn't geocode: the picker opens Search
+    /// pre-filled with it (and `note` above the results), so the rider can
+    /// finish the lookup manually. Cleared once consumed.
+    struct PendingSearch: Equatable {
+        let query: String
+        var note: String? = nil
+    }
+    var pendingSearch: PendingSearch? = nil
 
     /// A share that arrived mid-ride, parked (latest wins) until the picker
     /// is back and replays it through `beginPlanningFromShared`. Staging
@@ -1724,12 +1723,24 @@ final class AppStatus {
 
     private var rideActive: Bool { activeNavigator.isNavigating || isFreeRiding }
 
-    private func parkShare(_ resolution: ShareResolution) {
-        pendingShare = resolution
-        pendingSearchHint = nil   // older than this share
-        mapViewSource.showNotice(
-            DashNotice(text: "Share saved for later", level: .info, duration: 5)
-        )
+    /// Parks a share if a ride is running, or if a replayed one would replace a
+    /// plan the rider started while it was looked up (that one just waits again:
+    /// it was announced when first parked).
+    /// A share waits while a ride is on; a replayed one also while a plan is open.
+    nonisolated static func parksShare(rideActive: Bool, replay: Bool, hasPlan: Bool) -> Bool {
+        rideActive || (replay && hasPlan)
+    }
+
+    private func parkIfBusy(_ share: ShareResolution, replay: Bool) -> Bool {
+        guard Self.parksShare(rideActive: rideActive, replay: replay, hasPlan: plannedRoute != nil) else {
+            return false
+        }
+        if rideActive {
+            pendingSearch = nil   // older than this share
+            mapViewSource.showNotice(DashNotice(text: "Share saved for later", level: .info, duration: 5))
+        }
+        pendingShare = share
+        return true
     }
 
     /// Pre-fill the planner from a resolved shared payload (Google/Apple
@@ -1738,16 +1749,13 @@ final class AppStatus {
     /// stops as waypoints). A name-only payload (Google frequently shares a
     /// place name with NO coordinates) is first geocoded via MKLocalSearch
     /// and, if that lands, routed to directly; only if geocoding fails do we
-    /// fall back to `pendingSearchHint` so the rider can finish by hand.
+    /// fall back to `pendingSearch` so the rider can finish by hand.
     /// Returns whether anything actionable was staged.
     @discardableResult
     func beginPlanningFromShared(_ resolution: ShareResolution, replay: Bool = false) async -> Bool {
         // Nothing actionable: leave a parked share alone.
         guard resolution != .empty else { return false }
-        if rideActive {
-            parkShare(resolution)
-            return true
-        }
+        if parkIfBusy(resolution, replay: replay) { return true }
         // Latest wins: a share handled now supersedes one parked earlier
         // (e.g. the ride ended under an open sheet, then the rider shared again).
         pendingShare = nil
@@ -1765,8 +1773,7 @@ final class AppStatus {
                                         isCurrentLocation: false)], replay: replay)
                 return true
             }
-            pendingSearchNote = nil
-            pendingSearchHint = hint
+            pendingSearch = PendingSearch(query: hint)
             return true
 
         case .waypoints(var resolved):
@@ -1804,20 +1811,12 @@ final class AppStatus {
             case .nothing:
                 return false
             case .search(let destination):
-                if rideActive {
-                    parkShare(lookedUp)
-                    return true
-                }
-                if replay, plannedRoute != nil {   // as in stagePlan
-                    pendingShare = lookedUp
-                    return true
-                }
+                if parkIfBusy(lookedUp, replay: replay) { return true }
                 // Search opens for the destination, never a route to the stop
                 // before it. The note says so, and whether other stops are lost.
-                pendingSearchNote = resolved.count > 1
+                pendingSearch = PendingSearch(query: destination, note: resolved.count > 1
                     ? "Couldn't find “\(destination)”, the destination of the shared route. Pick it here, then add the route's other stops again."
-                    : "Couldn't find “\(destination)” from the shared link. Pick it here."
-                pendingSearchHint = destination
+                    : "Couldn't find “\(destination)” from the shared link. Pick it here.")
                 return true
             case .plan(let names):
                 leftOut = names
@@ -1877,7 +1876,7 @@ final class AppStatus {
                                         mode: decision.shouldPrompt ? .fromNearest : .fromFirst,
                                         nearestIndex: decision.nearestIndex) else { return }
         plannedRoute = plan
-        pendingSearchHint = nil
+        pendingSearch = nil
         pendingShare = nil   // latest wins, as in beginPlanningFromShared
         Task { await recomputeDirtyLegs(plan.allLegIndices, in: plan) }
     }
@@ -1961,17 +1960,8 @@ final class AppStatus {
     private func stagePlan(to stops: [Waypoint], replay: Bool = false, droppedStops: Int = 0,
                            missingStops: [String] = [], parking whole: ShareResolution? = nil) {
         let shared = whole ?? ShareResolution.waypoints(stops.map { ResolvedWaypoint(coordinate: $0.coordinate, name: $0.name) })
-        // A ride may have started while the shared name was geocoding.
-        guard !rideActive else {
-            parkShare(shared)
-            return
-        }
-        // A replayed share must not replace a plan the rider started while
-        // it was geocoding; it waits again (already announced when parked).
-        guard !(replay && plannedRoute != nil) else {
-            pendingShare = shared
-            return
-        }
+        // A ride or a plan may have started while the shared name was geocoding.
+        if parkIfBusy(shared, replay: replay) { return }
         let originCoord = locationService.lastFix?.coordinate
             ?? stops[0].coordinate
         let origin = Waypoint.currentLocation(originCoord)
@@ -1979,7 +1969,7 @@ final class AppStatus {
         plan.droppedStops = droppedStops
         plan.missingStops = missingStops
         plannedRoute = plan
-        pendingSearchHint = nil
+        pendingSearch = nil
         Task { await recomputeDirtyLegs(plan.allLegIndices, in: plan) }
     }
 
@@ -2285,6 +2275,17 @@ final class AppStatus {
         return await navigateFromShortcut(plan, running: running)
     }
 
+    /// Why there is no route: what the rider can act on in the error's own
+    /// words, anything else as "couldn't find".
+    static func routeFailure(_ error: Error, _ dest: String) -> String {
+        switch error {
+        case RoutingError.onlyRoadsClosedToMotorcycles, RoutingError.throttled, is GoogleAPIError:
+            return error.localizedDescription
+        default:
+            return "Couldn't find a route to \(dest)."
+        }
+    }
+
     /// Navigate `plan` (origin = live location). Mid-navigation it replaces
     /// the running route, like Edit route (a widget Fuel tap on an editable
     /// plan passes the running stops with the station first, so the rest of
@@ -2323,14 +2324,7 @@ final class AppStatus {
                                                    timeout: ActiveNavigator.routeRequestTimeout,
                                                    isStillLive: isLive)
             } catch {
-                if case RoutingError.onlyRoadsClosedToMotorcycles = error {
-                    return "\(error.localizedDescription) Your current route is unchanged."
-                }
-                if case RoutingError.throttled = error {
-                    return "\(error.localizedDescription) Your current route is unchanged."
-                }
-                if let e = error as? GoogleAPIError { return "\(e.localizedDescription) Your current route is unchanged." }
-                return "Couldn't find a route to \(dest). Your current route is unchanged."
+                return "\(Self.routeFailure(error, dest)) Your current route is unchanged."
             }
             guard isLive(), await nav.replacePlan(plan) else {
                 return "Couldn't switch routes right now. Your current route is unchanged."
@@ -2347,13 +2341,7 @@ final class AppStatus {
                                                        timeout: ActiveNavigator.routeRequestTimeout,
                                                        isStillLive: { [weak self] in self?.isFreeRiding == true })
                 } catch {
-                    if case RoutingError.onlyRoadsClosedToMotorcycles = error {
-                        return "\(error.localizedDescription) Free ride continues."
-                    }
-                    if case RoutingError.throttled = error {
-                        return "\(error.localizedDescription) Free ride continues."
-                    }
-                    return "Couldn't find a route to \(dest). Free ride continues."
+                    return "\(Self.routeFailure(error, dest)) Free ride continues."
                 }
                 guard isFreeRiding, plan.isComputed else { return "Your ride changed. Nothing was started." }
                 stopFreeRide()

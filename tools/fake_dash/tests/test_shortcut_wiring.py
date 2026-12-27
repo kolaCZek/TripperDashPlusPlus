@@ -142,7 +142,7 @@ class ShortcutWiringTests(unittest.TestCase):
         body = decl_body(STATUS, "private func navigateFromShortcut(_ plan: PlannedRoute")
         stage = body[body.index("case .stage:"):]
         self.assertLess(stage.index("try await routingService.recompute(plan"), stage.index("stopFreeRide()"))
-        self.assertIn('return "Couldn\'t find a route to \\(dest). Free ride continues."', stage)
+        self.assertIn('return "\\(Self.routeFailure(error, dest)) Free ride continues."', stage)
 
 
 if __name__ == "__main__":

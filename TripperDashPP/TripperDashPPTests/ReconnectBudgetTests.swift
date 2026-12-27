@@ -81,6 +81,10 @@ struct EncoderRecoveryTests {
         _ = r.frameFailed()
         let due = r.shouldRebuild(hasSession: true, sessionDied: false, fps: 4, now: 100.25)
         #expect(due)
+        // The new session gets a second of its own frames before the next one.
+        _ = r.frameFailed()
+        let again = r.shouldRebuild(hasSession: true, sessionDied: false, fps: 4, now: 101.5)
+        #expect(!again)
 
         var died = EncoderRecovery(wanted: true)
         let atOnce = died.shouldRebuild(hasSession: true, sessionDied: true, fps: 4, now: 100)

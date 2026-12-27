@@ -30,7 +30,7 @@ def _serves_urgent_first(body: str) -> None:
 def test_fetcher_and_stitch_gate_serve_urgent_first():
     fetcher = _src("Map/OSMTileFetcher.swift")
     # Around the rider ranks before every tile along the route
-    # (order and drops: test_tile_dead_zone).
+    # (order and drops: `TileFetchQueueTests`).
     rank = decl_body(fetcher, "func rank(offset: Double?, row: Int)")
     assert "guard let offset else { return -1 }" in rank
     release = decl_body(fetcher, "private func releaseSlot(")
@@ -51,15 +51,14 @@ def test_only_the_rider_bake_is_urgent():
     cache = _src("Map/RouteTileCache.swift")
     comp = decl_body(cache, "nonisolated private static func composite(")
     assert comp.count("want: want)") == 2
-    assert "CompositeGate.shared.acquire(urgent: urgent)" in comp
+    assert "let aroundRider = want.offset == nil" in comp
+    assert "CompositeGate.shared.acquire(urgent: aroundRider)" in comp
     pos = decl_body(cache, "func ensurePositionFallback(")
-    assert "urgent: true" in pos and "want: TileWant(window: window)," in pos      # no offset
+    assert "want: TileWant(window: window)," in pos      # no offset
     # The corridor bakes wait their turn by distance ahead.
     bake = decl_body(cache, "private func bakeAnchors(")
-    assert "urgent" not in bake
-    assert bake.count("TileWant(window: window, offset: allAnchors[i].routeOffsetMeters, "
-                      "row: allAnchors[i].lateralRow)") == 2
-    assert cache.count("urgent: true") == 1
+    assert "TileWant(window: window, offset: allAnchors[i].routeOffsetMeters, " \
+        "row: allAnchors[i].lateralRow)" in bake
 
 
 def test_ride_start_bakes_the_visible_route_row_first():

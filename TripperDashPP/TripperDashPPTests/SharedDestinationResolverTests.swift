@@ -261,4 +261,11 @@ struct SharedDestinationResolverTests {
         #expect(app == .waypoints([ResolvedWaypoint(
             name: "RG6M 7GV Rann Retreat The Tent City, Dhordo, Gorewali, Gujarat 370510")]))
     }
+
+    @Test func aReplayedShareWaitsWhileAPlanIsOpen() {
+        #expect(AppStatus.parksShare(rideActive: true, replay: false, hasPlan: false))
+        #expect(AppStatus.parksShare(rideActive: false, replay: true, hasPlan: true))
+        #expect(!AppStatus.parksShare(rideActive: false, replay: true, hasPlan: false))
+        #expect(!AppStatus.parksShare(rideActive: false, replay: false, hasPlan: true))   // a new share replaces it
+    }
 }

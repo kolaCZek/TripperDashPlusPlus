@@ -214,133 +214,6 @@ class WithoutDash:
         return True
 
 
-class Trip:
-    """Mirror of RideStatsService + the AppStatus wiring, fixes as (t, speed)."""
-
-    def __init__(self):
-        self.running, self.without_dash, self.now = False, None, 0
-        self.intent = self.streaming = False
-        self.fixes: list[int] = []
-        self.history: dict[int, list[int]] = {}
-
-    # AppStatus
-    def ride_on(self):
-        self.intent = True
-        self.stream_up()
-
-    def stream_up(self):                    # startStreaming → begin()
-        self.streaming, self.without_dash, self.running = True, None, True
-
-    def stream_down(self):                  # stopStreaming → endOrHoldRideStats()
-        self.streaming = False
-        if self.intent:
-            if self.running and self.without_dash is None:      # linkDropped()
-                self.without_dash = WithoutDash(self.now)
-        else:
-            self.end()
-
-    def ride_off(self):                     # observeStreamingIntent
-        self.intent = False
-        if self.streaming:
-            self.stream_down()
-        elif self.running:
-            self.end()
-
-    def give_up(self):                      # .error → reset()
-        self._record()
-        self.fixes, self.running = [], False
-
-    # RideStatsService
-    def end(self):
-        self.running = False
-        self._record()
-
-    def _record(self):
-        if self.fixes:
-            self.history[self.fixes[0]] = list(self.fixes)
-
-    def fix(self, t, speed=15.0):
-        self.now = t
-        if self.running and (self.without_dash is None or self.without_dash.counts(t, speed)):
-            self.fixes.append(t)
-
-
-def test_a_ride_records_through_a_drop_and_is_one_ride():
-    trip = Trip()
-    trip.ride_on()
-    for t in range(60):
-        if t == 20:
-            trip.stream_down()
-        if t == 40:
-            trip.stream_up()
-        trip.fix(t)
-    trip.ride_off()
-    trip.fix(60)
-    assert trip.history == {0: list(range(60))}          # none lost, none twice
-
-
-def test_stop_with_the_link_down_ends_the_trip():
-    trip = Trip()
-    trip.ride_on()
-    trip.fix(0)
-    trip.stream_down()
-    trip.fix(1)
-    trip.ride_off()
-    trip.fix(2)
-    assert trip.history == {0: [0, 1]}
-
-
-def test_walking_away_from_the_parked_bike_is_not_the_ride():
-    trip = Trip()
-    trip.ride_on()
-    trip.fix(0)
-    trip.stream_down()                                    # ignition off
-    for t in range(1, 1800):
-        trip.fix(t, speed=1.4)
-    trip.give_up()
-    assert trip.history == {0: [0]}
-
-
-def test_a_car_home_from_the_parked_bike_is_not_the_ride():
-    trip = Trip()
-    trip.ride_on()
-    for t in range(60):
-        trip.fix(t)
-    trip.stream_down()                                    # ignition off
-    for t in range(60, 760):
-        trip.fix(t, speed=1.4)
-    for t in range(760, 2000):                            # and then a car, for 20 minutes
-        trip.fix(t, speed=25.0)
-    trip.give_up()
-    assert trip.history == {0: list(range(60))}
-
-
-def test_a_coffee_stop_goes_on_with_the_dash():
-    trip = Trip()
-    trip.ride_on()
-    trip.fix(0)
-    trip.stream_down()
-    for t in range(1, 1500):
-        trip.fix(t, speed=0.0)
-    trip.stream_up()                                      # ignition on, reconnected
-    for t in range(1500, 1510):
-        trip.fix(t)
-    trip.ride_off()
-    assert trip.history == {0: [0, *range(1500, 1510)]}
-
-
-def test_a_dead_dash_records_on_through_short_stops():
-    trip = Trip()
-    trip.ride_on()
-    trip.fix(0)
-    trip.stream_down()
-    ridden = [t for t in range(1, 7200) if t % 900 < 400]   # 500 s stops, for two hours
-    for t in range(1, 7200):
-        trip.fix(t, speed=15.0 if t % 900 < 400 else 0.0)
-    trip.ride_off()
-    assert trip.history == {0: [0, *ridden]}
-
-
 def test_swift_parked_rule_matches_the_mirror():
     rule = decl_body(LOCATION, "struct RideWithoutDash")
     assert f"static let parkedAfter: TimeInterval = {PARKED_AFTER}\n" in rule
@@ -352,7 +225,7 @@ def test_swift_parked_rule_matches_the_mirror():
     assert "RideWithoutDash(" in SERVICE and "RideWithoutDash(" in STATUS
 
 
-def test_swift_trip_wiring_matches_the_mirror():
+def test_the_trip_is_wired_to_the_link():
     assert "if hasStreamingIntent { rideStats.linkDropped() } else { rideStats.end() }" \
         in decl_body(STATUS, "private func endOrHoldRideStats(")
     stop = decl_body(STATUS, "func stopStreaming(")

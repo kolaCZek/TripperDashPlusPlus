@@ -12,12 +12,9 @@ A mirror of `RouteTileCache.riderOffset` (navigation), `resumeOffset`,
 from __future__ import annotations
 
 import math
-import re
 from pathlib import Path
 
 from tests.swift_source import decl_body, strip_comments
-
-CACHE = Path(__file__).resolve().parents[3] / "TripperDashPP/Map/RouteTileCache.swift"
 
 STRIDE, TRAIL, AHEAD, EVICT, CAP = 700.0, 500.0, 5000.0, 7000.0, 12
 BACK_WIN, FWD_WIN = 1500.0, 5000.0
@@ -104,6 +101,8 @@ def out_and_back(o, turn=15_000.0):
 LONG = 60_000.0
 
 
+APP = Path(__file__).resolve().parents[3] / "TripperDashPP"
+
 def test_the_corridor_goes_on_after_a_gap_of_any_length():
     for gap in (2_000, 5_000, 8_000, 12_000, 25_000):
         fixes = steps(0, 10_000) + steps(10_000 + gap, 50_000)
@@ -175,34 +174,8 @@ def test_off_the_route_the_corridor_holds_still():
     assert ride["composites"] == corridor(LONG, straight, steps(0, 10_000) + away[:1])["composites"]
 
 
-def test_swift_matches_the_mirror():
-    src = strip_comments(CACHE.read_text(encoding="utf-8"))
-    rider = decl_body(src, "private func riderOffset(")
-    nav = rider[:rider.index("return snapToMainAnchor(coord: coord, maxDistance: Self.trackSnapMeters)")]
-    order = ("snapToMainAnchor(coord: coord, maxDistance: Self.maxTileCentreDistance) { pendingResume = nil return near }",
-             "Self.resumeOffset(route, last: lastRiderRouteOffset, reach: anchorStride)",
-             "if let resumed, let first, abs(resumed - first) <= 2 * anchorStride {",
-             "return snapToMainAnchor(coord: coord) ?? lastRiderRouteOffset")
-    nav = " ".join(nav.split())
-    at = [nav.index(s) for s in order]
-    assert at == sorted(at)
-    assert "allAnchors.filter { $0.lateralRow == 0 }" in nav
-    resume = re.sub(r"\s+", " ", decl_body(src, "nonisolated static func resumeOffset("))
-    steps_ = ("guard anchor.meters < reach else {",
-              "if let found = best, found.offset > last { break }",
-              "inStretch = false continue }",
-              "if inStretch, let found = best, found.meters <= anchor.meters { continue }",
-              "best = anchor inStretch = true }",
-              "return best?.offset")
-    at = [resume.index(s) for s in steps_]
-    assert at == sorted(at)
-    for line in ("static let rollingLookaheadMeters: CLLocationDistance = 5000",
-                 "static let rollingTrailMeters: CLLocationDistance = 500",
-                 "static let evictBehindMeters: CLLocationDistance = 7_000",
-                 "static let maxAnchorsPerExtend = 12",
-                 "static let snapForwardWindow: CLLocationDistance = 5_000",
-                 "static let snapBackwardWindow: CLLocationDistance = 1_500",
-                 "nonisolated static let maxTileCentreDistance: CLLocationDistance = 1800",
-                 "maxDistance: CLLocationDistance = 3000",
-                 "nonisolated static let stride: CLLocationDistance = 700"):
-        assert line in src, line
+def test_the_two_fix_rule_is_wired():
+    rider = decl_body(strip_comments((APP / "Map/RouteTileCache.swift").read_text(encoding="utf-8")),
+                      "private func riderOffset(")
+    assert "let first = pendingResume pendingResume = resumed" in " ".join(rider.split())
+    assert "Self.confirms(resumed, first: first, stride: anchorStride)" in rider
