@@ -684,7 +684,7 @@ final class RouteTileCache {
     /// Pause before a composite with missing tiles is baked again: long
     /// enough not to ask a dead network all the time, short enough that the
     /// holes are gone soon after the signal is back.
-    static let repairRetrySeconds: TimeInterval = 10
+    nonisolated static let repairRetrySeconds: TimeInterval = 10
 
     /// `missing`: of the baked composite, nil = not baked.
     nonisolated static func needsBake(missing: Int?, retryAt: Date?, now: Date) -> Bool {
