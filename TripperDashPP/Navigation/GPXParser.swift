@@ -450,6 +450,16 @@ enum GPXGeometry {
         return (center, latDelta, lonDelta)
     }
 
+    /// Apple mode: this many points past the cap are still all kept when each
+    /// is a stop (named, or of a `.waypoints` route). Every leg is a request
+    /// and Apple throttles them, so a route with hundreds couldn't be planned.
+    static let stopsOverCap = 10
+
+    /// Points with a name: the ones whose loss the rider is told about.
+    static func namedCount(_ points: [RoutePoint]) -> Int {
+        points.filter { $0.name?.isEmpty == false }.count
+    }
+
     /// Reduce a dense ordered point list to at most `cap` points,
     /// preserving shape. Strategy:
     ///   1. Douglas–Peucker with an initial epsilon, growing epsilon ×1.6
@@ -459,6 +469,9 @@ enum GPXGeometry {
     ///   3. Any point carrying a GPX `<name>` is force-kept (riders name
     ///      the stops that matter — a fuel halt, a viewpoint), so a named
     ///      via never gets simplified away (unless `hardCap`, Google mode).
+    ///      Only up to `stopsOverCap` past the cap: beyond that the exporter
+    ///      named every point ("RPT001"), and the named points are reduced
+    ///      by shape too. The kept ones keep their names.
     ///
     /// Returns the kept points in original order. Fresh UUIDs are NOT
     /// minted — the original RoutePoint identities are preserved.
@@ -473,13 +486,22 @@ enum GPXGeometry {
 
         // If the forced set alone already meets/exceeds the cap, just
         // take the forced points (endpoints + names) in order — we can't
-        // honour the cap AND keep every named point, and names win.
+        // honour the cap AND keep every named point, and names win while
+        // they are few enough to plan (`stopsOverCap`).
         // `hardCap` (Google: every leg is a request) trims evenly instead.
         if forced.count >= cap {
             let named = points.enumerated()
                 .filter { forced.contains($0.offset) }
                 .map { $0.element }
-            return hardCap ? evenlySample(named, cap: cap) : named
+            if hardCap { return evenlySample(named, cap: cap) }
+            let most = cap + stopsOverCap
+            guard named.count > most else { return named }
+            // Somewhat over: likely real stops, which shape reduction would
+            // drop wholesale on a straight road.
+            if named.count <= 2 * most { return evenlySample(named, cap: most) }
+            let bare = named.map { RoutePoint(id: $0.id, latitude: $0.latitude, longitude: $0.longitude) }
+            let kept = Set(reduce(bare, cap: cap).map(\.id))
+            return named.filter { kept.contains($0.id) }
         }
 
         var epsilon = 10.0  // metres

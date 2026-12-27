@@ -287,8 +287,7 @@ class SwiftWiring(unittest.TestCase):
         self.assertIn("abs(ManeuverGeometry.signedDelta(from: course, to: start)) > 120", branch)
         self.assertIn("isWrongWay = true", branch)
         self.assertIn("if isRerouting, !nav.isWrongWay { return .recalculating }", self.loop)
-        voice = decl_body(self.loop, "private func emitVoice(")
-        self.assertIn("if !spokeReroutingForEpisode, !isWrongWay {", voice)
+        # What is said when: test_reroute_prompts.
 
     def test_u_turn_route_becomes_normal_once_ridden_along(self):
         # Review 4: otherwise wrong-way is judged off the line for the rest
@@ -296,16 +295,9 @@ class SwiftWiring(unittest.TestCase):
         upd = decl_body(self.nav, "private func updateWrongWay(")
         self.assertIn("if offLine < 60 { onUTurnRoute = false }", upd)
 
-    def test_loop_speaks_once_and_hides_lookahead(self):
+    def test_loop_hides_lookahead(self):
+        # Spoken once per episode: test_reroute_prompts.
         self.assertIn("&& !nav.isWrongWay", self.loop)
-        voice = decl_body(self.loop, "private func emitVoice(")
-        self.assertLess(voice.index("if isRerouting {"), voice.index("if isWrongWay {"))
-        branch = voice[voice.index("if isWrongWay {"):]
-        # Latched only when the voice took it: a dropped one is said next tick.
-        self.assertLess(branch.index("if !spokeUTurnForEpisode,"),
-                        branch.index("spokeUTurnForEpisode = voice.speak(phrase"))
-        # Re-armed only once the rider is no longer wrong-way.
-        self.assertLess(branch.index("return"), branch.index("spokeUTurnForEpisode = false"))
         self.assertIn("isWrongWay: nav.isWrongWay", self.loop)
 
 

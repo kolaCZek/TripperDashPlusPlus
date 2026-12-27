@@ -3,7 +3,8 @@
 //  TripperDashPP
 //
 //  App-side wrapper around `Activity<RideActivityAttributes>`. Owns the
-//  lifecycle (start on ride begin, update each nav tick, end on teardown) and
+//  lifecycle (start on ride begin, update each nav tick, "Reconnecting" while
+//  the dash link is down, end with the ride) and
 //  does all the string formatting + update throttling so the widget extension
 //  stays a dumb renderer.
 //
@@ -40,9 +41,25 @@ final class LiveActivityController {
 
     // MARK: - Lifecycle
 
-    /// Begin a ride activity. No-op if one is already live or the user turned
+    /// Whether the card stays when the stream stops. iOS starts a Live Activity
+    /// only for an app in the foreground, so one ended on a link drop could not
+    /// come back with the phone locked: it stays while the ride is on and the
+    /// link may recover, and goes when the rider stopped, the link gave up or
+    /// was cancelled.
+    nonisolated static func survives(rideOn: Bool, link: BikeLink.LinkState) -> Bool {
+        guard rideOn else { return false }
+        switch link {
+        case .idle, .error: return false
+        case .connecting, .handshaking, .reconnecting, .connected: return true
+        }
+    }
+
+    /// Begin a ride activity (`destinationName` nil: a free ride). No-op if one
+    /// is already live (or the rider swiped it away) or the user turned
     /// Live Activities off in Settings.
     func start(destinationName: String?) {
+        // iOS ends an activity after 8 h; a longer ride gets a new one.
+        if activity?.activityState == .ended { end() }
         guard activity == nil else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             log.info("Live Activities disabled by user — skipping start")
@@ -50,7 +67,7 @@ final class LiveActivityController {
         }
         let attributes = RideActivityAttributes(destinationName: destinationName)
         // Seed with an empty-ish state; the first tick overwrites it ~1 s later.
-        let initial = RideActivityAttributes.ContentState(
+        let initial = destinationName == nil ? Self.freeRide : RideActivityAttributes.ContentState(
             maneuverSymbol: "location.fill",
             distanceText: "—",
             maneuverText: nil,
@@ -101,14 +118,44 @@ final class LiveActivityController {
         )
 
         guard Self.shouldPush(old: lastPushed, new: state, imperial: imperial) else { return }
-        lastPushed = state
+        push(state, to: activity)
+    }
 
+    /// The free-ride card: no turn, no ETA, no progress bar. Its title also
+    /// replaces the destination of a navigation that ended here.
+    static let freeRide = RideActivityAttributes.ContentState(
+        maneuverSymbol: "map.fill", distanceText: "Free ride", maneuverText: nil,
+        etaText: nil, remainingText: nil, progress: 0, isRerouting: false,
+        destinationName: "Map on the dash")
+
+    /// The card while the dash link is down: nothing on it that would go stale.
+    /// An edited or free-ride title stays.
+    static func reconnecting(after last: RideActivityAttributes.ContentState?) -> RideActivityAttributes.ContentState {
+        RideActivityAttributes.ContentState(
+            maneuverSymbol: "wifi.exclamationmark", distanceText: "Reconnecting",
+            maneuverText: "Waiting for the dash", etaText: nil, remainingText: nil,
+            progress: 0, isRerouting: false,
+            // "Map on the dash" would be untrue while the dash is off.
+            destinationName: last?.destinationName == freeRide.destinationName ? "Free ride" : last?.destinationName)
+    }
+
+    /// Both push once; repeated calls (1 Hz in free ride) send nothing.
+    func showFreeRide() { show(Self.freeRide) }
+    func showReconnecting() { show(Self.reconnecting(after: lastPushed)) }
+
+    private func show(_ state: RideActivityAttributes.ContentState) {
+        guard let activity, state != lastPushed else { return }
+        push(state, to: activity)
+    }
+
+    private func push(_ state: RideActivityAttributes.ContentState, to activity: Activity<RideActivityAttributes>) {
+        lastPushed = state   // also what the next `update` is throttled against
         Task {
             await activity.update(.init(state: state, staleDate: nil))
         }
     }
 
-    /// End the activity immediately (streaming stopped).
+    /// End the activity immediately (the ride is over).
     func end() {
         guard let activity else { return }
         self.activity = nil
@@ -136,6 +183,20 @@ final class LiveActivityController {
                 await orphan.end(nil, dismissalPolicy: .immediate)
             }
         }
+    }
+
+    /// The app is being closed (swiped away while it waits for the dash):
+    /// nothing would end the card until the next launch. Blocks briefly, the
+    /// process is gone when this returns.
+    static func endAllBeforeTermination() {
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            for card in Activity<RideActivityAttributes>.activities {
+                await card.end(nil, dismissalPolicy: .immediate)
+            }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 2)
     }
 
     // MARK: - Throttling

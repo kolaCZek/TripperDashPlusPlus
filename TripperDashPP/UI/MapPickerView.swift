@@ -62,6 +62,8 @@ struct MapPickerView: View {
     /// Seed text passed into DestinationSearchSheet when opened via a
     /// "Share to TripperDash++" fallback (un-geocodable shared link).
     @State private var sharedSearchSeed: String? = nil
+    /// Shown in that sheet (`AppStatus.pendingSearchNote`).
+    @State private var sharedSearchNote: String? = nil
     @State private var showFavoriteEditor = false
     @State private var favoriteEditorSeed: Destination?
     /// The destination currently selected on the home map: drives both
@@ -322,10 +324,11 @@ struct MapPickerView: View {
             addingStopToPlan = false
             slotToFill = nil
             sharedSearchSeed = nil
+            sharedSearchNote = nil
         }) {
             DestinationSearchSheet(onPick: { dest in
                 handlePickedDestination(dest)
-            }, initialQuery: sharedSearchSeed, onRoute: pastedRouteHandler)
+            }, initialQuery: sharedSearchSeed, note: sharedSearchNote, onRoute: pastedRouteHandler)
             .environment(status)
             .environment(status.navigationStore)
         }
@@ -411,6 +414,8 @@ struct MapPickerView: View {
             if let plan = status.plannedRoute, plan.isFromLibrary {
                 libraryBaselineStops = Self.stopsSnapshot(plan)
             }
+            // Stops are missing: no armed start before the rider has seen that.
+            if status.plannedRoute?.missingStops.isEmpty == false { disarmAutoStart() }
         }
         .onChange(of: showPlanSaveAlert) { _, up in
             // Auto-start held while the rider names the route (below) —
@@ -430,7 +435,11 @@ struct MapPickerView: View {
                 status.requestDismissSavedRoutes = false
             }
         }
-        .onChange(of: status.pendingSearchHint) { _, _ in consumePendingShare() }
+        .onChange(of: status.pendingSearchHint) { _, hint in
+            // Also with a sheet up: the old plan must not start meanwhile.
+            if hint?.isEmpty == false { disarmAutoStart() }
+            consumePendingShare()
+        }
         .onChange(of: status.pendingShare) { _, _ in consumePendingShare() }
         .onChange(of: [shareGateOpen, isPlanning], initial: true) { _, _ in
             // Let a just-dismissed sheet finish animating out first, or the
@@ -475,10 +484,19 @@ struct MapPickerView: View {
                 await status.beginPlanningFromShared(share, replay: true)
             }
         } else if let hint = status.pendingSearchHint, !hint.isEmpty {
+            // The rider picks a new destination now: an armed start must not
+            // ride off to the old plan's meanwhile.
+            disarmAutoStart()
             sharedSearchSeed = hint
+            sharedSearchNote = status.pendingSearchNote
             showSearch = true
             status.pendingSearchHint = nil
         }
+    }
+
+    private func disarmAutoStart() {
+        pendingAutoStart = false
+        if status.pendingRideRequest == .navigate { status.pendingRideRequest = nil }   // it would arm it again
     }
 
     /// Start a navigation a Shortcuts / Siri intent staged, through the same
@@ -936,9 +954,9 @@ struct MapPickerView: View {
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(.regularMaterial, in: Capsule())
             .padding(.top, 8)
-        } else if let plan = status.plannedRoute, plan.droppedStops > 0, status.planError == nil {
-            Label("\(plan.droppedStops) of this route's points were left out to fit Google's stop limit.",
-                  systemImage: "exclamationmark.triangle.fill")
+        } else if status.planError == nil, let plan = status.plannedRoute,
+                  let note = Self.leftOutNote(dropped: plan.droppedStops, missing: plan.missingStops) {
+            Label(note, systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote)
                 .foregroundStyle(.orange)
                 .padding(.horizontal, 12).padding(.vertical, 6)
@@ -952,6 +970,14 @@ struct MapPickerView: View {
                 .background(.regularMaterial, in: Capsule())
                 .padding(.top, 8)
         }
+    }
+
+    /// What the plan lacks compared with the route that was opened or shared.
+    static func leftOutNote(dropped: Int, missing: [String]) -> String? {
+        var notes: [String] = []
+        if !missing.isEmpty { notes.append("Not found, so left out: \(missing.joined(separator: ", ")).") }
+        if dropped > 0 { notes.append("\(dropped) of this route's points were left out, it has too many to plan.") }
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 
     private var searchPill: some View {
@@ -1394,6 +1420,15 @@ struct MapPickerView: View {
             let wp = Waypoint.from(destination: dest)
             let dirty = plan.insertBeforeDestination(wp)
             Task { await status.recomputeDirtyLegs(dirty, in: plan) }
+            return
+        }
+        // Search opened over a plan, for a share's place that couldn't be
+        // found: the pick replaces the plan, as the share would have. Selected
+        // on the home map (not on screen) it would do nothing visible and leave
+        // the old destination ready to start.
+        if isPlanning {
+            disarmAutoStart()   // the pick is only a preview until Start
+            status.beginPlanning(to: dest)
             return
         }
         // Default: select on the home map (pin + compact card) and

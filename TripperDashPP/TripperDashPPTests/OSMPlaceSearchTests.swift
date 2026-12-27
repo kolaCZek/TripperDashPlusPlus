@@ -7,11 +7,45 @@
 //
 
 import Testing
+import CoreLocation
 import Foundation
 @testable import TripperDashPP
 
 @MainActor
 struct OSMPlaceSearchTests {
+
+    private struct LookupFailed: Error {}
+    private let cafe = Destination(name: "Cafe", coordinate: CLLocationCoordinate2D(latitude: 50.1, longitude: 14.4))
+
+    /// A tapped place kept being looked up after Cancel and was applied once found.
+    @Test func aPickNoLongerCountsOnceSearchIsClosedOrEdited() async throws {
+        let search = LocalSearchService()
+        for after in ["", "caf"] {   // Cancel clears the text; the rider types on
+            search.query = "cafe"
+            let place = try await search.resolveUnlessEdited {
+                search.query = after
+                return cafe
+            }
+            #expect(place == nil)
+            // Nor does its failure put up an alert.
+            search.query = "cafe"
+            let failed = try await search.resolveUnlessEdited {
+                search.query = after
+                throw LookupFailed()
+            }
+            #expect(failed == nil)
+        }
+        search.query = ""
+    }
+
+    @Test func anUntouchedPickIsAppliedAndItsFailureReported() async throws {
+        let search = LocalSearchService()
+        let place = try await search.resolveUnlessEdited { cafe }
+        #expect(place?.name == "Cafe")
+        await #expect(throws: LookupFailed.self) {
+            _ = try await search.resolveUnlessEdited { throw LookupFailed() }
+        }
+    }
 
     private let json = """
     {"type":"FeatureCollection","features":[

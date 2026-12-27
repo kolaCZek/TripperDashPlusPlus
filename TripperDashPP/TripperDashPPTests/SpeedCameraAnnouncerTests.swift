@@ -859,6 +859,70 @@ struct RoadHazardTests {
     }
 }
 
+/// Which limit the sign shows: not the one of a road the rider only crosses.
+struct SpeedLimitHoldTests {
+
+    /// One fix a second, `north` metres up the road.
+    private func step(_ h: inout SpeedLimitHold, _ shown: Int?, _ kmh: Int, bearing: Double?,
+                      course: Double?, north: Double, at second: TimeInterval) -> Int? {
+        h.limit(shown: shown, match: SpeedLimitMatch(kmh: kmh, distanceMeters: 5, bearing: bearing),
+                course: course,
+                at: CLLocationCoordinate2D(latitude: 50 + north / 111_320, longitude: 14),
+                time: Date(timeIntervalSince1970: second))
+    }
+
+    @Test func aCrossedRoadChangesNothingHoweverLongItIsNearest() {
+        var h = SpeedLimitHold()
+        var shown: Int? = 90
+        for s in 0..<20 {
+            shown = step(&h, shown, 30, bearing: s % 2 == 0 ? 90 : 270, course: 5,
+                         north: Double(s) * 4, at: TimeInterval(s))
+        }
+        #expect(shown == 90)
+        // Nor does it start a sign on a road without a limit.
+        let started = step(&h, nil, 30, bearing: 90, course: 0, north: 100, at: 30)
+        #expect(started == nil)
+    }
+
+    @Test func aRoadRiddenAlongShowsOnTheSecondFix() {
+        var h = SpeedLimitHold()
+        // Mapped the other way round: still the rider's road.
+        let first = step(&h, 90, 50, bearing: 180, course: 2, north: 0, at: 0)
+        let second = step(&h, 90, 50, bearing: 180, course: 2, north: 20, at: 1)
+        #expect(first == 90)
+        #expect(second == 50)
+        // Nearest for one fix only: never shown.
+        let slip = step(&h, 50, 70, bearing: 10, course: 0, north: 40, at: 2)
+        let own = step(&h, 50, 50, bearing: 0, course: 0, north: 60, at: 3)
+        let slipAgain = step(&h, 50, 70, bearing: 10, course: 0, north: 80, at: 4)
+        #expect(slip == 50)
+        #expect(own == 50)
+        #expect(slipAgain == 50)
+    }
+
+    @Test func theSameFixAgainIsNotASecondOne() {
+        var h = SpeedLimitHold()
+        _ = step(&h, 90, 50, bearing: 0, course: 0, north: 0, at: 7)
+        let again = step(&h, 90, 50, bearing: 0, course: 0, north: 0, at: 7)
+        #expect(again == 90)
+    }
+
+    @Test func withoutACourseDistanceDecides() {
+        var h = SpeedLimitHold()
+        var waiting: Int? = 90
+        for s in 0..<60 {                      // at the light, in the crossing
+            waiting = step(&h, waiting, 30, bearing: 90, course: nil, north: Double(s % 3), at: TimeInterval(s))
+        }
+        #expect(waiting == 90)
+        let on = step(&h, 90, 30, bearing: 90, course: nil, north: 30, at: 61)
+        #expect(on == 30)
+        // The first limit shows at once.
+        var fresh = SpeedLimitHold()
+        let first = step(&fresh, nil, 50, bearing: 0, course: nil, north: 0, at: 0)
+        #expect(first == 50)
+    }
+}
+
 /// "Speak the speed limit now?" — once per over-limit episode (after two
 /// over ticks in a row), re-armed by time back under the limit or a new
 /// limit, with a global cooldown; only a spoken warning counts.

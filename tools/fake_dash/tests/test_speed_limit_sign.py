@@ -268,6 +268,175 @@ def test_over_limit_tolerance():
     assert is_over_limit(speed_mps=-1, limit_kmh=50, tol_kmh=3) is False        # unknown speed
 
 
+# --- Crossing another road (junction, bridge) ------------------------------
+
+class LimitHold:
+    """Mirror of SpeedLimitHold; positions in metres."""
+
+    CROSSING_DEG, NO_COURSE_M = 45.0, 25.0
+
+    def __init__(self):
+        self.pending = None
+
+    def limit(self, shown, kmh, bearing, course, at, t):
+        if course is not None and bearing is not None \
+                and abs(math.remainder(bearing - course, 180)) > self.CROSSING_DEG:
+            return shown
+        if shown is None or shown == kmh:
+            self.pending = None
+            return kmh
+        if self.pending is None or self.pending[0] != kmh:
+            self.pending = (kmh, at, t)
+            return shown
+        rides = math.dist(self.pending[1], at) >= self.NO_COURSE_M if course is None else t > self.pending[2]
+        if not rides:
+            return shown
+        self.pending = None
+        return kmh
+
+
+def _signs(path, roads, speed, courses=True, hold=True, jitter=0.0):
+    """Ride `path` (a point per second) over straight `roads` = (kmh, a, b) in
+    metres; the shown limit per fix. `hold=False` = the old code."""
+    import random
+    rnd = random.Random(3)
+    h, shown, out = LimitHold(), None, []
+    for t, (x, y) in enumerate(path):
+        at = (x + rnd.uniform(-jitter, jitter), y + rnd.uniform(-jitter, jitter))
+
+        def away(road):
+            _, a, b = road
+            ax, ay, dx, dy = a[0] - at[0], a[1] - at[1], b[0] - a[0], b[1] - a[1]
+            u = max(0.0, min(1.0, -(ax * dx + ay * dy) / (dx * dx + dy * dy)))
+            return math.hypot(ax + u * dx, ay + u * dy)
+
+        road = min(roads, key=away)
+        kmh, a, b = road
+        bearing = math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])) % 360
+        prev = path[max(0, t - 1)] if t else path[0]
+        nxt = path[t] if t else path[1]
+        moved = math.dist(prev, nxt)
+        course = math.degrees(math.atan2(nxt[0] - prev[0], nxt[1] - prev[1])) % 360 \
+            if courses and speed >= 3 and moved > 0.5 else None
+        if away(road) > (RELEASE_M if shown is not None else SNAP_M):
+            shown = None
+        else:
+            shown = h.limit(shown, kmh, bearing, course, at, t) if hold else kmh
+        out.append(shown)
+    return out
+
+
+# The rider's road runs north, 4 m beside its mapped line; a 30 road crosses it.
+OWN = (90, (0.0, -2_000.0), (0.0, 2_000.0))
+CROSS = (30, (-2_000.0, 0.0), (2_000.0, 0.0))
+
+
+def _north(speed, frm=-300.0, to=300.0, x=4.0, phase=0.0):
+    n = int((to - frm) / speed)
+    return [(x, frm + phase + speed * k) for k in range(n + 1)]
+
+
+def test_the_crossed_roads_limit_never_shows():
+    old = 0
+    for kmh in (15, 30, 50, 90, 130):
+        speed = kmh / 3.6
+        for phase in range(0, int(speed) + 1, 2):       # wherever the fixes fall
+            path = _north(speed, phase=phase)
+            assert set(_signs(path, [OWN, CROSS], speed)) == {90}, kmh
+            assert set(_signs(path, [OWN, CROSS], speed, jitter=2.0)) == {90}, kmh
+            old += 30 in _signs(path, [OWN, CROSS], speed, hold=False)
+    assert old > 5                                       # the flash riders saw
+
+
+def test_waiting_in_the_crossing_keeps_the_own_limit():
+    # Up to the light, a minute right on the crossed road, and on. No course
+    # while standing, and the GPS wanders a little.
+    speed = 10.0
+    wait = _north(speed, to=0.0) + [(4.0, 0.0)] * 60 + _north(speed, frm=10.0)
+    assert set(_signs(wait, [OWN, CROSS], speed, jitter=3.0)) == {90}
+    assert 30 in _signs(wait, [OWN, CROSS], speed, jitter=3.0, hold=False)
+
+
+def test_a_bridge_or_a_junction_does_not_start_the_sign():
+    # No limit is tagged on the rider's own road: the crossed one's is not it.
+    for speed in (8.0, 25.0):
+        path = _north(speed)
+        assert set(_signs(path, [CROSS], speed)) == {None}
+        assert 30 in _signs(path, [CROSS], speed, hold=False)
+
+
+def test_a_real_turn_changes_the_sign_promptly():
+    for speed in (5.0, 10.0, 15.0):
+        after = [(4.0 + speed * k, 0.0) for k in range(1, int(300 / speed))]
+        path = _north(speed, to=0.0) + after
+        shown = _signs(path, [OWN, CROSS], speed)
+        first = shown.index(30)
+        # The second fix along the new road: about two seconds.
+        assert path[first][0] <= 4.0 + 3 * speed, (speed, path[first])
+        assert set(shown[first:]) == {30}
+
+
+def test_a_new_limit_on_the_same_road_shows_on_the_second_fix():
+    ahead = (50, (0.0, 0.0), (0.0, 2_000.0))
+    behind = (90, (0.0, -2_000.0), (0.0, 0.0))
+    path = _north(20.0, phase=10.0)
+    shown = _signs(path, [behind, ahead], 20.0)
+    late = path[shown.index(50)][1]
+    assert 20.0 <= late <= 40.0 and set(shown[shown.index(50):]) == {50}
+    # A slip road beside it that is nearest for one fix never shows.
+    h = LimitHold()
+    said = [h.limit(90, k, 0.0, 5.0, (0, 20 * i), i) for i, k in enumerate((90, 50, 90, 50, 90))]
+    assert set(said) == {90}
+
+
+def test_without_a_course_the_sign_follows_after_a_crossings_width():
+    # Slow or no course: the road's direction says nothing, distance does.
+    ahead = (50, (0.0, 0.0), (0.0, 2_000.0))
+    behind = (90, (0.0, -2_000.0), (0.0, 0.0))
+    path = _north(2.0, frm=-50.0, to=100.0)
+    shown = _signs(path, [behind, ahead], 2.0)
+    assert 25.0 <= path[shown.index(50)][1] <= 30.0
+    # The first limit needs no second fix, course or not.
+    assert _signs(path, [OWN], 2.0)[0] == 90
+
+
+def test_the_same_fix_matched_again_is_not_a_second_one():
+    # `recomputeSpeedLimit` also runs when new road data lands.
+    h = LimitHold()
+    assert h.limit(90, 50, 0.0, 0.0, (0, 0), 7) == 90
+    assert h.limit(90, 50, 0.0, 0.0, (0, 0), 7) == 90
+    assert h.limit(90, 50, 0.0, 0.0, (0, 20), 8) == 50
+
+
+def test_limit_hold_matches_the_mirror():
+    from tests.swift_source import decl_body, strip_comments
+    svc = strip_comments(service_src())
+    hold = decl_body(svc, "nonisolated struct SpeedLimitHold")
+    assert "static let crossingDegrees: Double = 45" in hold
+    assert "static let noCourseMeters: Double = 25" in hold
+    body = re.sub(r"\s+", " ", decl_body(hold, "mutating func limit("))
+    steps = ("abs(remainder(bearing - course, 180)) > Self.crossingDegrees { return shown }",
+             "guard let shown, shown != match.kmh else { pending = nil return match.kmh }",
+             "guard let first = pending, first.kmh == match.kmh else {",
+             "return shown }",
+             "let rides = course == nil ? PolylineMath.haversine(first.coordinate, coordinate) >= Self.noCourseMeters"
+             " : time > first.time",
+             "guard rides else { return shown }",
+             "return match.kmh }")
+    at = -1
+    for step in steps:
+        at = body.index(step, at + 1)
+
+    recompute = strip_comments(decl_body(mapsource_src(), "func recomputeSpeedLimit("))
+    # The direction of the matched segment, the rider's course, and the limit
+    # on show (not the matched one) decides "too fast".
+    assert "from: way.coords[hit.segment]" in recompute and "to: way.coords[hit.segment + 1]" in recompute
+    assert "speedLimitHold.limit(shown: currentLimitKmh, match: match," in recompute
+    assert "course: fix.usableCourse" in recompute
+    assert "if let limit = currentLimitKmh, fix.speed >= 0 {" in recompute
+    assert "speedKmh > Double(limit) + speedLimitToleranceKmh" in recompute
+
+
 # --- Swift source drift guards --------------------------------------------
 
 def test_service_queries_ways_with_geometry():

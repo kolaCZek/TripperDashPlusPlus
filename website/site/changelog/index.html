@@ -91,6 +91,10 @@
         <li><strong>Fixed:</strong> the voice said “In 300 metres” even when the turn was closer. It now says 200 or 100 metres when that is nearer the truth (600 or 300 feet in English with miles).</li>
         <li><strong>Fixed:</strong> navigating a GPX track could send you back to a point of the track you had just missed, or at the start to points you were already past. Stops you add yourself are never skipped.</li>
         <li><strong>Fixed:</strong> the planner could stay on “Calculating route…” for good. When a route is missing, it now offers <em>Try again</em>, and it tells you when Apple Maps is limiting requests. Closing <em>Route preferences</em> without a change no longer calculates the routes again.</li>
+        <li><strong>Fixed:</strong> off the route without signal, the voice repeated “Recalculating route” every few seconds. It now says it once, and again only when you leave the route the next time.</li>
+        <li><strong>Fixed:</strong> a shared route whose destination can’t be found is no longer planned to the stop before it. Search opens for the destination instead. When another stop can’t be found, the planner names it.</li>
+        <li><strong>Fixed:</strong> after you cancel Search, a place you had tapped that was still loading is no longer added a moment later.</li>
+        <li><strong>Fixed:</strong> the ride card on the Lock Screen and in the Dynamic Island stays when the dash link drops with the phone locked. It shows <em>Reconnecting</em>, then your ride again. In a free ride and after you arrive it says <em>Free ride</em> instead of an empty card or the last turn.</li>
       </ul>
       <h4>🗺️ Map</h4>
       <ul>
@@ -98,6 +102,9 @@
         <li><strong>Long GPX tracks with Google Maps</strong> are navigated through up to 10 of their points (40 with Apple Maps), because Google charges for every leg. The saved track keeps every point, and <em>Follow track</em> rides all of them.</li>
         <li><strong>Fixed:</strong> the map on the dash could freeze for the rest of a ride after the phone’s video encoder failed, for example when the screen locked.</li>
         <li><strong>Fixed:</strong> gaps in the map after riding without signal are filled in once it returns.</li>
+        <li><strong>Fixed:</strong> after a long stretch without GPS during navigation (a tunnel, a ferry), the map along the route could stop loading ahead of you until the route changed.</li>
+        <li><strong>Fixed:</strong> speed cameras and road hazards disappeared from the dash where the map had not loaded. They now show there too, and so does your position on a free ride.</li>
+        <li><strong>Fixed:</strong> at junctions and bridges, the speed limit sign could briefly show the limit of the road you were crossing.</li>
         <li><strong>Fixed:</strong> the automatic light/dark map now switches during a free ride too.</li>
         <li><strong>Fixed:</strong> the GPS no longer stays on full power after you plan and finish a ride.</li>
         <li><strong>Fixed:</strong> with Google Maps, a parked phone with navigation left on kept using GPS after the app had given up reconnecting to the dash. Google’s navigation now pauses until you open the app or the dash is connected again.</li>
@@ -105,6 +112,7 @@
       <h4>💾 Saved routes</h4>
       <ul>
         <li><strong>A sturdier route library.</strong> Each saved route is now kept in its own file, so long tracks fit and one damaged route can’t empty the list. Your routes move over on the first start.</li>
+        <li><strong>Fixed:</strong> routes with hundreds of named points, as some GPX exporters write them, couldn’t be planned. The app now plans them through at most 50 of the points (10 with Google Maps) and tells you how many it left out. The saved route keeps them all.</li>
       </ul>
       </article>
     </section>

@@ -500,6 +500,26 @@ def test_voice_and_map_wiring():
     assert "drawHazardMarker(into: ctx" in draw
 
 
+def test_markers_are_drawn_without_map_tiles_too():
+    """No tiles (a dead zone, a failed bake, a fresh route): the vector frame
+    still shows the cameras and hazards, with or without a route line. The
+    pixels are a Swift test (`DashPerspectiveTests`)."""
+    ms = strip_comments(_src("Map/MapViewSource.swift"))
+    vector = decl_body(ms, "private func drawVectorOnlyFrame(")
+    # Only a missing fix ends the frame early: a free ride has no route.
+    assert "guard let fix = lastFix else {" in vector
+    assert vector.count("return\n") == 1
+    assert "if !routeDrawCoords.isEmpty {" in vector
+    # After the 3D warp (which would overwrite them), under the puck, at the
+    # scale the route line is drawn in.
+    draw = vector.index("drawSpeedCameras(into: ctx,")
+    assert vector.rindex("compositePerspective(") < draw < vector.index("drawTrackMarks(into: ctx,")
+    assert draw < vector.index("drawHeadingArrow(into: ctx)")
+    call = vector[draw:vector.index("if !waypointDots.isEmpty")]
+    assert "pxPerDegLon: mPerDegLon / metersPerPx, pxPerDegLat: mPerDegLat / metersPerPx" in call
+    assert "zoom: currentZoom" in call
+
+
 def test_every_language_has_hazard_phrases():
     v = _src("Navigation/VoicePhrase.swift")
     n_lang = len(re.findall(r'^\s+case \w+\s+= "[a-z]{2}-[A-Z]{2}"', v, re.M))

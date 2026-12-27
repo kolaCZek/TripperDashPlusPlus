@@ -91,7 +91,7 @@ The importer (`GPXImporter.parse`) picks ONE geometry, by priority:
 |----------------------|--------------|--------------------------------------------|
 | `<rte><rtept>`       | `.waypoints` if ≤20 points (`RoutePoint.editableListThreshold`), else `.track` | kept as-is |
 | `<trk><trkseg><trkpt>` | `.track`   | all segments concatenated; the jump between segments is left out of the length, and the breaks are kept for export |
-| `<wpt>` only         | `.waypoints` | every waypoint kept as a real stop         |
+| `<wpt>` only         | `.waypoints` | every waypoint kept; planned as stops, thinned past 50 |
 
 - If a file has **both** a track and loose waypoints, the **track wins**
   (it's the actual intended path); the stray `<wpt>`s are ignored so two
@@ -108,7 +108,8 @@ The importer (`GPXImporter.parse`) picks ONE geometry, by priority:
   navigation request.
 - Named points (`<name>` inside a `<wpt>`/`<rtept>`) are **force-kept**
   through that reduction — a rider-named fuel stop or viewpoint never gets
-  simplified away.
+  simplified away. Past 50 named points some are left out, because every
+  leg is a route request; the planner says how many.
 - **Distance** is measured along the FULL, pre-reduction trace, so a
   simplified track still reports its true on-the-ground length.
 

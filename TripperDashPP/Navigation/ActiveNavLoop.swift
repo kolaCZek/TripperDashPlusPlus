@@ -86,12 +86,8 @@ final class ActiveNavLoop {
     /// on stop() and whenever the upcoming maneuver identity changes.
     private var promptScheduler = VoicePromptScheduler()
 
-    /// Last reroute state we spoke a "recalculating" prompt for, so we say
-    /// it once per reroute episode, not every tick while it's in flight.
-    private var spokeReroutingForEpisode = false
-
-    /// Same, for the wrong-way U-turn prompt.
-    private var spokeUTurnForEpisode = false
+    /// "Recalculating" and the wrong-way U-turn, each spoken once per episode.
+    private var reroutePrompts = ReroutePrompts()
 
     /// Pure "when to warn about a speed camera" decision state. Fires the
     /// spoken camera callout ONCE per pass as the rider closes in on it
@@ -177,8 +173,7 @@ final class ActiveNavLoop {
         // keeps the stream (and this loop) running and speaks the arrival
         // prompt; the loop then drops into its free-ride branch.
         promptScheduler.reset()
-        spokeReroutingForEpisode = false
-        spokeUTurnForEpisode = false
+        reroutePrompts = ReroutePrompts()
         lookaheadShownFor = nil
         cameraAnnouncer.reset()
         hazardAnnouncer.reset()
@@ -259,11 +254,11 @@ final class ActiveNavLoop {
             // Demo: no maneuver while free-riding / arrived → clear the
             // on-screen native bubble so the preview shows a clean map.
             demo?.bubble = nil
+            liveActivity?.showFreeRide()   // else it keeps the last navigation's turn and ETA
             // Not navigating (free-ride / arrived) → drop any speak state so
             // a later route start doesn't inherit stale fired tiers.
             promptScheduler.reset()
-            spokeReroutingForEpisode = false
-            spokeUTurnForEpisode = false
+            reroutePrompts = ReroutePrompts()
             lookaheadShownFor = nil
             cameraAnnouncer.reset()
             hazardAnnouncer.reset()
@@ -651,7 +646,7 @@ final class ActiveNavLoop {
     /// just wires them to the navigator state and the `VoiceNavigator` sink.
     ///
     /// Priority order on the wire:
-    ///   - reroute "recalculating" → `.critical` (once per reroute episode)
+    ///   - reroute "recalculating" → `.critical` (once per off-route episode)
     ///   - wrong-way U-turn        → `.critical` (once per episode)
     ///   - maneuver tier prompts   → `.maneuver`
     /// Arrival is spoken separately off `ActiveNavigator.onArrived` (wired in
@@ -664,32 +659,24 @@ final class ActiveNavLoop {
         guard let voice, settings.voiceEnabled else { return }
         let lang = settings.voiceLanguage
 
-        // Reroute: announce once when an episode begins; re-arm when it ends.
-        if isRerouting {
-            // Not while the U-turn is up: the rider already has the
-            // instruction, and a U-turn retry comes every ~12 s.
-            if !spokeReroutingForEpisode, !isWrongWay {
-                spokeReroutingForEpisode = true
-                voice.speak(VoicePhrase.rerouting(lang),
-                            language: lang.rawValue, priority: .critical)
+        // The prompts about the route itself, each once per episode.
+        let say = reroutePrompts.due(recalculating: isRerouting,
+                                     offRoute: navigator?.isOffRoute == true,
+                                     wrongWay: isWrongWay,
+                                     route: navigator?.routeIdentity)
+        if say != .turns {
+            let phrase: String?
+            switch say {
+            case .recalculating: phrase = VoicePhrase.rerouting(lang)
+            case .uTurn: phrase = VoicePhrase.maneuver(kind, tier: .now, language: lang)
+            case .quiet, .turns: phrase = nil
             }
-            // While rerouting the upcoming maneuver belongs to the stale
-            // route — don't voice tier prompts for it.
-            return
-        }
-        spokeReroutingForEpisode = false
-
-        // Riding against the line: say the U-turn once per episode; the
-        // maneuver tiers belong to a turn behind the rider meanwhile.
-        if isWrongWay {
-            if !spokeUTurnForEpisode,
-               let phrase = VoicePhrase.maneuver(kind, tier: .now, language: lang) {
-                // Dropped behind another critical sentence: next tick again.
-                spokeUTurnForEpisode = voice.speak(phrase, language: lang.rawValue, priority: .critical)
+            // Dropped behind another critical sentence: next tick again.
+            if let phrase, voice.speak(phrase, language: lang.rawValue, priority: .critical) {
+                reroutePrompts.spoken(say)
             }
             return
         }
-        spokeUTurnForEpisode = false
 
         // Don't voice a bogus arrival/straight heartbeat far out.
         if case .arrive = kind { return }

@@ -47,6 +47,47 @@ struct SpeedLimitWay: Equatable, Sendable, Identifiable {
 nonisolated struct SpeedLimitMatch: Equatable, Sendable {
     let kmh: Int
     let distanceMeters: Double
+    /// Direction of the matched road segment (either way along it). nil = not
+    /// known: the full scan, whose match is too far away for a sign anyway.
+    var bearing: Double? = nil
+}
+
+/// Which limit the sign shows from fix to fix. Where the rider crosses
+/// another road (a junction, a bridge), that road is the nearest one for a
+/// moment, or for as long as they wait there, and its limit is not theirs.
+/// So a road across the rider's course changes nothing, and any other change
+/// of the shown limit needs a second fix; without a course (slow, or not
+/// known) one farther along than a crossing is wide.
+nonisolated struct SpeedLimitHold {
+    /// More than this off the rider's course, a road is crossed, not ridden.
+    static let crossingDegrees: Double = 45
+    static let noCourseMeters: Double = 25
+
+    /// A limit other than the shown one, and the fix that first matched it.
+    private var pending: (kmh: Int, coordinate: CLLocationCoordinate2D, time: Date)?
+
+    /// The limit to show now that `match` is the nearest tagged road.
+    /// `course`: the rider's, nil = not known. The same fix again (new road
+    /// data landed) never counts as the second one.
+    mutating func limit(shown: Int?, match: SpeedLimitMatch, course: CLLocationDirection?,
+                        at coordinate: CLLocationCoordinate2D, time: Date) -> Int? {
+        if let course, let bearing = match.bearing,
+           abs(remainder(bearing - course, 180)) > Self.crossingDegrees { return shown }
+        guard let shown, shown != match.kmh else {
+            pending = nil
+            return match.kmh
+        }
+        guard let first = pending, first.kmh == match.kmh else {
+            pending = (kmh: match.kmh, coordinate: coordinate, time: time)
+            return shown
+        }
+        let rides = course == nil
+            ? PolylineMath.haversine(first.coordinate, coordinate) >= Self.noCourseMeters
+            : time > first.time
+        guard rides else { return shown }
+        pending = nil
+        return match.kmh
+    }
 }
 
 /// Bare drivable-road geometry WITHOUT a limit. We fetch these alongside

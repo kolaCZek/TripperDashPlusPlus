@@ -235,6 +235,8 @@ final class MapViewSource: NSObject, FrameSource {
     /// Currently map-matched posted limit (km/h), or `nil` when no way is
     /// close enough. Derived in `handleFix`; read by `drawSpeedLimitSign`.
     private(set) var currentLimitKmh: Int?
+    /// Keeps the shown limit while the rider only crosses another road.
+    private var speedLimitHold = SpeedLimitHold()
 
     /// Whether the rider is currently over `currentLimitKmh` by more than
     /// the configured tolerance. Drives the `.overOnly` display mode and the
@@ -3005,7 +3007,7 @@ nonisolated extension MapFrame {
                         CGPoint(x: hb.x - nx, y: hb.y - ny)])
     }
 
-    /// Vector-only fallback: style background + polyline + puck.
+    /// Vector-only fallback: style background + polyline + markers + puck.
     /// Last rung of the degradation ladder: no tile cache, no GPS fix yet,
     /// no decodable tile, or off the baked corridor with no covering
     /// position-fallback tile baked yet.
@@ -3024,8 +3026,8 @@ nonisolated extension MapFrame {
         target.setFillColor(currentStyle.vectorBackground)
         target.fill(CGRect(origin: .zero, size: mapCanvasSize))
 
-        guard let fix = lastFix, !routeDrawCoords.isEmpty else {
-            // Nothing useful to draw.
+        guard let fix = lastFix else {
+            // Nothing to place on the map.
             if activeGround != nil { compositePerspective(into: ctx, tiles: nil, rider: nil) }
             return
         }
@@ -3040,7 +3042,8 @@ nonisolated extension MapFrame {
         let mPerDegLat = 111_320.0
         let mPerDegLon = 111_320.0 * cos(centerLat * .pi / 180)
 
-        do {
+        // No route line on a free ride; the markers and the puck still draw.
+        if !routeDrawCoords.isEmpty {
             let ctx = target
             ctx.saveGState()
             // Y-DOWN convention throughout — same coord system as
@@ -3082,6 +3085,13 @@ nonisolated extension MapFrame {
             ctx.restoreGState()
         }
         if activeGround != nil { compositePerspective(into: ctx, tiles: nil, rider: nil) }
+
+        // Speed cameras and road hazards need no tiles: drawn as on the map
+        // (`drawProjectedTile`), after the warp, under the pins and the puck.
+        drawSpeedCameras(into: ctx,
+                         centerLat: centerLat, centerLon: centerLon,
+                         pxPerDegLon: mPerDegLon / metersPerPx, pxPerDegLat: mPerDegLat / metersPerPx,
+                         zoom: currentZoom)
 
         // Via-stop pins upright + constant-size in the OUTER ctx (after the
         // rotated CTM is popped), same as the tile-cache path. Reproduce
@@ -3544,8 +3554,10 @@ extension MapViewSource {
         // window, i.e. the rider is ~250 m+ off every loaded road.
         let match: SpeedLimitMatch
         if let hit = speedLimitWayGrid?.nearestWithinWindow(to: fix.coordinate) {
-            match = SpeedLimitMatch(kmh: speedLimitWays[hit.line].maxspeedKmh,
-                                    distanceMeters: hit.distanceMeters)
+            let way = speedLimitWays[hit.line]
+            match = SpeedLimitMatch(kmh: way.maxspeedKmh, distanceMeters: hit.distanceMeters,
+                                    bearing: ManeuverGeometry.bearing(from: way.coords[hit.segment],
+                                                                      to: way.coords[hit.segment + 1]))
         } else if let full = SpeedLimitService.nearestLimit(to: fix.coordinate,
                                                             ways: speedLimitWays) {
             match = full
@@ -3570,12 +3582,15 @@ extension MapViewSource {
         let haveSign = currentLimitKmh != nil
         let threshold = haveSign ? Self.limitReleaseMeters : Self.limitSnapMeters
         if match.distanceMeters <= threshold {
-            currentLimitKmh = match.kmh
+            // The nearest road may be one the rider only crosses.
+            currentLimitKmh = speedLimitHold.limit(shown: currentLimitKmh, match: match,
+                                                   course: fix.usableCourse,
+                                                   at: fix.coordinate, time: fix.timestamp)
             // Over-limit check using GPS speed (m/s → km/h). `fix.speed`
             // is -1 when unknown; treat that as "not over".
-            if fix.speed >= 0 {
+            if let limit = currentLimitKmh, fix.speed >= 0 {
                 let speedKmh = fix.speed * 3.6
-                isOverSpeedLimit = speedKmh > Double(match.kmh) + speedLimitToleranceKmh
+                isOverSpeedLimit = speedKmh > Double(limit) + speedLimitToleranceKmh
             } else {
                 isOverSpeedLimit = false
             }

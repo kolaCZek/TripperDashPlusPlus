@@ -56,8 +56,11 @@ struct RideLiveActivity: Widget {
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        ProgressView(value: context.state.progress)
-                            .tint(.green)
+                        // Only navigation has a distance left, and a bar to fill.
+                        if context.state.remainingText != nil {
+                            ProgressView(value: context.state.progress)
+                                .tint(.green)
+                        }
                         if let dest = context.state.destinationName ?? context.attributes.destinationName {
                             Text(dest)
                                 .font(.system(.caption2, design: .rounded))
@@ -73,6 +76,8 @@ struct RideLiveActivity: Widget {
             } compactTrailing: {
                 Text(context.state.distanceText)
                     .font(.system(.caption, design: .rounded).weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)   // "Reconnecting"
             } minimal: {
                 ManeuverGlyph(symbol: context.state.maneuverSymbol,
                               rerouting: context.state.isRerouting)
@@ -110,9 +115,11 @@ private struct LockScreenView: View {
                         .lineLimit(1)
                 }
 
-                ProgressView(value: state.progress)
-                    .tint(.green)
-                    .padding(.top, 2)
+                if state.remainingText != nil {
+                    ProgressView(value: state.progress)
+                        .tint(.green)
+                        .padding(.top, 2)
+                }
             }
 
             Spacer(minLength: 0)

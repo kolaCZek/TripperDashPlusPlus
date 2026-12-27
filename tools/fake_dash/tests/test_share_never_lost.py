@@ -42,8 +42,10 @@ class SearchHintWaitsForGate(unittest.TestCase):
                         consume.index("status.pendingSearchHint = nil"))
         self.assertIn("status.beginPlanningFromShared(share", consume)
         # The hint onChange must not present Search / clear the hint itself.
-        self.assertIn(".onChange(of: status.pendingSearchHint) { _, _ in consumePendingShare() }",
-                      self.src)
+        hint = decl_body(self.src, ".onChange(of: status.pendingSearchHint)")
+        self.assertIn("if hint?.isEmpty == false { disarmAutoStart() } consumePendingShare()",
+                      " ".join(hint.split()))
+        self.assertNotIn("showSearch", hint)
         self.assertIn(".onChange(of: status.pendingShare) { _, _ in consumePendingShare() }",
                       self.src)
 
@@ -118,6 +120,67 @@ class EmptyShareNotSilent(unittest.TestCase):
         branch = src[i:src.index("return", i)]
         self.assertIn("showUnsupported(message:", branch)
         self.assertNotIn("finish()", branch)
+
+
+def decide(route):
+    """Mirror of SharedRouteDecision.decide; `route` is [(name, found)]."""
+    if not route:
+        return ("nothing",)
+    name, found = route[-1]
+    if not found:
+        return ("search", name) if name else ("nothing",)
+    return ("plan", [n for n, ok in route if not ok and n])
+
+
+class DestinationOfASharedRoute(unittest.TestCase):
+    """A stop that couldn't be found was skipped. With the destination among
+    them the ride went to the stop before it, and nobody said so."""
+
+    def setUp(self):
+        self.status = strip_comments(STATUS.read_text(encoding="utf-8"))
+        self.picker = strip_comments(PICKER.read_text(encoding="utf-8"))
+        self.body = decl_body(self.status, "func beginPlanningFromShared")
+
+    def test_never_planned_without_its_destination(self):
+        self.assertEqual(decide([("Praha", True), ("Hidden Cafe", False)]), ("search", "Hidden Cafe"))
+        self.assertEqual(decide([("Start", False), ("Hidden Cafe", False)]), ("search", "Hidden Cafe"))
+        self.assertEqual(decide([("Praha", True), (None, False)]), ("nothing",))
+        self.assertEqual(decide([("Mill", False), ("Praha", True)]), ("plan", ["Mill"]))
+        self.assertEqual(decide([("Mill", True), ("Praha", True)]), ("plan", []))
+        swift = decl_body(strip_comments((ROOT / "Navigation/SharedDestinationResolver.swift")
+                                         .read_text(encoding="utf-8")), "static func decide(")
+        self.assertIn("guard let last = route.last else { return .nothing }", swift)
+        self.assertLess(swift.index("guard last.coordinate != nil"), swift.index("return .plan("))
+
+    def test_every_stop_is_looked_up_before_the_decision(self):
+        order = ["await geocodeSharedStop(", "SharedRouteDecision.decide(resolved)",
+                 "GPXGeometry.reduce(located", "stagePlan(to: stops"]
+        at = [self.body.index(x) for x in order]
+        self.assertEqual(at, sorted(at))
+
+    def test_search_opens_for_the_destination_and_says_why(self):
+        search = self.body[self.body.index("case .search(let destination):"):self.body.index("case .plan(let names):")]
+        self.assertNotIn("stagePlan(", search)
+        self.assertLess(search.index("parkShare(lookedUp)"), search.index("pendingSearchNote ="))
+        self.assertLess(search.index("pendingSearchNote ="), search.index("pendingSearchHint = destination"))
+        self.assertIn("note: sharedSearchNote", self.picker)
+
+    def test_a_missing_stop_is_named_in_the_planner(self):
+        self.assertIn("missingStops: leftOut", self.body)
+        self.assertIn("plan.missingStops = missingStops", decl_body(self.status, "private func stagePlan("))
+        self.assertIn("Not found, so left out:", decl_body(self.picker, "static func leftOutNote("))
+
+    def test_nothing_starts_by_itself_before_the_rider_has_seen_it(self):
+        consume = decl_body(self.picker, "private func consumePendingShare")
+        self.assertLess(consume.index("disarmAutoStart()"), consume.index("showSearch = true"))
+        self.assertIn("if status.plannedRoute?.missingStops.isEmpty == false { disarmAutoStart() }", self.picker)
+        disarm = decl_body(self.picker, "private func disarmAutoStart(")
+        self.assertIn("pendingAutoStart = false", disarm)
+        self.assertIn("status.pendingRideRequest = nil", disarm)      # it would arm it again
+
+    def test_the_pick_replaces_a_plan_that_is_already_open(self):
+        pick = decl_body(self.picker, "private func handlePickedDestination(")
+        self.assertIn("status.beginPlanning(to: dest)", decl_body(pick, "if isPlanning"))
 
 
 if __name__ == "__main__":

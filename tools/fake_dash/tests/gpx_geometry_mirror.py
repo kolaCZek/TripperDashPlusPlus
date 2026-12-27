@@ -33,6 +33,7 @@ from typing import Optional
 # ── Mirror of RoutePoint.navigableCap/.editableListThreshold + RouteStartPlanner.promptThresholdMeters ──
 # The cap is applied at navigation time (beginPlanningFromSavedRoute), NOT at import.
 NAVIGABLE_CAP = 40
+STOPS_OVER_CAP = 10   # GPXGeometry.stopsOverCap
 EDITABLE_LIST_THRESHOLD = 20
 PROMPT_THRESHOLD_M = 300.0
 
@@ -225,7 +226,17 @@ def reduce(points: list[Pt], cap: int = NAVIGABLE_CAP, hard_cap: bool = False) -
 
     if len(forced) >= cap:
         named = [points[i] for i in range(n) if i in forced]
-        return evenly_sample(named, cap) if hard_cap else named
+        if hard_cap:
+            return evenly_sample(named, cap)
+        most = cap + STOPS_OVER_CAP
+        if len(named) <= most:
+            return named
+        if len(named) <= 2 * most:
+            return evenly_sample(named, most)
+        # Swift maps back by id; the index does that here.
+        bare = [Pt(p.lat, p.lon) for p in named]
+        index = {id(p): i for i, p in enumerate(bare)}
+        return [named[index[id(p)]] for p in reduce(bare, cap)]
 
     epsilon = 10.0
     kept = douglas_peucker(points, epsilon, forced)
@@ -392,14 +403,17 @@ def planned_navigable_points(points, mode, nearest_index, kind, rider=None):
     Select the start-mode slice, then — for a `.track` route only — reduce
     to <= NAVIGABLE_CAP significant via-points (Douglas–Peucker) so
     MKDirections stays within Apple's per-leg rate limit. `.waypoints`
-    routes are sparse real stops and are never reduced. The saved route's
-    own stored points are untouched (this is transient nav-time geometry).
+    routes are real stops: all kept up to STOPS_OVER_CAP past the cap, evenly
+    sampled beyond it. The saved route's own stored points are untouched
+    (this is transient nav-time geometry). Apple mode only.
     """
     selected = navigable_points(points, mode, nearest_index)
     if rider is not None:
         selected = dropping_reached_start(selected, rider)
     if kind == "track":
         return reduce(selected, NAVIGABLE_CAP)
+    if len(selected) > NAVIGABLE_CAP + STOPS_OVER_CAP:
+        return evenly_sample(selected, NAVIGABLE_CAP)
     return selected
 
 

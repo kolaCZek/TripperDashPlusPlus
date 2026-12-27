@@ -45,6 +45,8 @@ final class ActiveNavigator {
     /// The line of the route being followed, for the consumers that only
     /// need its geometry (speed cameras, limits, the dash renderer).
     var activeRoutePolyline: MKPolyline? { activeRoute?.polyline ?? googleRouteLine }
+    /// The object that changes when another route is installed.
+    var routeIdentity: AnyObject? { activeRoute ?? googleRouteLine }
 
     // MARK: - Google guidance (#316)
 
