@@ -195,4 +195,24 @@ struct WhatsNewTests {
         d.set(WhatsNew.version, forKey: "whatsNew.lastSeen")  // what markSeen() stores
         #expect(!WhatsNew.evaluate(d, current: "\(WhatsNew.version).1"))
     }
+
+    @Test func sankrantiGreetingOnlyInIndiaAndOnlyAroundTheFestival() throws {
+        func greets(_ utc: String, _ zone: String = "Asia/Kolkata") throws -> Bool {
+            let date = try Date(utc, strategy: .iso8601)
+            let zone = try #require(TimeZone(identifier: zone))
+            return WhatsNew.isSankranti(date, in: zone)
+        }
+        // The first and the last second of 13-17 January, Indian time.
+        #expect(try greets("2027-01-12T18:30:00Z"))
+        #expect(try greets("2027-01-17T18:29:59Z"))
+        #expect(try !greets("2027-01-12T18:29:59Z"))
+        #expect(try !greets("2027-01-17T18:30:00Z"))
+        #expect(try greets("2027-01-15T06:00:00Z", "Asia/Calcutta"))
+        // Not in another year or month.
+        #expect(try !greets("2028-01-15T06:00:00Z"))
+        #expect(try !greets("2027-02-15T06:00:00Z"))
+        // Nor in another country, also with the same clock (Sri Lanka).
+        #expect(try !greets("2027-01-15T06:00:00Z", "Asia/Colombo"))
+        #expect(try !greets("2027-01-15T06:00:00Z", "Europe/Prague"))
+    }
 }
