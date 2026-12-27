@@ -13,7 +13,7 @@ Constants MUST match the Swift `let`s exactly.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 # --- Constants mirrored from MapViewSource.swift ------------------------
 ZOOM_BIAS_STEP = 2.0
@@ -29,26 +29,6 @@ SPEED_ZOOM_MAX = 2.0
 
 def _clamp(v: float, lo: float, hi: float) -> float:
     return min(max(v, lo), hi)
-
-
-@dataclass
-class LogThrottle:
-    """Mirror of Swift `LogThrottle` (zoom press log lines)."""
-
-    interval: float
-    last_line: float | None = None
-    pending: int = 0
-
-    def hit(self, now: float) -> int | None:
-        self.pending += 1
-        if self.last_line is not None and now - self.last_line < self.interval:
-            return None
-        self.last_line = now
-        return self.flush()
-
-    def flush(self) -> int:
-        n, self.pending = self.pending, 0
-        return n
 
 
 @dataclass

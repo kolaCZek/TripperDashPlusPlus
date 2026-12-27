@@ -8,21 +8,10 @@
 //  purpose — see the `gridSide` doc comment for why even sizes leave a
 //  black wedge at the frame edge.)
 //
-//  Design (post-OSM-migration, late June 2026):
-//
-//    We used to call `MKMapSnapshotter.start` for each anchor, which
-//    bit us on iOS 16+: MapKit's GPU compositor is blocked from
-//    `.background` along with the rest of Metal. We had a state
-//    machine + did-become-active drain queue + measured-geometry
-//    persistence to work around it, and the whole thing was a tax
-//    we paid on every reroute.
-//
-//    OSM raster tiles fix this at the source: they're plain HTTPS
-//    PNG GETs (see `OSMTileFetcher`). URLSession works fine from
-//    `.background`. The on-disk cache becomes a pile of standard
-//    `{z}/{x}/{y}.png` files, browseable in Preview. Geometry is
-//    fully deterministic (Web Mercator math, see `WebMercator`),
-//    so we no longer persist any measured pxPerDeg headers.
+//  OSM raster tiles are plain HTTPS PNG GETs (see `OSMTileFetcher`), and
+//  URLSession works from `.background`, where MapKit's GPU compositor
+//  (`MKMapSnapshotter`) is blocked. Geometry is fully deterministic (Web
+//  Mercator math, see `WebMercator`).
 //
 //  Tile geometry:
 //
@@ -64,12 +53,8 @@ import UIKit
 
 /// One pre-rendered map tile composite + the geometry to place it.
 ///
-/// The field name `jpeg` is a historical artifact — the bytes are
-/// now PNG-encoded (OSM tiles are PNG natively, and re-encoding to
-/// JPEG would discard the alpha channel + add encoding cost for no
-/// memory savings on a 256-colour-palette PNG). Renamed inside
-/// `MapViewSource` would ripple too far; the name is internal and
-/// the contents are still self-describing image data.
+/// The field name `jpeg` is a misnomer: the bytes are PNG (lossless, and
+/// small with OSM's palette).
 ///
 /// `nonisolated`: built off the main actor by `RouteTileCache.composite`
 /// and handed back to it; a plain immutable value.
@@ -80,17 +65,15 @@ nonisolated struct RouteTile: Sendable {
     /// Empty for a position-fallback tile, whose decoded image is kept
     /// instead (`RouteTileSnapshot.positionFallbackDecodedImage`).
     let jpeg: Data
-    /// Pixel dimensions of the decoded image. Always
-    /// `(tilePixels, tilePixels)` for OSM stitches, but kept as a
-    /// field for backward compatibility with the MapKit-era renderer.
+    /// Pixel dimensions of the decoded image, always
+    /// `(tilePixels, tilePixels)`.
     let pixelSize: CGSize
     /// Pixel coordinates inside the bitmap where `center` lands: within
     /// half a pixel of the midpoint (`stitch` paints whole-pixel tile
     /// offsets).
     let centerPixel: CGPoint
     /// Pixels per degree of longitude at `center`, derived analytically
-    /// from `WebMercator.pixelsPerDegreeLongitude(zoom:)`. No probe,
-    /// no measurement — Web Mercator is fully deterministic.
+    /// from `WebMercator.pixelsPerDegreeLongitude(zoom:)`.
     let pxPerDegLon: Double
     /// Pixels per degree of latitude at `center`. Latitude-dependent
     /// (Mercator y-stretch) — see `WebMercator.pixelsPerDegreeLatitude`.
@@ -164,11 +147,9 @@ nonisolated final class DecodedTileCache: @unchecked Sendable {
 
 /// Process-wide cap on composites being stitched at once (the CPU part:
 /// CGContext, recolour, PNG encode — each holds a 6.5-12.8 MB bitmap).
-/// While stitching ran on the main actor only one could run at a time,
-/// whatever the number of caches baking; off the main actor the base, a
-/// reroute bake, the fine layer and the rescue tile could otherwise all
-/// stitch together. Tile fetches are not gated — waiting on the network
-/// must not hold a slot.
+/// Without it the base, a reroute bake, the fine layer and the rescue tile
+/// could all stitch together. Tile fetches are not gated — waiting on the
+/// network must not hold a slot.
 actor CompositeGate {
     nonisolated static let shared = CompositeGate(limit: RouteTileCache.parallelism)
 
@@ -269,10 +250,9 @@ nonisolated final class RouteTileSnapshot: @unchecked Sendable {
     /// live hint too. A hint past the end of THIS array must therefore be
     /// discarded rather than clamped: clamping `lo` to a nonsensical
     /// window still searches the wrong tiles, whereas falling through to
-    /// the full scan below is correct by construction. Crashed a rider
-    /// mid-ride with `Range requires lowerBound <= upperBound` when a
-    /// base-cache hint (~300) was applied to a freshly-installed fine
-    /// layer (~80 tiles), making `lo=296 > hi=79`.
+    /// the full scan below is correct by construction (a base-layer hint of
+    /// ~300 applied to a fine layer of ~80 tiles made `lo > hi`, and the
+    /// range below trapped).
     func nearestTile(to coord: CLLocationCoordinate2D, hintIndex: Int? = nil) -> (RouteTile, Int)? {
         guard !tiles.isEmpty else { return nil }
 
@@ -335,10 +315,9 @@ nonisolated final class RouteTileSnapshot: @unchecked Sendable {
             return (tiles[bestMainIdx], bestMainIdx)
         }
         // A layer without wing rows (coarse / fine) has nothing near a
-        // rider this far off the route — where the old wings would have
-        // won. Miss, so the renderer retries the base layer, whose wings
-        // cover it. (A fine main tile >1.5 km away would not even have the
-        // rider on its ~2.7 km bitmap.)
+        // rider this far off the route. Miss, so the renderer retries the
+        // base layer, whose wings cover it. (A fine main tile >1.5 km away
+        // would not even have the rider on its ~2.7 km bitmap.)
         // ponytail: coarse's 22 km composite would still cover 1.5-1.8 km
         // off-route, but this hands it to base, which blacks the frame
         // edges below ~0.77×. Only matters when manually zoomed out while
@@ -455,8 +434,6 @@ final class RouteTileCache {
     /// where the last anchor often sits offset from the centre. An ODD
     /// gridSide makes the bracket symmetric (`±gridSide/2`), so every
     /// side carries equal margin and the frame is always fully covered.
-    /// Field-reported 2026-06; reproduced + fixed via the PIL coverage
-    /// simulation (see `osm-tile-cache-rendering-pitfalls.md` Pitfall 11).
     /// Default composite grid side (ODD — see doc above). Layers may
     /// override per instance, but every layer MUST stay odd.
     nonisolated static let gridSide: Int = 5
@@ -476,13 +453,9 @@ final class RouteTileCache {
 
     /// Most anchors a single `extend()` will queue for baking.
     ///
-    /// Chosen from the 2026-09-02 ride: steady-state windows baked 6-11
-    /// anchors, so 12 leaves normal riding completely unchanged, while the
-    /// post-hard-snap bursts of 84-99 anchors get split across several passes.
-    /// Those bursts are where the 1.7-2.5 s main-actor hops and 0 fps RTP
-    /// windows happened — back when the stitch ran on the main actor; it
-    /// runs off it now (`composite`), and the cap keeps the tiles nearest
-    /// the rider first in the fetch queue.
+    /// Normal riding bakes 6-11 anchors a pass, so 12 leaves it unchanged;
+    /// after a big jump of the rider's offset (~90 anchors missing at once)
+    /// the cap keeps the tiles nearest the rider first in the fetch queue.
     ///
     /// Note this is per CACHE, and `MapViewSource.extendTileCache` extends
     /// every installed layer (base, fine, and coarse once a zoom-out has
@@ -556,16 +529,12 @@ final class RouteTileCache {
     /// kept; `bakeAnchors` evicts anything further back. At least
     /// `snapForwardWindow` (5 km) + `maxTileCentreDistance` (1.8 km): where
     /// a route passes near itself the snap can falsely jump up to 5 km
-    /// ahead of the real rider (review C3, not fixed), and the tiles around
-    /// the real position must survive that (review L2). (`resumeOffset` can
-    /// jump farther, after two agreeing fixes; those tiles are re-baked from
-    /// disk if it was wrong.) That also covers
-    /// `snapBackwardWindow` (1.5 km). Costs 5 km more of composites held
-    /// than the old 2 km window: ~21 base (main row every 700 m + a wing on
-    /// each side) and ~7 fine, ~20 MB of PNG at the sizes measured on a
-    /// Prague ride (~0.65 MB base, ~0.9 MB fine composite). A forward ride
-    /// then holds ~12 km (7 behind + 5 ahead): ~33 MB base + ~15 MB fine,
-    /// plus coarse once zoomed out.
+    /// ahead of the real rider, and the tiles around the real position must
+    /// survive that. (`resumeOffset` can jump farther, after two agreeing
+    /// fixes; those tiles are re-baked from disk if it was wrong.) That also
+    /// covers `snapBackwardWindow` (1.5 km). A forward ride holds ~12 km
+    /// (7 behind + 5 ahead): ~33 MB of PNG for base (~0.65 MB a composite)
+    /// + ~15 MB fine (~0.9 MB), plus coarse once zoomed out.
     static let evictBehindMeters: CLLocationDistance = 7_000
 
     // MARK: - Position-fallback tunables
@@ -597,10 +566,8 @@ final class RouteTileCache {
     /// covering the rider means the render path has already fallen through
     /// to the bare vector frame by the time the fetch starts: the rider
     /// watches an empty background for as long as the composite takes, then
-    /// the map reappears. A tester on a free ride — where this tile is the
-    /// ONLY source of map imagery, so the miss repeats every 800 m — saw
-    /// exactly that, reporting the screen going "blank and back 10/20/30
-    /// seconds later" with full cellular coverage the whole time.
+    /// the map reappears — every 800 m on a free ride, where this tile is
+    /// the ONLY source of map imagery, and with full cellular coverage.
     ///
     /// The gap is a DISTANCE but what it really buys is TIME for the bake,
     /// so size it against the worst plausible combination of both. The
@@ -613,59 +580,37 @@ final class RouteTileCache {
     /// 130 km/h is about all a Guerrilla 450 has; 200 km/h is well past it
     /// and still leaves room for a 3 s composite. A composite is ~25 tile
     /// fetches, so several seconds is realistic on poor mobile data — which
-    /// is exactly when this matters. An earlier revision used 300 m, which
-    /// is only 5.4 s at 200 km/h — too tight once the throttle is paid.
+    /// is exactly when this matters. (300 m would be only 5.4 s at 200 km/h:
+    /// too tight once the throttle is paid.)
     /// `ponytail: fixed distance, not speed-scaled — if a rider on
     /// genuinely bad data still sees the gap, derive the ring from current
     /// speed rather than widening this again.`
     ///
-    /// Spending 400 m instead of 300 m is close to free: the composite is
-    /// 3.7 km on a side at UK latitudes and ~6 km near the equator (it is a
-    /// fixed pixel grid, so it covers more ground the closer to the equator
-    /// you are), putting the edge 1.8-3 km from centre. At 400 m the rider
-    /// is nowhere near it.
+    /// 400 m is close to free: the composite is 3.7 km on a side at UK
+    /// latitudes and more nearer the equator, so its edge is at least
+    /// 1.8 km from the centre and the rider is nowhere near it.
     static let positionFallbackRefreshRadius: CLLocationDistance = 400
 
     // MARK: - Stored state
 
     // MARK: - Rolling-window state
     //
-    // Rolling-window architecture (mid-2026):
-    //
-    //   The old `prerender` paid the full bake cost upfront — for a
-    //   300 km road trip that meant fetching ~600 tiles and waiting
-    //   30 s before the rider could press "Go". Worse, if you decided
-    //   to ride 10 km then turn back home, you'd have wasted ~80 % of
-    //   that bake on tiles you'd never see.
-    //
-    //   The new architecture:
-    //     1. Compute *all* anchors upfront (main + wings). Cheap —
-    //        just lat/lon arithmetic, no I/O.
-    //     2. Bake only an initial **fast-start window** near the route
-    //        start: ~8 km of main anchors with their wing tiles.
-    //        Typical: 12 main + 24 wing = ~36 composites = ~3-5 s
-    //        on 4G, well under the rider's tolerance for "tap → go".
-    //        Baked in two batches: the route row of the first
-    //        `firstBatchMeters` first (published on its own, so the
-    //        corridor under the rider arrives in about a second), then
-    //        the rest of the window and the wings.
-    //        (Mid-ride re-bakes — reroute, palette switch — use a 2 km
-    //        window around the rider instead, see
-    //        `MapViewSource.rerouteBakeAheadMeters`.)
-    //     3. Expose `extend(near:)`. The navigator hooks this into
-    //        every GPS fix (throttled in the caller — we don't enforce
-    //        that here). It bakes any not-yet-baked anchors that fall
-    //        within the lookahead window of the rider's current
-    //        position. Wings are baked along with their main anchor.
-    //     4. `nearestTile(to:)` only returns baked tiles. Unbaked
-    //        anchors are invisible to the renderer — the vector-only
-    //        fallback you already see for off-route territory just
-    //        extends to "ahead of the rolling window".
-    //
-    //   Net effect: instant nav start, scale-free behaviour for any
-    //   route length, and rebuilds (reroute mid-trip) are also fast
-    //   because `extend()` is idempotent and disk cache survives
-    //   the cache instance going away.
+    //   1. Compute *all* anchors upfront (main + wings). Cheap — just
+    //      lat/lon arithmetic, no I/O.
+    //   2. Bake only a **fast-start window** near the route start: ~8 km of
+    //      main anchors with their wing tiles, ~36 composites = ~3-5 s on
+    //      4G (a whole 300 km route would keep the rider waiting for tiles
+    //      they may never see). Two batches: the route row of the first
+    //      `firstBatchMeters` first (published on its own, so the corridor
+    //      under the rider arrives in about a second), then the rest of the
+    //      window and the wings. (Mid-ride re-bakes — reroute, palette
+    //      switch — use a 2 km window around the rider instead, see
+    //      `MapViewSource.rerouteBakeAheadMeters`.)
+    //   3. `extend(near:)`, called on every GPS fix (throttled in the
+    //      caller), bakes any not-yet-baked anchors within the lookahead
+    //      window of the rider, wings along with their main anchor.
+    //   4. `nearestTile(to:)` only returns baked tiles; ahead of the window
+    //      the renderer shows the vector-only fallback.
 
     /// One anchor in the allAnchors array. Identifies position
     /// along the polyline + which lateral row (0=main, -1=left wing,
@@ -824,7 +769,7 @@ final class RouteTileCache {
     ///     half-dark composite;
     ///   * `imageCache` is keyed by anchor index, not by style, so a
     ///     style swap inside one instance would serve wrong-palette
-    ///     bitmaps (same failure shape as the reorder bug in Pitfall #2).
+    ///     bitmaps.
     let style: MapStyle
 
     /// OSM zoom level for THIS layer's composites. Defaults to the base
@@ -833,7 +778,7 @@ final class RouteTileCache {
     /// value shadows `Self.zoom` inside composite geometry.
     let zoom: Int
 
-    /// Composite grid side for THIS layer (MUST be ODD — Pitfall 11).
+    /// Composite grid side for THIS layer (MUST be ODD, see `Self.gridSide`).
     let gridSide: Int
 
     /// Fast-start + rolling bake-ahead window for THIS layer. The base
@@ -861,7 +806,7 @@ final class RouteTileCache {
     let bakesLateralRows: Bool
 
     /// Composite bitmap side in px, DERIVED from this layer's gridSide so
-    /// the two can never drift apart (Pitfall 11).
+    /// the two can never drift apart.
     var tilePixels: Int { gridSide * WebMercator.tilePixels }
 
     init(
@@ -1088,21 +1033,9 @@ final class RouteTileCache {
 
         // Cap how much a single extend() may queue.
         //
-        // When this cap was added the stitch still ran on the main actor,
-        // so a large batch was a long main-thread occupation (it now runs
-        // off the main actor, see `composite`; the cap still keeps the
-        // nearest tiles first in the fetch queue). Normally extend() finds a
-        // handful of new anchors as the rider rolls forward, but after a
-        // hard-snap — the since-removed motion interpolator jumping the
-        // displayed position km back onto the GPS fix — the rider's route
-        // offset moved by a large distance at once and the whole new window
-        // was missing.
-        //
-        // Measured on the 2026-09-02 ride: snaps of 1769 m / 3275 m / 5313 m
-        // were each followed within seconds by bake bursts of 130-180/min and
-        // main-actor hops of 1.7-2.5 s, during which RTP throughput fell to
-        // 0 fps. Windows above ~90 bakes/min showed a stall 43% of the time
-        // versus 4% below it.
+        // Normally extend() finds a handful of new anchors as the rider
+        // rolls forward; after a big jump of the rider's route offset the
+        // whole window is missing at once.
         //
         // The remainder is not dropped: extend() is called continuously
         // while navigating, so the next call picks up where this one stopped.
@@ -1150,20 +1083,19 @@ final class RouteTileCache {
         // Sendable snapshots for the off-main children (no `self` in them).
         let z = zoom, g = gridSide, style = self.style, window = self.window
 
-        await withTaskGroup(of: (Int, RouteTile?).self) { group in
-            var nextSlot = 0
-            // Prime the pool.
-            for _ in 0..<min(Self.parallelism, total) {
-                let i = indices[nextSlot]
-                nextSlot += 1
-                let center = allAnchors[i].coord
-                let want = TileWant(window: window, offset: allAnchors[i].routeOffsetMeters, row: allAnchors[i].lateralRow)
-                let missing = bakedTileByIndex[i]?.missing ?? []
-                group.addTask {
-                    let tile = await RouteTileCache.composite(center: center, zoom: z, gridSide: g, style: style, want: want, repairing: missing)?.tile
-                    return (i, tile)
-                }
+        func enqueue(_ i: Int, _ group: inout TaskGroup<(Int, RouteTile?)>) {
+            let center = allAnchors[i].coord
+            let want = TileWant(window: window, offset: allAnchors[i].routeOffsetMeters, row: allAnchors[i].lateralRow)
+            let missing = bakedTileByIndex[i]?.missing ?? []
+            group.addTask {
+                let tile = await RouteTileCache.composite(center: center, zoom: z, gridSide: g, style: style, want: want, repairing: missing)?.tile
+                return (i, tile)
             }
+        }
+
+        await withTaskGroup(of: (Int, RouteTile?).self) { group in
+            var nextSlot = min(Self.parallelism, total)
+            for i in indices[..<nextSlot] { enqueue(i, &group) }
             for await (idx, tile) in group {
                 inFlight.remove(idx)
                 if let tile = tile {
@@ -1175,27 +1107,17 @@ final class RouteTileCache {
                 completed += 1
                 progress?(Double(completed) / Double(total))
                 if nextSlot < total {
-                    let i = indices[nextSlot]
-                    nextSlot += 1
-                    let center = allAnchors[i].coord
-                    let want = TileWant(window: window, offset: allAnchors[i].routeOffsetMeters, row: allAnchors[i].lateralRow)
-                    let missing = bakedTileByIndex[i]?.missing ?? []
                     // Yield before queueing the next composite so the main
                     // actor can service anything waiting behind us.
                     //
-                    // The stitch itself now runs off the main actor (see the
-                    // static `composite`), but installing each result and
-                    // queueing the next still hop here; back-to-back hops
-                    // were what starved the RTP metrics timer and the
-                    // CoreLocation delivery hop on the 2026-09-02 ride
-                    // (hops of 1.7-2.5 s, RTP at 0 fps during heavy bake
-                    // windows, back when the stitch ran on main). Kept as
-                    // cheap insurance.
+                    // The stitch runs off the main actor (see the static
+                    // `composite`), but installing each result and queueing
+                    // the next hop here; back-to-back hops can starve the
+                    // RTP send and the CoreLocation delivery. Cheap
+                    // insurance.
                     await Task.yield()
-                    group.addTask {
-                        let tile = await RouteTileCache.composite(center: center, zoom: z, gridSide: g, style: style, want: want, repairing: missing)?.tile
-                        return (i, tile)
-                    }
+                    enqueue(indices[nextSlot], &group)
+                    nextSlot += 1
                 }
             }
         }
@@ -1220,8 +1142,8 @@ final class RouteTileCache {
         //
         // Evict first: composites more than `evictBehindMeters` behind the
         // rider (by route offset) are never drawn again on a forward ride,
-        // and on a long ride they were the whole of the cache's growth
-        // (each is a ~0.65-0.9 MB PNG). `tiles` / `tileRowKind` /
+        // and without this the cache grows with the ride (~0.65-0.9 MB of
+        // PNG each). `tiles` / `tileRowKind` /
         // `tileAnchorIndex` are rebuilt from `bakedTileByIndex` just below,
         // so dropping the key here keeps all four consistent. Its decoded
         // image goes too; an evicted anchor that comes back into the
@@ -1313,10 +1235,6 @@ final class RouteTileCache {
         return out
     }
 
-    /// Find the main-row anchor closest to `coord` and return its
-    /// `routeOffsetMeters`. Used to snap the rider position to a
-    /// well-defined "distance along route" value.
-    ///
     /// Snap a GPS fix to the route offset of the nearest MAIN-row anchor.
     ///
     /// `allowJump` defaults to false, which constrains the search to
@@ -1325,27 +1243,13 @@ final class RouteTileCache {
     /// fresh route after a reroute), where the rider genuinely can be
     /// anywhere along the new polyline.
     ///
-    /// WHY THE CONSTRAINT (field report, 8/2026): the rider's position on
-    /// the streamed map jumped several km ahead of where they actually
-    /// were, while the dash's maneuver glyph kept navigating correctly.
-    /// That split is the tell — the two consume different position logic:
-    ///
-    ///   * the glyph goes through `PolylineMath.nearestSegment(from:)`,
-    ///     which carries a forward cursor (`lastSegmentIndex`) and so never
-    ///     moves backwards. It is NOT bounded ahead, though: it takes the
-    ///     nearest segment anywhere from the cursor to the route end, so
-    ///     where the route passes near itself GPS noise can still make it
-    ///     jump forward, and it can never come back (review item C3, not
-    ///     fixed) — but it did not jump in the field report above;
-    ///   * this function scanned EVERY anchor on the whole route, took the
-    ///     global argmin and accepted anything within 3 km, with no
-    ///     reference at all to where the rider was a moment ago.
-    ///
-    /// So anywhere the route passes near itself — a loop, a switchback, an
-    /// out-and-back, or simply a parallel carriageway — the global argmin
-    /// can pick an anchor kilometres away along the route while the glyph
-    /// stays right. The 3 km tolerance made it worse: it is more than four
-    /// anchor strides (700 m), so a large jump was well inside tolerance.
+    /// WHY THE CONSTRAINT: anywhere the route passes near itself — a loop,
+    /// a switchback, an out-and-back, a parallel carriageway — the nearest
+    /// of ALL anchors can be kilometres away along the route, and the map
+    /// jumps there while the dash's maneuver glyph stays right (it goes
+    /// through `PolylineMath.nearestSegment(from:)`, whose cursor never
+    /// moves backwards). `maxDistance` can't stop that: it is more than four
+    /// anchor strides.
     ///
     /// The window is asymmetric on purpose: a rider moves forward along
     /// the route between fixes, so allow a generous forward reach but only
@@ -1433,13 +1337,12 @@ final class RouteTileCache {
         positionFallbackInFlight = true
         defer { positionFallbackInFlight = false }
         log.info("Baking position-fallback tile (z=\(self.zoom, privacy: .public)) around rider")
-        // No PNG: a position tile is never persisted, so its bitmap is kept
-        // as decoded instead of encoded here and decoded again per frame.
-        // Urgent: this tile is what the dash shows now; it goes ahead of
-        // any corridor look-ahead queued for the network and the stitch.
+        // Wanted around the rider (no `offset`): it goes ahead of any
+        // corridor look-ahead in the network and stitch queues, since it is
+        // what the dash shows now, and it gets no PNG: its bitmap is kept as
+        // decoded instead of encoded here and decoded again per frame.
         let baked = await Self.composite(center: center, zoom: zoom, gridSide: gridSide, style: style,
-                                         want: TileWant(window: window), repairing: missing,
-                                         png: false, urgent: true)
+                                         want: TileWant(window: window), repairing: missing)
         positionRetryAt = Self.positionRetry(repairing: !missing.isEmpty, missing: baked?.tile.missing.count, now: Date())
         if let baked = baked {
             positionFallbackTile = baked.tile
@@ -1492,7 +1395,7 @@ final class RouteTileCache {
 
     /// Produce a parallel row of anchors offset perpendicular to the
     /// main polyline by `offsetMeters`. Flat-earth approximation —
-    /// fine for offsets ≤ a few km. (Unchanged from the MapKit era.)
+    /// fine for offsets ≤ a few km.
     private func lateralAnchors(
         _ anchors: [CLLocationCoordinate2D],
         offsetMeters: CLLocationDistance
@@ -1545,8 +1448,7 @@ final class RouteTileCache {
     ///   5. PNG-encode (route tiles) and wrap in a RouteTile, with the
     ///      bitmap alongside.
     ///
-    /// Geometry is fully deterministic — no probe, no measure. The
-    /// renderer in `MapViewSource` reads `pxPerDeg` and `centerPixel`
+    /// The renderer in `MapViewSource` reads `pxPerDeg` and `centerPixel`
     /// from the returned tile and gets pixel-exact results.
     ///
     /// `repairing`: the tiles the composite there now is missing (empty = a
@@ -1556,7 +1458,7 @@ final class RouteTileCache {
     ///
     /// Runs OFF the main actor (`@concurrent`): the stitch (CGContext
     /// setup, ~25-49 PNG decodes and blits, the dark palette's vImage
-    /// colour matrix, the PNG encode) used to hold the main actor for the
+    /// colour matrix, the PNG encode) would hold the main actor for the
     /// whole bake, starving the RTP stream and the CoreLocation hop. Takes
     /// only Sendable values and touches no cache state — the caller
     /// (`bakeAnchors` / `ensurePositionFallback`, on the main actor)
@@ -1569,9 +1471,7 @@ final class RouteTileCache {
         gridSide: Int,
         style: MapStyle,
         want: TileWant,
-        repairing: [TileXY],
-        png: Bool = true,
-        urgent: Bool = false
+        repairing: [TileXY]
     ) async -> (tile: RouteTile, image: CompositeImage)? {
         guard want.rank != nil else { return nil }
         if !repairing.isEmpty {
@@ -1585,7 +1485,7 @@ final class RouteTileCache {
         }
 
         // Fractional tile coords for the center. `WebMercator.tile` is
-        // NaN-hardened: a non-finite coordinate used to trap in the
+        // NaN-hardened: a non-finite coordinate would trap in the
         // `Int(floor(fx))` below, which is a hard process kill.
         let (fx, fy) = WebMercator.tile(for: center, zoom: z)
 
@@ -1629,11 +1529,12 @@ final class RouteTileCache {
         // Only the CPU part is gated (see `CompositeGate`); the fetches
         // above never hold a slot. `stitch` is synchronous and cannot
         // throw, so the slot is always released.
-        await CompositeGate.shared.acquire(urgent: urgent)
+        let aroundRider = want.offset == nil
+        await CompositeGate.shared.acquire(urgent: aroundRider)
         let tile = stitch(
             center: center, zoom: z, gridSide: gridSide, style: style,
             tlx: tlx, tly: tly, fx: fx, fy: fy,
-            tiles: tilesData, missing: missing, png: png
+            tiles: tilesData, missing: missing, png: !aroundRider
         )
         await CompositeGate.shared.release()
         return tile
@@ -1670,7 +1571,7 @@ final class RouteTileCache {
     ) -> (tile: RouteTile, image: CompositeImage)? {
         let pxPerDegLon = WebMercator.pixelsPerDegreeLongitude(zoom: z)
         let pxPerDegLat = WebMercator.pixelsPerDegreeLatitude(latitude: center.latitude, zoom: z)
-        // Same derivation as the instance `tilePixels` (Pitfall 11).
+        // Same derivation as the instance `tilePixels`.
         let bitmapSize = gridSide * WebMercator.tilePixels
 
         // Pixel offset of the requested center inside the assembled
@@ -1765,16 +1666,14 @@ final class RouteTileCache {
 
         // Recolour the assembled composite for the dark palette. The tiles
         // and the land fill behind missing-tile gaps were both drawn in
-        // OSM Carto's LIGHT colours; for `.dark` we now run the whole
-        // bitmap through one CPU colour matrix (invert + 180° hue-rotate)
-        // so the map reads as a legible dark palette while keeping OSM's
-        // semantics (water blue, parks green). `.light` has no transform
-        // and skips this entirely. Done HERE — after the tiles + land
-        // fill. CPU-only (vImage) so it runs while the phone is locked.
-        // See `TileColorTransform`. The light palette gets the contrast lift
-        // instead (#257: white roads on near-white land wash out in the
-        // dash's 4:2:0 H.264); before the invert it would brighten the dark
-        // map 1.5× (glare at night).
+        // OSM Carto's LIGHT colours; one CPU colour matrix (invert + 180°
+        // hue-rotate) over the whole bitmap gives a legible dark palette
+        // that keeps OSM's semantics (water blue, parks green). Done HERE,
+        // after the tiles + land fill; CPU-only (vImage) so it runs while
+        // the phone is locked. See `TileColorTransform`. The light palette
+        // gets the contrast lift instead (white roads on near-white land
+        // wash out in the dash's 4:2:0 H.264); before the invert it would
+        // brighten the dark map 1.5× (glare at night).
         (style.colorTransform ?? TileColorTransform.contrast).applyInPlace(to: ctx)
         TileColorTransform.sharpenInPlace(ctx)
 

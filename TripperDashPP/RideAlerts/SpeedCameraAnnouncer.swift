@@ -23,9 +23,9 @@
 //  Each tick `ActiveNavLoop.emitCameraVoice` feeds the announcer the
 //  rider's plain lat/lon/heading, the cameras loaded for the route and,
 //  while navigating, the route-ahead polyline; it answers with the camera
-//  to announce, or nil. The warning is spoken ONCE per camera, when the
+//  to announce, or nil. The warning is spoken once per pass, when the
 //  rider enters the warning radius AND the camera is genuinely ahead (not
-//  one already passed, sitting behind the rider), then never repeats.
+//  one already passed, sitting behind the rider).
 //
 //  ── Firing rules ─────────────────────────────────────────────────────
 //
@@ -43,11 +43,11 @@
 //      pure proximity decides, so a cold start near a camera still warns.
 //   3. Once per pass — a camera fires once, also across a reroute or leg
 //      advance (the merged fetch hands the same cameras again); it is
-//      forgotten once the rider is `forgetMeters` from it or has ridden
-//      `forgetRiddenMeters` since the warning, so the way back, a second
-//      lap or a loop around the block warns again. `reset()` (nav stop,
-//      free ride / arrival) forgets all. A warning the busy voice dropped
-//      (`notSpoken`) doesn't count: the next tick answers it again.
+//      forgotten once the rider has ridden `forgetRiddenMeters` since the
+//      warning, so the way back, a second lap or a loop around the block
+//      warns again. `reset()` (nav stop, free ride / arrival) forgets all.
+//      A warning the busy voice dropped (`notSpoken`) doesn't count: the
+//      next tick answers it again.
 //   4. Section ends — cameras at the end of an average-speed section being
 //      approached or ridden are filtered out first
 //      (`excludingSectionEnds`), so a section is announced once, at its
@@ -91,22 +91,17 @@ struct SpeedCameraAnnouncer {
     /// off a curve should still warn.
     static let aheadHalfAngleDegrees: Double = 75
 
-    /// A fired camera is forgotten this far (straight line) from the rider,
-    /// like `RoadHazardAnnouncer.forgetMeters`: well past the warning radius,
-    /// so it can't fire twice on one approach.
-    static let forgetMeters: Double = 700
-
-    /// Or after this much ridden since its warning: a loop that never gets
-    /// `forgetMeters` away. Along the route that is 200 m past the camera.
+    /// A fired camera is forgotten after this much ridden since its warning:
+    /// along the route 200 m past it, so it can't fire twice on one approach.
     static let forgetRiddenMeters: Double = 600
 
     /// Riding is counted in steps of at least this, so the GPS jitter of a
     /// standing bike doesn't add up to a ride.
     static let minStepMeters: Double = 10
 
-    /// Cameras already announced and not yet left behind, with `ridden` at
-    /// the warning.
-    private var fired: [Int64: (camera: Target, at: Double)] = [:]
+    /// Cameras already announced and not yet left behind: `ridden` at the
+    /// warning.
+    private var fired: [Int64: Double] = [:]
     /// Metres ridden so far, and where the last counted step ended.
     private var ridden = 0.0
     private var anchor: (lat: Double, lon: Double)?
@@ -142,8 +137,8 @@ struct SpeedCameraAnnouncer {
 
         for cam in cameras {
             if fired[cam.id] != nil { continue }
-            let d = Self.haversineMeters(lat1: riderLat, lon1: riderLon,
-                                         lat2: cam.latitude, lon2: cam.longitude)
+            let d = RouteProjection.haversineMeters(lat1: riderLat, lon1: riderLon,
+                                                    lat2: cam.latitude, lon2: cam.longitude)
             guard d.isFinite, d <= Self.warnRadiusMeters else { continue }
 
             if headingKnown {
@@ -160,24 +155,19 @@ struct SpeedCameraAnnouncer {
         }
 
         if let best {
-            fired[best.id] = (camera: best, at: ridden)
+            fired[best.id] = ridden
         }
         return best
     }
 
     private mutating func forgetLeftBehind(_ lat: Double, _ lon: Double) {
         let last = anchor ?? (lat: lat, lon: lon)
-        let step = Self.haversineMeters(lat1: last.lat, lon1: last.lon, lat2: lat, lon2: lon)
+        let step = RouteProjection.haversineMeters(lat1: last.lat, lon1: last.lon, lat2: lat, lon2: lon)
         if anchor == nil || step >= Self.minStepMeters {
             ridden += step
             anchor = (lat: lat, lon: lon)
         }
-        guard !fired.isEmpty else { return }
-        fired = fired.filter { _, warned in
-            ridden - warned.at < Self.forgetRiddenMeters
-                && Self.haversineMeters(lat1: lat, lon1: lon, lat2: warned.camera.latitude,
-                                        lon2: warned.camera.longitude) <= Self.forgetMeters
-        }
+        fired = fired.filter { ridden - $0.value < Self.forgetRiddenMeters }
     }
 
     /// Max lateral offset (metres) a camera's projection may sit off the
@@ -228,7 +218,7 @@ struct SpeedCameraAnnouncer {
         // (with room for both lateral offsets) drops nothing that could fire.
         let near = cameras.filter {
             fired[$0.id] == nil
-                && Self.haversineMeters(lat1: riderLat, lon1: riderLon, lat2: $0.latitude, lon2: $0.longitude)
+                && RouteProjection.haversineMeters(lat1: riderLat, lon1: riderLon, lat2: $0.latitude, lon2: $0.longitude)
                     <= Self.warnRadiusMeters + 2 * Self.maxLateralOffsetMeters
         }
         guard !near.isEmpty,
@@ -254,7 +244,7 @@ struct SpeedCameraAnnouncer {
         }
 
         if let best {
-            fired[best.id] = (camera: best, at: ridden)
+            fired[best.id] = ridden
         }
         return best
     }
@@ -271,8 +261,8 @@ struct SpeedCameraAnnouncer {
         guard !ends.isEmpty else { return cameras }
         return cameras.filter { cam in
             !ends.contains {
-                haversineMeters(lat1: cam.latitude, lon1: cam.longitude,
-                                lat2: $0.lat, lon2: $0.lon) < sectionEndRadiusMeters
+                RouteProjection.haversineMeters(lat1: cam.latitude, lon1: cam.longitude,
+                                                lat2: $0.lat, lon2: $0.lon) < sectionEndRadiusMeters
             }
         }
     }
@@ -290,19 +280,6 @@ struct SpeedCameraAnnouncer {
     }
 
     // MARK: - Geometry (pure, testable)
-
-    /// Great-circle distance in metres between two lat/lon points.
-    static func haversineMeters(lat1: Double, lon1: Double,
-                                lat2: Double, lon2: Double) -> Double {
-        let earthRadius = 6_371_000.0
-        let dLat = (lat2 - lat1) * .pi / 180
-        let dLon = (lon2 - lon1) * .pi / 180
-        let a = sin(dLat / 2) * sin(dLat / 2)
-            + cos(lat1 * .pi / 180) * cos(lat2 * .pi / 180)
-            * sin(dLon / 2) * sin(dLon / 2)
-        let c = 2 * atan2(sqrt(a), sqrt(1 - a))
-        return earthRadius * c
-    }
 
     /// Initial bearing (degrees, 0 = north, clockwise) from point 1 to
     /// point 2 — the compass direction the rider must face to reach the
@@ -377,18 +354,7 @@ struct RoadHazardAnnouncer {
                          routeAhead: [(lat: Double, lon: Double)],
                          hazards: [RoadHazard],
                          skipCrossingNear: (lat: Double, lon: Double)? = nil) -> RoadHazard? {
-        // Only the first stretch: on a loop or out-and-back route the
-        // return leg would otherwise claim a hazard on the way out. Counted
-        // from the rider: `routeAhead` starts at the start of the rider's
-        // segment, which on a long straight can be far behind.
-        let intoSegment = routeAhead.first.map {
-            RouteProjection.haversineMeters(lat1: $0.lat, lon1: $0.lon, lat2: riderLat, lon2: riderLon)
-        } ?? 0
-        let projection = RouteProjection(coords: routeAhead.map {
-            RouteProjection.Point(latitude: $0.lat, longitude: $0.lon)
-        }, trimmedTo: Self.warnMeters + 200 + intoSegment)
-        guard projection.isUsable, riderLat.isFinite, riderLon.isFinite else { return nil }
-        let rider = RouteProjection.Point(latitude: riderLat, longitude: riderLon)
+        guard riderLat.isFinite, riderLon.isFinite else { return nil }
         func meters(_ h: RoadHazard, _ lat: Double, _ lon: Double) -> Double {
             RouteProjection.haversineMeters(lat1: h.lat, lon1: h.lon, lat2: lat, lon2: lon)
         }
@@ -398,17 +364,21 @@ struct RoadHazardAnnouncer {
         }
         if let b = lastSpokenBump, meters(b, riderLat, riderLon) > Self.forgetMeters { lastSpokenBump = nil }
         // The straight line is never longer than the road, so this cheap
-        // cut drops nothing in range before the O(route) projection.
-        let inRange = hazards.compactMap { h -> (RoadHazard, Double)? in
-            guard !handledIDs.contains(h.id),
-                  meters(h, riderLat, riderLon) <= Self.warnMeters,
-                  let ahead = projection.alongRouteDistanceAhead(
-                      rider: rider,
-                      target: .init(id: h.id, latitude: h.lat, longitude: h.lon),
-                      maxLateralMeters: RoadHazard.maxLateralMeters),
-                  ahead <= (h.kind == .bump ? Self.bumpWarnMeters : Self.warnMeters)
+        // cut drops nothing in range before the route is touched.
+        let near = hazards.filter {
+            !handledIDs.contains($0.id) && meters($0, riderLat, riderLon) <= Self.warnMeters
+        }
+        guard !near.isEmpty,
+              let rider = RouteProjection.RiderAhead(
+                rider: .init(latitude: riderLat, longitude: riderLon), routeAhead: routeAhead,
+                reach: Self.warnMeters + 200)
+        else { return nil }
+        let inRange = near.compactMap { h -> (RoadHazard, Double)? in
+            guard let pass = rider.passes(of: .init(latitude: h.lat, longitude: h.lon),
+                                          maxLateralMeters: RoadHazard.maxLateralMeters).first
             else { return nil }
-            return (h, ahead)
+            let ahead = pass.alongMeters - rider.alongMeters
+            return ahead <= (h.kind == .bump ? Self.bumpWarnMeters : Self.warnMeters) ? (h, ahead) : nil
         }.sorted { $0.1 < $1.1 }
 
         for (h, _) in inRange {

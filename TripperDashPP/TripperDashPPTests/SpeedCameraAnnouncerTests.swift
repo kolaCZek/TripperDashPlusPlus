@@ -6,7 +6,7 @@
 //  a camera fires once when the rider enters the warning radius AND it is
 //  ahead (by heading cone, or along the route polyline when there is
 //  one), never fires for a camera behind the rider or on a parallel road,
-//  never repeats, and resets cleanly. Also covers the average-speed
+//  warns once per pass, and resets cleanly. Also covers the average-speed
 //  section tracker and Overpass section/device decoding, the section-end
 //  camera filter, camera-data merging / bbox coverage, and the
 //  `SpeedLimitWarner` ("Speed limit N") episode rules. Pure value types,
@@ -133,7 +133,7 @@ struct SpeedCameraAnnouncerTests {
 
     @Test func haversineKnownDistance() {
         // ~222 m for 0.002° latitude at this latitude band.
-        let d = SpeedCameraAnnouncer.haversineMeters(
+        let d = RouteProjection.haversineMeters(
             lat1: 50.0, lon1: 14.0, lat2: 50.002, lon2: 14.0)
         #expect(d > 210 && d < 235)
     }
@@ -494,6 +494,10 @@ struct AlertsAlongRouteTests {
         let said = callouts(eight, [camera(1, 200, 0)])
         #expect(said.count == 1)
         #expect(abs((said.first ?? 0) - 6300) <= 25)
+        // On the crossing itself: one for each road.
+        let onIt = callouts(eight, [camera(1, 2, 2)])
+        #expect(onIt.count == 2)
+        #expect(abs((onIt.first ?? 0) - 1100) <= 25 && abs((onIt.last ?? 0) - 6100) <= 25)
     }
 
     @Test func gpsGapWarnsOnlyForWhatIsStillAhead() {
@@ -530,7 +534,7 @@ struct AlertsAlongRouteTests {
 
     @Test func aBlockRiddenRoundWarnsOnBothPasses() {
         // Past the camera, once round the block and past it again, never
-        // 700 m away from it.
+        // far away from it.
         for side in [200.0, 400.0] {
             let block: [(Double, Double)] = [(0, -1500), (0, side), (-side, side), (-side, 0), (1500, 0)]
             let said = callouts(block, [camera(1, -30, 0)])
@@ -586,6 +590,22 @@ struct AlertsAlongRouteTests {
         // Each direction is announced at its own start, never at its end.
         let expected: [Int64] = [1, 2]
         #expect(said == expected)
+    }
+
+    @Test func aGapOverAWholeSectionDoesNotEnterIt() {
+        let a = pt(2, 1000), b = pt(2, 2000)
+        let up = SpeedSection(id: 10, fromLat: a.latitude, fromLon: a.longitude,
+                              toLat: b.latitude, toLon: b.longitude, maxspeedKmh: 80)
+        var tracker = SpeedSectionTracker()
+        var inside = 0
+        let before = Array(stride(from: 20.0, through: 940, by: 20))
+        let after = Array(stride(from: 2200.0, through: 2800, by: 20))
+        ride(outAndBack, alongs: before + after) { _, time, fix, ahead in
+            let reading = tracker.onTick(riderLat: fix.latitude, riderLon: fix.longitude, time: time,
+                                         routeAhead: ahead, sections: [up])
+            if reading != nil { inside += 1 }
+        }
+        #expect(inside == 0)
     }
 }
 
@@ -791,6 +811,22 @@ struct RoadHazardTests {
         var a = RoadHazardAnnouncer()
         #expect(a.onTick(riderLat: 50.0, riderLon: 14.0, routeAhead: outAndBack,
                          hazards: [bump(1, 0.0015, 0.00002)])?.id == 1)
+        // Farther up, the way back is in reach too: still ~170 m ahead.
+        let nearTheEnd = a.onTick(riderLat: 50.003, riderLon: 14.0, routeAhead: outAndBack,
+                                  hazards: [bump(2, 0.0045, 0.00002)])
+        #expect(nearTheEnd?.id == 2)
+    }
+
+    @Test func aFixTowardsTheWayBackStillHearsTheHazardBeforeTheTurnaround() {
+        // 500 m out and back, a vertex every 50 m, the way back 3 m east. The
+        // rider is 200 m from the turnaround, the fix nearer to the way back,
+        // the bump 150 m ahead on the way out.
+        let out = (0...10).map { (lat: 50.0 + Double($0) * 0.00045, lon: 14.0) }
+        let back = out.reversed().map { (lat: $0.lat, lon: 14.00004) }
+        var a = RoadHazardAnnouncer()
+        let hit = a.onTick(riderLat: 50.0027, riderLon: 14.00003, routeAhead: Array(out[6...]) + back,
+                           hazards: [bump(1, 0.00405, 0.00002)])
+        #expect(hit?.id == 1)
     }
 
     @Test func longStraightSegmentStillWarnsPastItsEnd() {

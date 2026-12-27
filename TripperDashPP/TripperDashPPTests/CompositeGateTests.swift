@@ -128,6 +128,8 @@ private actor FakeTileServer {
         return (Data([1]), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!)
     }
 
+    func hold() { holding = true }
+
     func releaseOne() { if !held.isEmpty { held.removeFirst().resume() } }
 
     func releaseAll() {
@@ -203,6 +205,34 @@ struct TileFetchQueueTests {
         #expect(!rider && !ahead && asked == 0)
     }
 
+    @Test func aRetryEndsWithTheRide() async {
+        let server = FakeTileServer(holding: true)
+        let fetcher = OSMTileFetcher(loader: { url in try await server.answer(url) })
+        let window = TileBakeWindow(behind: 500, ahead: 10_000)
+        await server.set(down: true)
+        let tile = Task { await get(fetcher, 1, TileWant(window: window)) }
+        while await server.asked.isEmpty { try? await Task.sleep(for: .milliseconds(2)) }
+        window.close()
+        await server.releaseAll()
+        _ = await tile.value
+        let asked = await server.asked.count
+        #expect(asked == 1)
+    }
+
+    @Test func theNearestAheadIsNextAndWhatIsJustBehindLast() {
+        let window = TileBakeWindow(behind: 500, ahead: 8_700)
+        window.move(to: 10_000)
+        let ranks: [Double] = [window.rank(offset: nil, row: 0), window.rank(offset: 10_000, row: 0),
+                               window.rank(offset: 10_700, row: 0), window.rank(offset: 10_000, row: -1),
+                               window.rank(offset: 14_900, row: 0), window.rank(offset: 9_600, row: 0)]
+            .compactMap { $0 }
+        let sorted = ranks.sorted()
+        #expect(ranks.count == 6)
+        #expect(ranks == sorted)
+        #expect(window.rank(offset: 9_400, row: 0) == nil)
+        #expect(window.rank(offset: 18_800, row: 0) == nil)
+    }
+
     @Test func aRefusalStopsEveryRequestUntilRetryAfter() async {
         let server = FakeTileServer(), clock = FakeClock()
         let fetcher = OSMTileFetcher(loader: { url in try await server.answer(url) }, now: { clock.now })
@@ -216,20 +246,41 @@ struct TileFetchQueueTests {
         clock.advance(2)
         let after = await get(fetcher, 2, want)
         #expect(!refused && !early && askedEarly == 1 && after)
+        await server.set(status: 503, retryAfter: "0")   // still a pause: 10 s
+        _ = await get(fetcher, 3, want)
+        await server.set()
+        clock.advance(9)
+        let tooSoon = await get(fetcher, 3, want)
+        #expect(!tooSoon)
     }
 
-    @Test func withoutRetryAfterThePauseGrows() async {
-        let server = FakeTileServer(), clock = FakeClock()
+    @Test(.timeLimit(.minutes(5)))
+    func withoutRetryAfterThePauseGrows() async {
+        let server = FakeTileServer(holding: true), clock = FakeClock()
         let fetcher = OSMTileFetcher(loader: { url in try await server.answer(url) }, now: { clock.now })
         let want = TileWant(window: TileBakeWindow(behind: 500, ahead: 10_000))
-        await server.set(status: 403)
-        _ = await get(fetcher, 1, want)
+        await server.set(status: 403, retryAfter: "Tue, 15 Sep 2026 10:05:00 GMT")   // a date counts as none
+        // Everything on the wire refused at once is one refusal.
+        var burst: [Task<Bool, Never>] = []
+        for x in 1...4 { burst.append(Task { await get(fetcher, x, want) }) }
+        while await server.asked.count < 4 { try? await Task.sleep(for: .milliseconds(2)) }
+        await server.releaseAll()
+        for t in burst { _ = await t.value }
         clock.advance(61)
         _ = await get(fetcher, 1, want)          // refused again: two minutes now
         clock.advance(61)
         _ = await get(fetcher, 1, want)
         let asked = await server.asked.count
-        #expect(asked == 2)
+        #expect(asked == 5)
+        clock.advance(60)
+        await server.set()
+        let served = await get(fetcher, 1, want)
+        await server.set(status: 403)
+        _ = await get(fetcher, 1, want)          // a tile was served since: one minute again
+        await server.set()
+        clock.advance(61)
+        let again = await get(fetcher, 1, want)
+        #expect(served && again)
     }
 
     /// Each failing `get` is three attempts with 1.5 s of pauses.
@@ -275,13 +326,31 @@ struct TileFetchQueueTests {
         #expect(back && !stillOffline)
     }
 
-    @Test func retryAfterIsSecondsOrADate() {
-        let now = Date(timeIntervalSince1970: 1_789_466_400)          // Tue, 15 Sep 2026 10:00:00 GMT
-        #expect(OSMTileFetcher.retryAfterSeconds("120", now: now) == 120)
-        #expect(OSMTileFetcher.retryAfterSeconds("Tue, 15 Sep 2026 10:05:00 GMT", now: now) == 300)
-        #expect(OSMTileFetcher.retryAfterSeconds("Tue, 15 Sep 2026 09:00:00 GMT", now: now) == 0)
-        #expect(OSMTileFetcher.retryAfterSeconds("soon", now: now) == nil)
-        #expect(OSMTileFetcher.retryAfterSeconds(nil, now: now) == nil)
+    /// Losing the signal drops the queue, and nothing queues until an answer.
+    @Test(.timeLimit(.minutes(5)))
+    func nothingWaitsInTheQueueWithoutSignal() async {
+        let server = FakeTileServer(holding: true)
+        let fetcher = OSMTileFetcher(loader: { url in try await server.answer(url) })
+        let want = TileWant(window: TileBakeWindow(behind: 500, ahead: 10_000))
+        await server.set(down: true)
+        var tiles: [Task<Bool, Never>] = []
+        for x in 1...4 { tiles.append(Task { await get(fetcher, x, want) }) }
+        while await server.asked.count < 4 { try? await Task.sleep(for: .milliseconds(2)) }
+        for x in 5...6 { tiles.append(Task { await get(fetcher, x, want) }) }
+        while await fetcher.queued < 2 { try? await Task.sleep(for: .milliseconds(2)) }
+        await server.releaseAll()
+        for t in tiles { _ = await t.value }
+        await server.hold()
+        let before = await server.asked.count
+        var probes: [Task<Bool, Never>] = []
+        for x in 7...10 { probes.append(Task { await get(fetcher, x, want) }) }
+        while await server.asked.count < before + 4 { try? await Task.sleep(for: .milliseconds(2)) }
+        _ = await get(fetcher, 11, want)         // every slot taken: given up at once
+        await server.releaseAll()
+        for t in probes { _ = await t.value }
+        let asked = Set(await server.asked)
+        let expected: Set<Int> = [1, 2, 3, 4, 7, 8, 9, 10]
+        #expect(asked == expected)
     }
 
     @Test func aCompositeWithHolesIsBakedAgainAfterAPause() {

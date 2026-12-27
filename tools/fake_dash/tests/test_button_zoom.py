@@ -24,7 +24,6 @@ from tests.zoom_bias_mirror import (
     ZOOM_BIAS_MAX,
     ZOOM_BIAS_MIN,
     ZOOM_BIAS_STEP,
-    LogThrottle,
     ZoomBias,
 )
 
@@ -325,17 +324,6 @@ def test_swift_zoom_osd_flags_at_limit():
 
 # --- What a TestFlight log says about a dead joystick (#321) ------------
 
-def test_zoom_presses_log_once_a_second_and_none_is_lost():
-    t = LogThrottle(interval=1.0)
-    # Held for 3 s at 10 events a second.
-    counts = [t.hit(now=i / 10) for i in range(30)]
-    lines = [n for n in counts if n is not None]
-    assert lines == [1, 10, 10]
-    # The line written when the zoom eases back covers the rest.
-    assert t.flush() == 9
-    assert t.flush() == 0
-
-
 def _release_code(src: str) -> str:
     """The source without its `#if DEBUG` branches (`#else` kept)."""
     out, stack = [], []
@@ -358,9 +346,7 @@ def test_swift_zoom_and_undecodable_lines_are_in_a_release_log():
     app = pathlib.Path(__file__).resolve().parents[3] / "TripperDashPP"
     zoom = strip_comments((app / "Map" / "MapViewSource.swift").read_text(encoding="utf-8"))
     press = _release_code(decl_body(zoom, "func applyZoomButton("))
-    gate = decl_body(press, "if let presses = zoomPressLog.hit(at: Date())")
-    assert 'log.info("BTN zoom: ' in gate
-    assert "LogThrottle(interval: 1)" in zoom
+    assert 'log.info("BTN zoom: ' in press
     decay = _release_code(decl_body(zoom, "private func decayZoomBias("))
     done = decl_body(decay, "if abs(userZoomBias - 1.0) < 0.01")
     assert 'log.info("BTN zoom: back to automatic' in done

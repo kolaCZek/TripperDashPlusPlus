@@ -314,7 +314,8 @@ actor OSMTileFetcher {
                 }
                 answers += 1
                 if offline { offline = false; log.info("Tile server answers again") }
-                let retryAfter = Self.retryAfterSeconds(http.value(forHTTPHeaderField: "Retry-After"), now: now())
+                // Seconds only; a date counts as none (`backOff` has its own pause).
+                let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) }.map { TimeInterval($0) }
                 switch http.statusCode {
                 case 200:
                     log.debug("OSM fetch OK \(key, privacy: .public) (\(data.count, privacy: .public) B, attempt \(attempt, privacy: .public))")
@@ -378,23 +379,12 @@ actor OSMTileFetcher {
         let wasBlocked = isBlocked
         if wasBlocked, retryAfter == nil { return }
         // At least a few seconds (a 0 would mean no pause at all), at most a
-        // day (a nonsense date must not end the map for good).
+        // day (a nonsense value must not end the map for good).
         let pause = min(max(retryAfter ?? backoffSeconds, 10), 86_400)
         if retryAfter == nil { backoffSeconds = min(backoffSeconds * 2, Self.maxBackoffSeconds) }
         blockedUntil = max(blockedUntil ?? .distantPast, now().addingTimeInterval(pause))
         dropQueue()
         if !wasBlocked { log.warning("Tile server answered \(status, privacy: .public), no requests for \(Int(pause), privacy: .public) s") }
-    }
-
-    /// `Retry-After`: seconds, or an HTTP date.
-    static func retryAfterSeconds(_ value: String?, now: Date) -> TimeInterval? {
-        guard let value = value?.trimmingCharacters(in: .whitespaces), !value.isEmpty else { return nil }
-        if let seconds = Int(value) { return TimeInterval(max(0, seconds)) }
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.timeZone = TimeZone(identifier: "GMT")
-        format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-        return format.date(from: value).map { max(0, $0.timeIntervalSince(now)) }
     }
 
     /// Suspend until a concurrency slot is free, then claim it. A woken
