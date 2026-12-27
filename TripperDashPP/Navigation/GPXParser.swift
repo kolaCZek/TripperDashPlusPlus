@@ -391,8 +391,7 @@ enum GPXGeometry {
     }
 
     /// Great-circle distance between two coordinates, metres. Same
-    /// formula as PolylineMath.haversine — duplicated here to keep this
-    /// enum dependency-free + independently testable.
+    /// formula as PolylineMath.haversine.
     static func haversine(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> CLLocationDistance {
         let R = 6_371_000.0
         let φ1 = a.latitude * .pi / 180
@@ -541,9 +540,9 @@ enum GPXGeometry {
             var maxDist = 0.0
             var idx = start
             for i in (start + 1)..<end {
-                let d = perpendicularDistance(points[i].coordinate,
-                                              segmentStart: points[start].coordinate,
-                                              segmentEnd: points[end].coordinate)
+                let d = PolylineMath.perpendicularDistance(point: points[i].coordinate,
+                                                           segmentStart: points[start].coordinate,
+                                                           segmentEnd: points[end].coordinate)
                 if d > maxDist { maxDist = d; idx = i }
             }
             if maxDist > epsilon {
@@ -573,28 +572,5 @@ enum GPXGeometry {
         // Guard against rounding dupes at the tail.
         if out.last?.id != points.last?.id { out[out.count - 1] = points[points.count - 1] }
         return out
-    }
-
-    /// Perpendicular (cross-track) distance from a point to a segment,
-    /// metres. Equirectangular projection around the segment midpoint —
-    /// same approach as PolylineMath.perpendicularDistance.
-    static func perpendicularDistance(_ p: CLLocationCoordinate2D,
-                                      segmentStart a: CLLocationCoordinate2D,
-                                      segmentEnd b: CLLocationCoordinate2D) -> Double {
-        let midLat = (a.latitude + b.latitude) / 2 * .pi / 180
-        let mPerDegLat = 111_320.0
-        let mPerDegLon = 111_320.0 * cos(midLat)
-
-        let ax = a.longitude * mPerDegLon, ay = a.latitude * mPerDegLat
-        let bx = b.longitude * mPerDegLon, by = b.latitude * mPerDegLat
-        let px = p.longitude * mPerDegLon, py = p.latitude * mPerDegLat
-
-        let dx = bx - ax, dy = by - ay
-        let lenSq = dx*dx + dy*dy
-        guard lenSq > 0 else { return haversine(p, a) }
-        let t = max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq))
-        let projX = ax + t * dx, projY = ay + t * dy
-        let ex = px - projX, ey = py - projY
-        return sqrt(ex*ex + ey*ey)
     }
 }

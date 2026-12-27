@@ -3,18 +3,15 @@ awake for hours after the reconnect had given up on the dash.
 
 It is paused then, and ONLY then: background location is the app's only
 wakelock, so a pause in any other state gets a ride suspended. The condition
-is read out of the Swift source and EVALUATED for every state; `Guidance`
-mirrors `GoogleGuidance.pause` / `resume`, and the guards pin the wiring.
-The Swift half is in `GoogleMapsTests.swift`.
+is read out of the Swift source and EVALUATED for every state; the guards pin
+the wiring of the pause itself, which needs the SDK. The Swift half is in
+`GoogleMapsTests.swift`.
 """
 
 from __future__ import annotations
 
 import itertools
-import re
 from pathlib import Path
-
-import pytest
 
 from tests.swift_source import decl_body, strip_comments
 from tests.test_location_tokens import to_python
@@ -26,29 +23,20 @@ LINK = strip_comments((APP / "Tripper/BikeLink.swift").read_text("utf-8"))
 
 # ───────────────────────── when it may rest ─────────────────────────
 
-RULE = decl_body(STATUS, "static func googleGpsMayRest(")
-FLAGS = ["gaveUp", "inBackground", "navigating", "freeRiding", "demo", "startWanted"]
-STATES = ["idle", "connecting", "handshaking", "reconnecting", "connected", "error"]
-
-
-def may_rest(link: str, **flags) -> bool:
-    only = re.search(r"guard case \.(\w+) = link else \{ return false \}\s+return (.+)", RULE)
-    assert only, "the rule no longer has the shape this test evaluates"
-    return link == only[1] and bool(eval(to_python(only[2]), {}, flags))   # noqa: S307 - our own source
+FLAGS = ["gaveUp", "inBackground", "navigating", "startWanted"]
 
 
 def test_it_rests_in_exactly_one_state():
-    rests = [(link, on) for link in STATES
-             for on in itertools.product([False, True], repeat=len(FLAGS))
-             if may_rest(link, **dict(zip(FLAGS, on)))]
-    assert rests == [("error", (True, True, True, False, False, False))]
+    rule = to_python(decl_body(STATUS, "static func googleGpsMayRest(").split("{")[1].split("}")[0]).strip()
+    rests = [on for on in itertools.product([False, True], repeat=len(FLAGS))
+             if eval(rule, {}, dict(zip(FLAGS, on)))]   # noqa: S307 - our own source
+    assert rests == [(True, True, True, False)]
 
 
 def test_the_rule_is_fed_from_the_live_state():
     call = " ".join(decl_body(STATUS, "func applyGooglePause(").split())
-    for fed in ["link: bikeLink.state", "gaveUp: bikeLink.reconnectGaveUp",
+    for fed in ["gaveUp: bikeLink.reconnectGaveUp",
                 "navigating: activeNavigator.isNavigating && !activeNavigator.hasArrived",
-                "freeRiding: isFreeRiding", "demo: bikeLink.demoMode",
                 "UIApplication.shared.applicationState == .background"]:
         assert fed in call
     wanted = call[call.index("startWanted:"):]
@@ -61,11 +49,9 @@ def test_gave_up_is_only_the_reconnect_budget_running_out():
     loop = decl_body(LINK, "private func startReconnectLoop(")
     expired = loop[loop.index("Date() >= deadline"):]
     assert expired.index("reconnectGaveUp = true") < expired.index("self.state = .error(")
-    assert "reconnectGaveUp = false" in decl_body(LINK, "func disconnect(")
-    # The Connect button goes through here, never through `connect()`'s `.error`.
-    assert "reconnectGaveUp = false" in decl_body(LINK, "func beginWifiJoin(")
-    dropped = decl_body(LINK, "func handleLinkDropped(")
-    assert dropped.index("reconnectGaveUp = false") < dropped.index("state = .reconnecting")
+    # Every other state clears it.
+    assert "didSet { if case .error = state {} else { reconnectGaveUp = false } }" \
+        in decl_body(LINK, "private(set) var state: LinkState")
 
 
 def test_it_is_asked_again_on_every_change_that_matters():
@@ -91,124 +77,6 @@ def test_our_own_location_slot_does_not_know_about_it():
 # ───────────────────────── what a pause does ─────────────────────────
 
 
-class Guidance:
-    """The SDK's session (`started`, its route) and what the ride hears of it."""
-
-    def __init__(self):
-        self.guiding = self.answered = self.paused = self.resumed = False
-        self.started, self.requests, self.engine = False, 0, "google"
-        self.sdk_route, self.known, self.check = None, None, False
-        self.heard = []
-
-    def request(self):
-        self.check = self.answered = self.resumed = False
-        self.started, self.paused = True, False      # startSession
-        self.requests += 1
-
-    def answer(self, route):
-        self.guiding = self.answered = True
-        self.sdk_route = route
-        self.route_changed(route)
-
-    def pause(self):
-        if self.paused or not (self.guiding and self.answered):
-            return
-        self.check, self.paused, self.started = False, True, False
-
-    def resume(self):
-        if not self.paused:
-            return
-        self.paused, self.started, self.resumed, self.check = False, True, True, True
-
-    def fifteen_seconds(self):
-        if self.check and self.sdk_route is None:
-            self.engine = "apple"
-        self.check = False
-
-    def route_changed(self, route):
-        if self.paused or route is None:
-            return
-        same = self.resumed and route == self.known[-len(route):]
-        self.resumed = False
-        if not same:
-            self.known = route
-            self.heard.append("route")
-
-    def arrived(self):
-        if not self.paused:
-            self.heard.append("arrived")
-
-
-def riding() -> Guidance:
-    g = Guidance()
-    g.request()
-    g.answer("abcdef")
-    g.heard.clear()
-    return g
-
-
-def test_a_pause_and_resume_is_no_arrival_no_reroute_and_no_request():
-    g = riding()
-    g.pause()
-    assert not g.started
-    g.route_changed("xyz")
-    g.arrived()
-    g.resume()
-    g.route_changed("cdef")          # what is left of the same road
-    g.fifteen_seconds()
-    assert g.started and g.heard == [] and g.requests == 1 and g.engine == "google"
-
-
-def test_a_real_reroute_after_a_resume_is_heard():
-    g = riding()
-    g.pause()
-    g.resume()
-    g.route_changed("cxyf")
-    g.route_changed("yf")
-    assert g.heard == ["route", "route"]
-
-
-def test_a_route_the_sdk_lost_goes_on_with_apple_not_with_a_new_request():
-    g = riding()
-    g.pause()
-    g.sdk_route = None
-    g.resume()
-    g.fifteen_seconds()
-    assert g.engine == "apple" and g.requests == 1
-
-
-def test_a_dead_zone_retry_is_never_paused():
-    g = Guidance()
-    g.request()                      # nobody has answered
-    g.pause()
-    assert g.started
-    g = riding()
-    g.request()                      # the next leg, still without an answer
-    g.pause()
-    assert g.started and not g.paused
-
-
-@pytest.mark.parametrize("times", [2, 5])
-def test_it_can_happen_again_and_again(times):
-    g = riding()
-    for _ in range(times):
-        g.pause()
-        g.pause()
-        g.resume()
-        g.resume()
-    assert g.started and g.requests == 1
-
-
-def test_a_new_leg_ends_a_pause():
-    g = riding()
-    g.pause()
-    g.request()
-    assert g.started and not g.paused
-
-
-# ───────────────────────── the source does it ─────────────────────────
-
-
 def test_pause_stops_the_location_and_keeps_the_route():
     pause = decl_body(GUIDANCE, "func pause()")
     assert "guard !isPaused, isGuiding, isAnswered, let session else { return }" in pause
@@ -221,7 +89,9 @@ def test_pause_stops_the_location_and_keeps_the_route():
 def test_resume_asks_google_for_nothing():
     resume = decl_body(GUIDANCE, "func resume()")
     assert "guard isPaused, let session else { return }" in resume
-    assert resume.index("restart(session)") < resume.index("isGuidanceActive = true")
+    # A reroute the SDK made while paused was ignored: the route is taken again.
+    assert resume.index("restart(session)") < resume.index("isGuidanceActive = true") \
+        < resume.index("navigatorDidChangeRoute(nav)")
     assert "nav.currentRouteLeg == nil" in resume and "goOnWithApple(" in resume
     restart = decl_body(GUIDANCE, "private func restart(")
     assert "isPaused = false" in restart and "session.isStarted = true" in restart

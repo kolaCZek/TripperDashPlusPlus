@@ -77,9 +77,8 @@ final class SavedRoutesStore {
     /// next change.
     @ObservationIgnored private var unsaved: Set<UUID> = []
     private let v1Key = "SavedRoutesStore.v1"
-    /// The v1 value as it was when all of it had been written to files. Equal
-    /// to the value in UserDefaults: nothing to take over.
-    private var v1CopyURL: URL { directory.appending(path: "v1-migrated.json") }
+    /// There once all of the v1 library has been written to files.
+    private var v1MarkerURL: URL { directory.appending(path: "v1-migrated.json") }
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "SavedRoutesStore")
 
     // MARK: - Init
@@ -115,13 +114,13 @@ final class SavedRoutesStore {
         var stored: [StoredRoute] = []
         do {
             let urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            for url in urls where url.pathExtension == "json" {
+            for url in urls where url.pathExtension == "json"
+                && UUID(uuidString: url.deletingPathExtension().lastPathComponent) != nil {
                 guard let data = try? Data(contentsOf: url) else {
                     log.error("Can't read \(url.lastPathComponent, privacy: .public)")
                     allRead = false
                     continue
                 }
-                guard UUID(uuidString: url.deletingPathExtension().lastPathComponent) != nil else { continue }
                 do {
                     stored.append(try JSONDecoder().decode(StoredRoute.self, from: data))
                 } catch {
@@ -150,47 +149,24 @@ final class SavedRoutesStore {
         }
     }
 
-    /// Copies the v1 library into files. The value itself is never changed or
-    /// removed. Until every route is written (a crash, a full disk) there is no
-    /// `v1CopyURL`, so the next launch carries on where this one stopped;
-    /// meanwhile the rider sees all of them.
-    ///
-    /// After that it runs again only when an older build wrote to the library
-    /// (a downgrade and back): what it added comes in, what it edited comes in
-    /// as another route beside this build's, and what it deleted stays.
+    /// Copies the v1 library into files, once. The value itself is never
+    /// changed or removed. Until every route is written (a crash, a full disk)
+    /// there is no `v1MarkerURL`, so the next launch carries on where this one
+    /// stopped; meanwhile the rider sees all of them.
     private func takeOverV1() {
-        guard let v1 = defaults.data(forKey: v1Key) else { return }
-        let copy = try? Data(contentsOf: v1CopyURL)
-        guard v1 != copy else { return }
-        let decoder = JSONDecoder()
+        guard !FileManager.default.fileExists(atPath: v1MarkerURL.path(percentEncoded: false)),
+              let v1 = defaults.data(forKey: v1Key) else { return }
         let library: [SavedRoute]
         do {
-            library = try decoder.decode(SavedRoutesPayload.self, from: v1).routes
+            library = try JSONDecoder().decode(SavedRoutesPayload.self, from: v1).routes
         } catch {
             log.error("Unreadable v1 route library, left as it is: \(error.localizedDescription, privacy: .public)")
             return
         }
-        let takenBefore = Set((copy.flatMap { try? decoder.decode(SavedRoutesPayload.self, from: $0) })?.routes ?? [])
         var allWritten = true
-        for (i, old) in library.enumerated() where !takenBefore.contains(old) {
-            var route = old
-            if let here = self.route(id: old.id) {
-                // First time round: written by a launch that didn't finish,
-                // perhaps edited since. Later: edited by the older build.
-                guard copy != nil, here != old else { continue }
-                // Brought in by a launch that then failed to write the marker.
-                guard !routes.contains(where: {
-                    $0.id != old.id && $0.name == old.name && $0.kind == old.kind
-                        && $0.points == old.points && $0.createdAt == old.createdAt
-                }) else { continue }
-                route = SavedRoute(id: UUID(), name: old.name, kind: old.kind, points: old.points,
-                                   totalDistanceMeters: old.totalDistanceMeters, segmentStarts: old.segmentStarts,
-                                   sourceFilename: old.sourceFilename, createdAt: old.createdAt)
-            }
-            // A file by that name that isn't in the library is unreadable.
-            let url = fileURL(route.id)
-            try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("unreadable"))
-            positions[route.id] = copy == nil ? i : nextPosition
+        // Already here: written by a launch that didn't finish, perhaps edited since.
+        for (i, route) in library.enumerated() where self.route(id: route.id) == nil {
+            positions[route.id] = i
             routes.append(route)
             if !write(route) {
                 unsaved.insert(route.id)
@@ -200,20 +176,19 @@ final class SavedRoutesStore {
         sortRoutes()
         guard allWritten else { return }
         do {
-            try v1.write(to: v1CopyURL, options: .atomic)
+            try Data().write(to: v1MarkerURL)
             log.info("Took over \(library.count, privacy: .public) saved route(s) from v1")
         } catch {
             log.error("v1 route library taken over, but not marked so: \(error.localizedDescription, privacy: .public)")
         }
     }
 
-    /// True once the route's file is on disk and reads back the same.
+    /// True once the route's file is on disk.
     private func write(_ route: SavedRoute) -> Bool {
         let url = fileURL(route.id)
         do {
             let data = try JSONEncoder().encode(StoredRoute(position: positions[route.id] ?? 0, route: route))
             try data.write(to: url, options: .atomic)
-            guard try Data(contentsOf: url) == data else { throw CocoaError(.fileWriteUnknown) }
             return true
         } catch {
             log.error("Failed to write saved route \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")

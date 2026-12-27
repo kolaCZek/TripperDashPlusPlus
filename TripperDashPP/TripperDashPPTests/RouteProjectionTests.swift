@@ -435,19 +435,21 @@ struct PassedTrackPointTests {
         #expect(passed(onward, at(0, 650), course: 0, closest: 0, remaining: 350, current: toPoint))
     }
 
-    @Test func aGapCountsTheDistanceTheRiderCanHaveRidden() {
-        func closest(_ seconds: Double, speed: Double) -> Double {
-            ActiveNavigator.closestToLegEnd(400, before: 60, now: 45, seconds: seconds, speed: speed)
+    @Test func aGapCountsTheLineBetweenItsTwoFixes() {
+        // The leg ends at (0, 0).
+        func closest(from: CLLocationCoordinate2D?, to: CLLocationCoordinate2D, now: Double) -> Double {
+            ActiveNavigator.closestToLegEnd(400, now: now, end: at(0, 0), from: from, to: to)
         }
-        #expect(closest(1, speed: 25) == 45)       // no gap: what was measured
-        #expect(closest(3, speed: 25) == 0)        // 3 s at 90 km/h: over the point
-        #expect(closest(2, speed: 10) == 35)
-        #expect(closest(30, speed: -1) == 45)      // speed unknown
+        #expect(closest(from: at(0, -300), to: at(0, 200), now: 200) < 1)     // over the point
+        #expect(abs(closest(from: at(100, -300), to: at(100, 300), now: 316) - 100) < 1)
+        #expect(closest(from: nil, to: at(0, 200), now: 200) == 200)          // the first fix
+        // Every second, on the serpentine 8 m below the end, still 350 m of road before it.
+        #expect(closest(from: at(-10, -8), to: at(10, -8), now: 350) == 350)
     }
 }
 
 /// `PolylineMath.stepVertices` / `nextStepIndex` and the road distance to a
-/// step. Python mirrors: tools/fake_dash/tests/test_next_step_index.py.
+/// step.
 @MainActor
 struct StepVertexTests {
 
@@ -483,6 +485,10 @@ struct StepVertexTests {
         let vertices = PolylineMath.stepVertices(on: line(c), starts: [c[0], c[160], nil],
                                                  lengths: [4800, 500, 0])
         #expect(vertices == [0, 160, nil])
+        for off in [0.95, 1.2] {   // Apple's step length against the drawn line
+            #expect(PolylineMath.stepVertices(on: line(c), starts: [c[0], c[160], nil],
+                                              lengths: [4800 * off, 500, 0]) == vertices)
+        }
         for v in 0..<160 {
             #expect(PolylineMath.nextStepIndex(in: vertices, afterPolylineIndex: v) == 1)
         }
@@ -504,6 +510,15 @@ struct StepVertexTests {
         let c: [CLLocationCoordinate2D] = out + back + side
         let vertices = PolylineMath.stepVertices(on: line(c), starts: [c[0], out[40]], lengths: [5000, 1000])
         #expect(vertices == [0, 200])
+        // Turning there on the way out, and through it once more later.
+        var through = Array(out[...40])
+        through += side
+        through += side.dropLast().reversed()
+        through += out[40...80]
+        let passes = PolylineMath.stepVertices(on: line(through), starts: [through[0], out[40], side[39], out[40]],
+                                               lengths: [1000, 1000, 1000, 1000])
+        let ownPass: [Int?] = [0, 40, 80, 120]
+        #expect(passes == ownPass)
     }
 
     @Test func anEmptyLineHasNoSteps() {

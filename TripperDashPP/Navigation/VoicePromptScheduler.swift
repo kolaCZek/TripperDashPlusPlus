@@ -34,12 +34,6 @@
 
 import Foundation
 
-/// Currently unused: `VoicePromptScheduler.onTick` returns the
-/// `VoicePromptTier?` directly.
-struct VoicePromptDecision: Equatable {
-    var tier: VoicePromptTier
-}
-
 /// The two critical prompts about the route itself, "recalculating" and the
 /// wrong-way U-turn: each once per episode, however long it lasts. One the
 /// busy voice dropped is not `spoken`, so the next tick asks for it again.

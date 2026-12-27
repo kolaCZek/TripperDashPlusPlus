@@ -49,10 +49,12 @@ final class BikeLink {
         case error(String)
     }
 
-    private(set) var state: LinkState = .idle
+    private(set) var state: LinkState = .idle {
+        didSet { if case .error = state {} else { reconnectGaveUp = false } }
+    }
 
-    /// The auto-reconnect ran out of its budget (→ `.error`). A new connect, a
-    /// disconnect or the next drop of a link that came back clears it.
+    /// The `.error` is the auto-reconnect that ran out of its budget. Set just
+    /// before that state; any other state clears it.
     private(set) var reconnectGaveUp = false
 
     /// Consecutive reconnect attempts where the datagrams left the phone but
@@ -284,7 +286,6 @@ final class BikeLink {
             socket = nil
             aesKey = nil
             lastError = nil
-            reconnectGaveUp = false   // the rider is back: no longer a parked bike
             state = .idle
         case .reconnecting:
             // User tapped Connect while we're already auto-retrying —
@@ -414,7 +415,6 @@ final class BikeLink {
     /// until the join finally fails/succeeds — looking like nothing happened.
     func beginWifiJoin() {
         lastError = nil
-        reconnectGaveUp = false   // the Connect button comes through here, not through `.error`
         state = .connecting
         log.info("Wi-Fi join starting — state → connecting")
     }
@@ -430,7 +430,6 @@ final class BikeLink {
         patientBootRace = false
         pathDownCheck?.cancel(); pathDownCheck = nil
         shouldAutoReconnect = false
-        reconnectGaveUp = false
         reconnectDeadline = nil
         connectedAt = nil
         reconnectTask?.cancel(); reconnectTask = nil
@@ -1046,7 +1045,6 @@ final class BikeLink {
         Task { [socket] in await socket?.cancel() }
         socket = nil
         aesKey = nil
-        reconnectGaveUp = false
         state = .reconnecting
         // Fresh drop episode — don't inherit a stale silent-attempt run from
         // an earlier one, or the UI could claim the dash is wedged on this

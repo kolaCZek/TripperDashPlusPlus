@@ -132,7 +132,7 @@ class TestSwiftDriftGuard(unittest.TestCase):
         src, _ = self._body()
         from tests.swift_source import decl_body
         poly = decl_body(src, "static func distance(from p: CLLocationCoordinate2D,\n                         toPolyline")
-        self.assertIn("distance(from: p, toSegment: polyline[j], polyline[j + 1])", poly)
+        self.assertIn("PolylineMath.perpendicularDistance(point: p, segmentStart: polyline[j]", poly)
         md = decl_body(src, "static func maxDivergence(of coords: [CLLocationCoordinate2D],")
         self.assertIn("distance(from: coords[i], toPolyline: reference)", md)
         self.assertNotIn("CLLocation(", md)

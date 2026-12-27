@@ -400,6 +400,7 @@ struct EditRouteMidRideTests {
         #expect(!LiveActivityController.survives(rideOn: false, link: down))      // stopped or arrived meanwhile
         #expect(!LiveActivityController.survives(rideOn: false, link: up))
         #expect(!LiveActivityController.survives(rideOn: true, link: cancelled))
+        #expect(!LiveActivityController.survives(rideOn: true, link: .error("Reconnect timed out")))
     }
 
     @Test func liveActivityHasNothingStaleWithoutNavigationOrLink() {
@@ -414,6 +415,7 @@ struct EditRouteMidRideTests {
             #expect(card.progress == 0 && !card.isRerouting)
             #expect(LiveActivityController.shouldPush(old: riding, new: card, imperial: false))
             #expect(LiveActivityController.shouldPush(old: card, new: riding, imperial: false))
+            #expect(!LiveActivityController.shouldPush(old: card, new: card, imperial: false))   // one update, not one a second
         }
         #expect(down.destinationName == "Doksy")      // the edited title stays
         #expect(free.destinationName != nil)          // else it shows the old destination
@@ -554,8 +556,7 @@ struct GPXImportDistanceTests {
 
 /// `RoutingService.recompute` while the rider edits the stops: a deleted stop
 /// used to crash it on a stale leg index. The network is `legStub`, whose
-/// answers take the place of the wait. Python mirror:
-/// tools/fake_dash/tests/test_planning_cancel_lifecycle.py.
+/// answers take the place of the wait.
 @MainActor
 struct RecomputeWhileEditingTests {
 
@@ -622,7 +623,7 @@ struct RecomputeWhileEditingTests {
 }
 
 /// `RoutingService.recompute` after a preference change, and when Apple limits
-/// the requests. Python mirror: tools/fake_dash/tests/test_route_retry.py.
+/// the requests.
 @MainActor
 struct RouteRetryTests {
 
@@ -704,7 +705,7 @@ struct RouteRetryTests {
 }
 
 /// `RoutingService.routeMissingLegsOnApple`: which leg a handover from Google
-/// is stuck on, and why. Python mirror: tools/fake_dash/tests/test_google_dead_zone.py.
+/// is stuck on, and why.
 @MainActor
 struct RouteMissingLegsOnAppleTests {
 
@@ -778,8 +779,7 @@ struct RouteMissingLegsOnAppleTests {
 }
 
 /// The library on disk: one file per route, and the take-over of the single
-/// UserDefaults value that builds up to 2.0.0 (2) kept. Python mirror:
-/// tools/fake_dash/tests/test_saved_routes_migration.py.
+/// UserDefaults value that builds up to 2.0.0 (2) kept.
 @MainActor
 struct SavedRoutesStorageTests {
 
@@ -875,40 +875,16 @@ struct SavedRoutesStorageTests {
         let library = [route("A"), route("B"), route("C")]
         _ = try oldBuildSaves(library)
         let store = launch()
-        // As if killed with B and the marker not written yet.
+        // As if killed with A unreadable, and B and the marker not written yet.
+        try Data("not a route".utf8).write(to: file(library[0]))
         try FileManager.default.removeItem(at: file(library[1]))
         try FileManager.default.removeItem(at: folder.appending(path: "v1-migrated.json"))
         store.rename(id: library[2].id, to: "C renamed")
-        #expect(launch().routes.map(\.name) == ["A", "B", "C renamed"])
-    }
-
-    @Test func aMarkerThatWasNotWrittenAddsNoSecondCopy() throws {
-        let a = route("A")
-        _ = try oldBuildSaves([a])
-        _ = launch()
-        let marker = folder.appending(path: "v1-migrated.json")
-        let before = try Data(contentsOf: marker)
-        let edited = SavedRoute(id: a.id, name: "A there", kind: a.kind, points: a.points,
-                                totalDistanceMeters: a.totalDistanceMeters, createdAt: a.createdAt)
-        _ = try oldBuildSaves([edited])
-        _ = launch()
-        try before.write(to: marker)   // as if writing the new one had failed
-        let names = launch().routes.map(\.name)
-        #expect(names == ["A", "A there"])
-    }
-
-    @Test func backFromAnOlderBuildNothingIsLost() throws {
-        let library = [route("A"), route("B"), route("C")]
-        _ = try oldBuildSaves(library)
-        launch().rename(id: library[0].id, to: "A here")
-        // The older build renames A, deletes C and saves D.
-        var edited = library[0]
-        edited.name = "A there"
-        _ = try oldBuildSaves([edited, library[1], route("D")])
-        let back = launch()
-        #expect(back.routes.map(\.name) == ["A here", "B", "C", "A there", "D"])
-        #expect(Set(back.routes.map(\.id)).count == 5)
-        #expect(launch().routes == back.routes)         // taken over once
+        let all: [String] = ["A", "B", "C renamed"]
+        for _ in 1...2 {   // carried on, and once only
+            let names = launch().routes.map(\.name)
+            #expect(names == all)
+        }
     }
 
     @Test func aFailedSaveIsWrittenWithTheNextOne() throws {

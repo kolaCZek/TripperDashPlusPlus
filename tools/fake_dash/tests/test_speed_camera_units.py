@@ -298,7 +298,7 @@ def test_section_panel_hides_on_every_route_recalculation():
     # replacePlan branch (bumped above the branch) and its reroute (bumped
     # in googleUpdate when the SDK starts rerouting). `legsAheadChanged` adds one:
     # later legs joining or leaving the plan, the current leg unchanged (no bump).
-    assert nav.count("await onActiveRouteChanged?(") == 10
+    assert nav.count("await onActiveRouteChanged?(") == 9
     assert bump not in decl_body(nav, "private func completeLegs(")
     assert bump not in decl_body(nav, "private func legsAheadChanged(")
     assert "if rerouting, !isRerouting { routeRecalculations += 1 }" in decl_body(nav, "func googleUpdate(")

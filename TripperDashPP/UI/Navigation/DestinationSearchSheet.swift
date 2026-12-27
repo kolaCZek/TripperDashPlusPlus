@@ -23,7 +23,7 @@ struct DestinationSearchSheet: View {
     var initialQuery: String? = nil
 
     /// Why Search opened by itself: the destination of a shared route that
-    /// couldn't be found (`AppStatus.pendingSearchNote`).
+    /// couldn't be found (`AppStatus.pendingSearch`).
     var note: String? = nil
 
     /// The home screen's hand-off for a pasted route link: the whole route,

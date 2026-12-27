@@ -153,6 +153,19 @@ struct LinkDropRideTests {
         #expect(history.rides.count == 1)
     }
 
+    @Test func aStopWithTheLinkDownEndsTheTrip() {
+        let gps = LocationService()
+        let (svc, history) = service(gps)
+        svc.begin()
+        for t in 0..<20 { gps.injectSimulated(gpsFix(t)) }
+        svc.linkDropped(at: gpsFix(19).timestamp)
+        gps.injectSimulated(gpsFix(20))
+        svc.end()
+        gps.injectSimulated(gpsFix(21))
+        #expect(svc.stats.trackPoints.count == 21)
+        #expect(history.rides.count == 1)
+    }
+
     @Test func walkingOffWithTheBikeOffIsNotTheRide() {
         let gps = LocationService()
         let (svc, _) = service(gps)

@@ -39,10 +39,6 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
     private var isAnswered = false
     /// See `pause()`.
     private var isPaused = false
-    /// The first route change after a `resume()` may be the same road again.
-    private var justResumed = false
-    /// The line of the SDK's last route change.
-    private var knownRoute: [CLLocationCoordinate2D] = []
     /// Bumped by every request and by `stop()`: an answer to an older one is
     /// not acted on.
     private var requestID = 0
@@ -79,7 +75,6 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
     private func request() {
         waiting?.cancel()
         isAnswered = false
-        justResumed = false
         guard let p = pending else { return }
         guard let nav = startSession() else {
             log.error("no Navigation SDK session (terms not accepted?)")
@@ -97,7 +92,6 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         let isRetry = failedTries > 0
         // By a retry the rider has ridden on: its route is new geometry.
         awaitingFirstRoute = !isRetry
-        let sentAt = ProcessInfo.processInfo.systemUptime
         let done = { @Sendable [weak self] (route: (any NavigationRouteDescription)?, error: (any Error)?) in
             let status = route?.routeStatus.rawValue
             let cause = error ?? route?.error
@@ -106,8 +100,7 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
             MainActor.assumeIsolated {   // main queue per the SDK
                 // Counted here, not in routeSet: a guidance stopped before the
                 // answer still sent the request.
-                let hung = ProcessInfo.processInfo.systemUptime - sentAt >= Self.retrySeconds
-                if GoogleRouteAnswer.isCharged(status: status, offline: offline, isRetry: isRetry, hung: hung) {
+                if GoogleRouteAnswer.isCharged(status: status, offline: offline, isRetry: isRetry) {
                     Pro.shared.charge(GoogleMaps.navigationDestinationCredits)
                 }
                 if self?.requestID == id { self?.routeSet(status, offline: offline, message) }
@@ -181,13 +174,10 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         guard isPaused, let session else { return }
         log.info("resumed")
         restart(session)
-        justResumed = true
         session.navigator?.isGuidanceActive = true
-        // A route change that arrived while paused was ignored: take it now.
-        if let nav = session.navigator, let path = nav.currentRouteLeg?.path, path.count() > 1,
-           !Self.isRest((0..<path.count()).map { path.coordinate(at: $0) }, of: knownRoute) {
-            navigatorDidChangeRoute(nav)
-        }
+        // A route change that arrived while paused was ignored: take the route
+        // as it is now. The same road again only rebuilds its tiles.
+        if let nav = session.navigator { navigatorDidChangeRoute(nav) }
         waiting = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.retrySeconds))
             guard !Task.isCancelled, let self, let nav = self.session?.navigator, nav.currentRouteLeg == nil else { return }
@@ -199,17 +189,6 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         isPaused = false
         session.isStarted = true   // the provider needs a started session
         session.roadSnappedLocationProvider?.startUpdatingLocation()
-    }
-
-    /// `line` is what is left of `route`: it starts at the rider, on the
-    /// route, and keeps the route's own points from there to the end.
-    static func isRest(_ line: [CLLocationCoordinate2D], of route: [CLLocationCoordinate2D]) -> Bool {
-        guard let start = line.first, line.count > 1, route.count >= line.count else { return false }
-        let ahead = Array(route.suffix(line.count))   // the segment the rider is on, and the rest
-        let kept = zip(line, ahead).dropFirst().allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude }
-        let p = [start, ahead[0], ahead[1]].map { RouteProjection.Point(latitude: $0.latitude, longitude: $0.longitude) }
-        guard kept, let on = RouteProjection(coords: [p[1], p[2]]).project(p[0]) else { return false }
-        return on.lateralMeters <= 30
     }
 
     private func startSession() -> GMSNavigator? {
@@ -300,10 +279,6 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         MainActor.assumeIsolated {
             guard !self.isPaused, let path = navigator.currentRouteLeg?.path else { return }   // cleared, not changed
             let coords = (0..<path.count()).map { path.coordinate(at: $0) }
-            let sameRoad = self.justResumed && Self.isRest(coords, of: self.knownRoute)
-            self.justResumed = false
-            if sameRoad { return }   // the pause was no reroute
-            self.knownRoute = coords
             // The route we asked for with a token is the one the plan already
             // shows; without one (skipped stop, retry) it's new geometry.
             let first = self.awaitingFirstRoute && self.pending?.token != nil
@@ -366,12 +341,12 @@ nonisolated enum GoogleRouteAnswer: Equatable {
 
     /// Only what Google answered counts against the allowance. A canceled
     /// request was sent, so it counts too, unless there was likely no signal
-    /// to send it with: the try before it got no answer, or it `hung`.
-    static func isCharged(status: Int?, offline: Bool, isRetry: Bool, hung: Bool = false) -> Bool {
+    /// to send it with: the try before it got no answer.
+    static func isCharged(status: Int?, offline: Bool, isRetry: Bool) -> Bool {
         guard let status, !offline else { return false }
         switch status {
         case 3, 4, 5, 9: return false
-        case 6: return !isRetry && !hung
+        case 6: return !isRetry
         default: return true
         }
     }

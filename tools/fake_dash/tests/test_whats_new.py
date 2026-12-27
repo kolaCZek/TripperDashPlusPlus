@@ -39,7 +39,7 @@ def test_decided_at_launch_and_shown_only_on_a_calm_home_screen():
     gate = gate[:gate.index("\n    }")]
     for cond in ("WhatsNew.pending", "shareGateOpen", "!isPlanning", "!status.isStreaming",
                  "status.bikeLink.state == .idle", "status.pendingRideRequest == nil",
-                 "status.pendingShare == nil", '(status.pendingSearchHint ?? "").isEmpty'):
+                 "status.pendingShare == nil", "status.pendingSearch == nil"):
         assert cond in gate, cond
     assert "WhatsNew.markSeen()" in picker, "without it the sheet shows on every launch"
     # The URL/Siri deferrals only clear a plain static var; the settle task

@@ -410,9 +410,8 @@ final class ActiveNavLoop {
         // one ending at `nav.destination` — i.e. `destination` is an
         // INTERMEDIATE stop, not the final destination. On the last leg
         // of a plan (remainingWaypoints == 1) it names the final
-        // destination (see the gate below). Only the `start(route:)` path
-        // leaves remainingWaypoints at 0 (label nil); the app starts every
-        // ride, single-destination ones too, as a plan.
+        // destination (see the gate below). Every ride, single-destination
+        // ones too, is a plan.
         //
         // `nav.destination` / `etaSec` (== `nav.etaSeconds`) are already
         // scoped to the CURRENT LEG (see ActiveNavigator's F6 doc-comment
@@ -445,9 +444,7 @@ final class ActiveNavLoop {
             //     leg, so the "N min to <place>" text persists all the way to
             //     the goal instead of vanishing after the last via-point
             //     (field request, 8/2026). A one-leg plan (a plain
-            //     single-destination ride) therefore shows it too;
-            //     remainingWaypoints == 0 (the `start(route:)` path) stays
-            //     suppressed.
+            //     single-destination ride) therefore shows it too.
             guard nav.remainingWaypoints >= 1 else { return nil }
             return Self.nextWaypointLabel(name: nextName, etaSeconds: etaSec)
         }()
