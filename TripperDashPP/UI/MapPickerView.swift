@@ -265,20 +265,22 @@ struct MapPickerView: View {
             controlButton
         }
         .toolbar {
-            // The screen-share, saved-routes and ride-history shortcuts only belong in the
+            // Also up while sharing: the only way to stop it or move the frame
+            // without ending the ride.
+            if ScreenShare.isSupported, (mode == .picking && !isPlanning) || status.screenShare.state != .off {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showScreenShare = true } label: {
+                        Image(systemName: "rectangle.on.rectangle")
+                    }
+                    .accessibilityLabel("Screen share")
+                }
+            }
+            // The saved-routes and ride-history shortcuts only belong in the
             // idle browsing state ("where do I want to go?"). Once a route is
             // being planned for navigation — or navigation is already
             // running — they have no logical place in the top bar, so hide
-            // them there. (A ride has its own button, `screenShareControl`.)
+            // them there.
             if mode == .picking && !isPlanning {
-                if ScreenShare.isSupported {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { showScreenShare = true } label: {
-                            Image(systemName: "rectangle.on.rectangle")
-                        }
-                        .accessibilityLabel("Screen share")
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showSavedRoutes = true } label: {
                         Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
@@ -1100,7 +1102,8 @@ struct MapPickerView: View {
                 useCommaDecimal: status.dashNavSettings.decimalSeparator == .comma,
                 position: status.locationService.lastFix?.coordinate,
                 trackName: status.followedTrackName,
-                track: status.followedTrackCoords
+                track: status.followedTrackCoords,
+                sharingScreen: status.screenShare.state == .on
             )
             .padding(.horizontal, 12)
         }
@@ -1126,7 +1129,6 @@ struct MapPickerView: View {
         case (.navigating, _):
             VStack(spacing: 8) {
                 rideConnectControl
-                screenShareControl
                 HoldToConfirmButton(title: "Hold to stop navigation", spokenTitle: "Stop navigation",
                                     systemImage: "stop.circle.fill") { stopNavigation() }
             }
@@ -1134,7 +1136,6 @@ struct MapPickerView: View {
         case (.freeRiding, _):
             VStack(spacing: 8) {
                 rideConnectControl
-                screenShareControl
                 HoldToConfirmButton(title: "Hold to stop free ride", spokenTitle: "Stop free ride",
                                     systemImage: "stop.circle.fill") {
                     status.cancelWaitingStarts()
@@ -1271,35 +1272,6 @@ struct MapPickerView: View {
         } else if status.bikeLink.state == .connecting || status.bikeLink.state == .handshaking {
             connectingControl
         }
-    }
-
-    /// Mid-ride way to the screen share; without a ride it is in the top bar.
-    @ViewBuilder
-    private var screenShareControl: some View {
-        if ScreenShare.isSupported, status.isStreaming {
-            Button { showScreenShare = true } label: {
-                Label(status.screenShare.state == .on ? "Sharing the screen" : "Share the screen",
-                      systemImage: "rectangle.on.rectangle")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .padding(.horizontal, 12)
-            if status.screenShare.state == .on {
-                Text(screenShareHint)
-                    .font(.footnote).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 12)
-            }
-        }
-    }
-
-    /// Why the other app isn't on the dash right now.
-    private var screenShareHint: String {
-        guard status.bikeLink.isDemo else { return "Now open the other app. While you're here, the dash shows the map." }
-        return status.screenShare.dashPreview == nil
-            ? "Open the other app for at least 5 seconds, then come back to see it on the demo dash."
-            : "This is how the dash showed the other app. On a real dash, the map is back while you're here."
     }
 
     /// Connecting / handshaking progress + Cancel. When auto-start is

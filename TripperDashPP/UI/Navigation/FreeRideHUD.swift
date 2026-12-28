@@ -45,6 +45,7 @@ struct FreeRideHUD: View {
     /// dash's track colour). nil / empty = a plain free ride.
     var trackName: String? = nil
     var track: [CLLocationCoordinate2D] = []
+    var sharingScreen = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -76,7 +77,7 @@ struct FreeRideHUD: View {
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
-                Text(trackName == nil ? "Map projecting to your dash — no route" : "Track on your dash as it is — no turns")
+                Text(sharingScreen ? "Screen share is on for other apps" : trackName == nil ? "Map projecting to your dash — no route" : "Track on your dash as it is — no turns")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)

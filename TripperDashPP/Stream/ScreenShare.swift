@@ -73,18 +73,33 @@ nonisolated final class ScreenFrames: @unchecked Sendable {
     private let lock = NSLock()
     private var newest: Frame?
     private var serial = 0
+    private var shape: Shape?
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "ScreenShare")
 
-    func put(_ buffer: CVPixelBuffer, _ orientation: CGImagePropertyOrientation) {
-        let turned = lock.withLock {
-            defer {
-                serial += 1
-                newest = Frame(buffer: buffer, orientation: orientation, serial: serial)
-            }
-            return newest?.orientation != orientation
+    /// What iOS says about the picture. Logged when it changes: how it reports
+    /// a phone held sideways can only be seen on a device.
+    nonisolated struct Shape: Equatable {
+        let width: Int, height: Int
+        /// As delivered, nil = no such key.
+        let orientation: Int?
+        let content: CGRect?
+    }
+
+    func note(_ new: Shape) {
+        let changed = lock.withLock { () -> Bool in
+            defer { shape = new }
+            return shape != new
         }
-        if turned {
-            log.info("screen \(CVPixelBufferGetWidth(buffer), privacy: .public)x\(CVPixelBufferGetHeight(buffer), privacy: .public), orientation \(orientation.rawValue, privacy: .public)")
+        guard changed else { return }
+        let turn = new.orientation.map { "\($0)" } ?? "none"
+        let content = new.content.map { "\($0)" } ?? "none"
+        log.notice("screen \(new.width, privacy: .public)x\(new.height, privacy: .public), orientation \(turn, privacy: .public), content \(content, privacy: .public)")
+    }
+
+    func put(_ buffer: CVPixelBuffer, _ orientation: CGImagePropertyOrientation) {
+        lock.withLock {
+            serial += 1
+            newest = Frame(buffer: buffer, orientation: orientation, serial: serial)
         }
     }
     func clear() { lock.withLock { newest = nil } }
@@ -418,8 +433,12 @@ extension ScreenCapture: SCStreamDelegate, SCStreamOutput {
         guard let buffer = sampleBuffer.imageBuffer else { return }
         // The buffer stays upright when the phone is held sideways; this key
         // says which way to turn it.
-        let orientation = (info?[.videoOrientation] as? NSNumber)
-            .flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
+        let reported = info?[.videoOrientation] as? NSNumber
+        frames.note(.init(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer),
+                          orientation: reported?.intValue,
+                          content: (info?[.contentRect] as? NSDictionary)
+                              .flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }))
+        let orientation = reported.flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
         frames.put(buffer, orientation)
     }
 }
