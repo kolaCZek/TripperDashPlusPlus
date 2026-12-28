@@ -46,7 +46,7 @@ struct FreeRideHUD: View {
     var trackName: String? = nil
     var track: [CLLocationCoordinate2D] = []
     var sharingScreen = false
-    /// Why the screen share ended by itself, with a way to start it again.
+    /// Why the screen share ended other than here, with a way to start it again.
     var shareProblem: String? = nil
     var canShareAgain = false
     var shareAgain: () -> Void = {}

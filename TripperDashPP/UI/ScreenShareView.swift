@@ -10,6 +10,7 @@ import SwiftUI
 
 struct ScreenShareView: View {
     @Environment(AppStatus.self) private var status
+    @Environment(\.dismiss) private var dismiss
 
     private var share: ScreenShare { status.screenShare }
     private var picture: CGImage? { share.picture }
@@ -25,9 +26,6 @@ struct ScreenShareView: View {
     var body: some View {
         Form {
             Section {
-                if share.state == .on {
-                    Label("Now open the other app", systemImage: "arrow.up.forward.app").font(.headline)
-                }
                 ScreenShareButton()
                 if let problem = share.problem {
                     Text(problem).font(.footnote).foregroundStyle(.orange)
@@ -86,6 +84,10 @@ struct ScreenShareView: View {
         }
         .navigationTitle("Screen share")
         .navigationBarTitleDisplayMode(.inline)
+        // Started: on to the free ride, whose card says to open the other app.
+        .onChange(of: share.state) { _, state in
+            if state == .on { dismiss() }
+        }
     }
 }
 

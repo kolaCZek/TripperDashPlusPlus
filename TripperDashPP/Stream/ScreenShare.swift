@@ -166,7 +166,7 @@ final class ScreenShare {
     }
 
     private(set) var state: State = .off
-    /// Why sharing didn't start or ended by itself.
+    /// Why sharing didn't start, or ended other than by our Stop.
     private(set) var problem: String?
     /// What the other app looked like, turned as chosen, to place the crop on.
     private(set) var picture: CGImage?
@@ -404,8 +404,8 @@ private final class ScreenCapture: NSObject {
         stream = nil
         let e = error as NSError
         log.error("screen capture ended: \(e.domain, privacy: .public) \(e.code, privacy: .public) \(e.localizedDescription, privacy: .public)")
-        let byIOS = (error as? SCStreamError)?.code == .userStopped
-        onEvent(.ended(byIOS ? ScreenShare.endedByIOS : "Screen sharing ended: \(e.localizedDescription)"))
+        let userStopped = (error as? SCStreamError)?.code == .userStopped
+        onEvent(.ended(userStopped ? ScreenShare.endedByIOS : "Screen sharing ended: \(e.localizedDescription)"))
     }
 }
 
