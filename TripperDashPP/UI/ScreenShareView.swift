@@ -83,6 +83,12 @@ struct ScreenShareView: View {
 struct ScreenShareButton: View {
     @Environment(AppStatus.self) private var status
 
+    /// Why the button is off.
+    private var hint: String {
+        guard status.bikeLink.state == .connected else { return "Connect to your bike first." }
+        return status.hasStreamingIntent ? "Starting your ride…" : "Start your ride first."
+    }
+
     var body: some View {
         switch status.screenShare.state {
         case .off:
@@ -91,7 +97,7 @@ struct ScreenShareButton: View {
             }
             .disabled(!status.canShareScreen)
             if !status.canShareScreen {
-                Text(status.bikeLink.state == .connected ? "Start your ride first." : "Connect to your bike first.").font(.footnote).foregroundStyle(.secondary)
+                Text(hint).font(.footnote).foregroundStyle(.secondary)
             }
         case .asking:
             HStack {
