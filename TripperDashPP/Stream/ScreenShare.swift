@@ -68,11 +68,18 @@ nonisolated final class ScreenFrames: @unchecked Sendable {
     private let lock = NSLock()
     private var newest: Frame?
     private var serial = 0
+    private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "ScreenShare")
 
     func put(_ buffer: CVPixelBuffer, _ orientation: CGImagePropertyOrientation) {
-        lock.withLock {
-            serial += 1
-            newest = Frame(buffer: buffer, orientation: orientation, serial: serial)
+        let turned = lock.withLock {
+            defer {
+                serial += 1
+                newest = Frame(buffer: buffer, orientation: orientation, serial: serial)
+            }
+            return newest?.orientation != orientation
+        }
+        if turned {
+            log.info("screen \(CVPixelBufferGetWidth(buffer), privacy: .public)x\(CVPixelBufferGetHeight(buffer), privacy: .public), orientation \(orientation.rawValue, privacy: .public)")
         }
     }
     func clear() { lock.withLock { newest = nil } }
@@ -306,7 +313,6 @@ private final class ScreenCapture: NSObject {
         let scale = min(1, Self.longSide / max(screen.width, screen.height))
         config.width = Int(screen.width * scale / 2) * 2
         config.height = Int(screen.height * scale / 2) * 2
-        config.pixelFormat = kCVPixelFormatType_32BGRA
         config.capturesAudio = false
         let new = SCStream(filter: filter, configuration: config, delegate: self)
         stream = new
@@ -367,6 +373,12 @@ extension ScreenCapture: SCStreamDelegate, SCStreamOutput {
     nonisolated func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         // No image: nothing on the screen changed.
         guard type == .screen, let buffer = sampleBuffer.imageBuffer else { return }
-        frames.put(buffer, .up)
+        // The buffer stays upright when the phone is held sideways; this key
+        // says which way to turn it.
+        let info = (CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+            as? [[SCStreamFrameInfo: Any]])?.first
+        let orientation = (info?[.videoOrientation] as? NSNumber)
+            .flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
+        frames.put(buffer, orientation)
     }
 }
