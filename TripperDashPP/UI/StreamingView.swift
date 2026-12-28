@@ -178,14 +178,6 @@ struct StreamingView: View {
                                 value: status.dashNavSettings.voiceEnabled
                                     ? status.dashNavSettings.voiceLanguage.label : "Voice off")
                 }
-                if ScreenShare.isSupported {
-                    NavigationLink {
-                        ScreenShareView()
-                    } label: {
-                        categoryRow("Screen share", icon: "rectangle.on.rectangle",
-                                    value: status.screenShare.state == .on ? "On" : "Off")
-                    }
-                }
             }
 
             // Apple / Google (#316). Google needs TripperDash++ Pro: without
@@ -831,7 +823,7 @@ struct WhatsNewView: View {
 
     private let items: [(icon: String, title: String, text: String)] = [
         ("rectangle.on.rectangle", "Another app on the dash",
-         "With iOS 27 or later: tap Share the screen during a ride, or open Settings → Screen share, then open the app. The iPhone has to stay unlocked with its screen on."),
+         "With iOS 27 or later: tap the new icon at the top of the main screen, or Share the screen during a ride, then open the app. The iPhone has to stay unlocked with its screen on."),
         ("crop", "Pick the part you need",
          "Place a frame over the part of the screen the dash should show, separately for the iPhone held upright and sideways."),
         ("map", "The map comes back by itself",

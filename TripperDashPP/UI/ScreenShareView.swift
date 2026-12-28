@@ -2,8 +2,8 @@
 //  ScreenShareView.swift
 //  TripperDashPP
 //
-//  Settings → Screen share, also opened from the ride screen: start / stop,
-//  and which part of the screen goes to the dash.
+//  Opened from the main screen's top bar and from the ride screen: start /
+//  stop, and which part of the screen goes to the dash.
 //
 
 import SwiftUI

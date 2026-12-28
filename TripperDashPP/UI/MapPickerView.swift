@@ -265,12 +265,20 @@ struct MapPickerView: View {
             controlButton
         }
         .toolbar {
-            // The saved-routes and ride-history shortcuts only belong in the
+            // The screen-share, saved-routes and ride-history shortcuts only belong in the
             // idle browsing state ("where do I want to go?"). Once a route is
             // being planned for navigation — or navigation is already
             // running — they have no logical place in the top bar, so hide
-            // them there.
+            // them there. (A ride has its own button, `screenShareControl`.)
             if mode == .picking && !isPlanning {
+                if ScreenShare.isSupported {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showScreenShare = true } label: {
+                            Image(systemName: "rectangle.on.rectangle")
+                        }
+                        .accessibilityLabel("Screen share")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showSavedRoutes = true } label: {
                         Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
@@ -1265,7 +1273,7 @@ struct MapPickerView: View {
         }
     }
 
-    /// Mid-ride way to the screen share, which is otherwise in Settings.
+    /// Mid-ride way to the screen share; without a ride it is in the top bar.
     @ViewBuilder
     private var screenShareControl: some View {
         if ScreenShare.isSupported, status.isStreaming {
