@@ -109,37 +109,50 @@ struct ScreenShareTests {
         }
     }
 
-    private func rendered(_ b: CVPixelBuffer, _ o: CGImagePropertyOrientation, portrait: ScreenCrop = ScreenCrop(),
-                          landscape: ScreenCrop = ScreenCrop()) throws -> CVPixelBuffer {
-        let job = ScreenFrameJob(frame: .init(buffer: b, orientation: o, serial: 1),
-                                 portrait: portrait, landscape: landscape, wantsPicture: true, pool: try pool())
+    private func rendered(_ b: CVPixelBuffer, _ o: CGImagePropertyOrientation, _ crop: ScreenCrop) throws -> CVPixelBuffer {
+        let job = ScreenFrameJob(frame: .init(buffer: b, serial: 1), orientation: o, crop: crop, wantsPicture: true, pool: try pool())
         job.render()
+        // The picture for placing the crop: kept as captured, turned to show.
         let picture = try #require(job.picture)
-        let turned = o == .left || o == .right
-        #expect((picture.width > picture.height) == ((CVPixelBufferGetWidth(b) > CVPixelBufferGetHeight(b)) != turned))
+        #expect(picture.width < picture.height)
+        let shown = try #require(ScreenFrameJob.turned(picture, o))
+        #expect((shown.width > shown.height) == (o != .up))
         return try #require(job.output)
     }
 
     @Test func theDashGetsTheChosenPartTheRightWayUp() throws {
         // 400×1200: the crop is 400×228, a quarter is 300 px high.
         let screen = try banded(400, 1200)
-        let top = try rendered(screen, .up, portrait: ScreenCrop(y: 0))
+        let top = try rendered(screen, .up, ScreenCrop(y: 0))
         #expect(CVPixelBufferGetWidth(top) == 526 && CVPixelBufferGetHeight(top) == 300)
         #expect(try color(top, 263, 150) == "blue")
-        #expect(try color(try rendered(screen, .up, portrait: ScreenCrop(y: 1)), 263, 150) == "white")
+        #expect(try color(try rendered(screen, .up, ScreenCrop(y: 1)), 263, 150) == "white")
         // Across the blue / green edge: blue is above green, to the corners.
-        let edge = try rendered(screen, .up, portrait: ScreenCrop(y: 0.25))
+        let edge = try rendered(screen, .up, ScreenCrop(y: 0.25))
         #expect(try color(edge, 2, 2) == "blue")
         #expect(try color(edge, 523, 297) == "green")
     }
 
-    @Test func aPhoneHeldSidewaysUsesItsOwnCropAndIsTurnedUpright() throws {
-        // Upright buffers: turned to the right the first band (blue) ends up
-        // on the right, to the left on the left.
+    @Test func aPhoneHeldSidewaysIsTurnedTheChosenWay() throws {
+        // Turned to the right the captured top (blue) ends up on the right,
+        // to the left on the left.
         let screen = try banded(400, 1200)
-        let right = try rendered(screen, .right, portrait: ScreenCrop(y: 0), landscape: ScreenCrop(x: 1))
-        #expect(try color(right, 500, 150) == "blue")
-        let left = try rendered(screen, .left, portrait: ScreenCrop(y: 0), landscape: ScreenCrop(x: 0))
-        #expect(try color(left, 20, 150) == "blue")
+        #expect(try color(try rendered(screen, .right, ScreenCrop(x: 1)), 500, 150) == "blue")
+        #expect(try color(try rendered(screen, .left, ScreenCrop(x: 0)), 20, 150) == "blue")
+    }
+
+    @Test func theRiderChoosesTheTurnAndEachHasItsOwnCrop() throws {
+        let name = "ScreenShareTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let share = ScreenShare(defaults: defaults)
+        #expect(share.orientation == .up)
+        share.sideways = true
+        #expect(share.orientation == .left)   // the phone's top points left
+        share.topToTheRight = true
+        #expect(share.orientation == .right)
+        share.crop.zoom = 2
+        #expect(share.landscape.zoom == 2 && share.portrait == ScreenCrop())
+        #expect(ScreenShare(defaults: defaults).orientation == .right)   // after a restart
     }
 }

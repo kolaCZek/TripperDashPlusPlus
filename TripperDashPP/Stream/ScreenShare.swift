@@ -67,39 +67,16 @@ nonisolated struct ScreenCrop: Codable, Equatable, Sendable {
 nonisolated final class ScreenFrames: @unchecked Sendable {
     struct Frame {
         let buffer: CVPixelBuffer
-        let orientation: CGImagePropertyOrientation
         let serial: Int
     }
     private let lock = NSLock()
     private var newest: Frame?
     private var serial = 0
-    private var shape: Shape?
-    private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "ScreenShare")
 
-    /// What iOS says about the picture. Logged when it changes: how it reports
-    /// a phone held sideways can only be seen on a device.
-    nonisolated struct Shape: Equatable {
-        let width: Int, height: Int
-        /// As delivered, nil = no such key.
-        let orientation: Int?
-        let content: CGRect?
-    }
-
-    func note(_ new: Shape) {
-        let changed = lock.withLock { () -> Bool in
-            defer { shape = new }
-            return shape != new
-        }
-        guard changed else { return }
-        let turn = new.orientation.map { "\($0)" } ?? "none"
-        let content = new.content.map { "\($0)" } ?? "none"
-        log.notice("screen \(new.width, privacy: .public)x\(new.height, privacy: .public), orientation \(turn, privacy: .public), content \(content, privacy: .public)")
-    }
-
-    func put(_ buffer: CVPixelBuffer, _ orientation: CGImagePropertyOrientation) {
+    func put(_ buffer: CVPixelBuffer) {
         lock.withLock {
             serial += 1
-            newest = Frame(buffer: buffer, orientation: orientation, serial: serial)
+            newest = Frame(buffer: buffer, serial: serial)
         }
     }
     func clear() { lock.withLock { newest = nil } }
@@ -115,18 +92,20 @@ nonisolated final class ScreenFrameJob: @unchecked Sendable {
     private static let pictureSide: CGFloat = 1000
 
     let frame: ScreenFrames.Frame
-    let portrait: ScreenCrop, landscape: ScreenCrop
+    let orientation: CGImagePropertyOrientation
+    let crop: ScreenCrop
     let wantsPicture: Bool
     let pool: CVPixelBufferPool?
     /// Results, read once `render()` has returned.
     private(set) var renderMs = 0
     private(set) var output: CVPixelBuffer?
+    /// The whole screen as captured, not turned.
     private(set) var picture: CGImage?
 
-    init(frame: ScreenFrames.Frame, portrait: ScreenCrop, landscape: ScreenCrop, wantsPicture: Bool, pool: CVPixelBufferPool?) {
+    init(frame: ScreenFrames.Frame, orientation: CGImagePropertyOrientation, crop: ScreenCrop, wantsPicture: Bool, pool: CVPixelBufferPool?) {
         self.frame = frame
-        self.portrait = portrait
-        self.landscape = landscape
+        self.orientation = orientation
+        self.crop = crop
         self.wantsPicture = wantsPicture
         self.pool = pool
     }
@@ -135,11 +114,12 @@ nonisolated final class ScreenFrameJob: @unchecked Sendable {
         let began = CACurrentMediaTime()
         defer { renderMs = Int((CACurrentMediaTime() - began) * 1000) }
         guard let pool else { return }
-        let turned = CIImage(cvPixelBuffer: frame.buffer).oriented(frame.orientation)
+        let captured = CIImage(cvPixelBuffer: frame.buffer)
+        let turned = captured.oriented(orientation)
         let screen = turned.transformed(by: CGAffineTransform(translationX: -turned.extent.minX, y: -turned.extent.minY))
         let size = screen.extent.size
         guard size.width > 0, size.height > 0 else { return }
-        let crop = (size.width > size.height ? landscape : portrait).rect(in: size)
+        let crop = self.crop.rect(in: size)
         var made: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
         guard let buffer = made else { return }
@@ -150,10 +130,17 @@ nonisolated final class ScreenFrameJob: @unchecked Sendable {
                             bounds: CGRect(origin: .zero, size: ScreenCrop.dashSize), colorSpace: nil)
         output = buffer
         guard wantsPicture else { return }
-        let scale = min(1, Self.pictureSide / max(size.width, size.height))
-        picture = Self.context.createCGImage(Self.scaled(screen.clampedToExtent(), by: scale),
-                                             from: CGRect(x: 0, y: 0, width: (size.width * scale).rounded(.down),
-                                                          height: (size.height * scale).rounded(.down)))
+        let full = captured.extent.size
+        let scale = min(1, Self.pictureSide / max(full.width, full.height))
+        picture = Self.context.createCGImage(Self.scaled(captured.clampedToExtent(), by: scale),
+                                             from: CGRect(x: 0, y: 0, width: (full.width * scale).rounded(.down),
+                                                          height: (full.height * scale).rounded(.down)))
+    }
+
+    /// `picture` the way the rider wants it.
+    static func turned(_ picture: CGImage, _ orientation: CGImagePropertyOrientation) -> CGImage? {
+        let image = CIImage(cgImage: picture).oriented(orientation)
+        return context.createCGImage(image, from: image.extent)
     }
 
     /// Lanczos: small text survives being shrunk to the dash.
@@ -181,20 +168,37 @@ final class ScreenShare {
     private(set) var state: State = .off
     /// Why sharing didn't start or ended by itself.
     private(set) var problem: String?
-    /// What the other app looked like, to place the crop on.
-    private(set) var portraitPicture: CGImage?
-    private(set) var landscapePicture: CGImage?
-    /// Which of the two is the newer one. nil = none in this share yet.
-    private var pictureIsSideways: Bool?
+    /// What the other app looked like, turned as chosen, to place the crop on.
+    private(set) var picture: CGImage?
+    @ObservationIgnored private var captured: CGImage? { didSet { turnPicture() } }
+    /// `picture` is from this share.
+    private var seen = false
 
     /// The part of the shared app the dash showed last, for the demo dash:
     /// back in the app the real one shows the map, so a demo that did the same
     /// would never show the share. nil = not sharing, or nothing seen yet.
     var dashPreview: CGImage? {
-        guard state == .on, let sideways = pictureIsSideways,
-              let picture = sideways ? landscapePicture : portraitPicture else { return nil }
-        return picture.cropping(to: (sideways ? landscape : portrait)
-            .rect(in: CGSize(width: picture.width, height: picture.height)))
+        guard state == .on, seen, let picture else { return nil }
+        return picture.cropping(to: crop.rect(in: CGSize(width: picture.width, height: picture.height)))
+    }
+
+    /// How the iPhone sits in its mount, chosen by the rider: the captured
+    /// picture keeps the shape of the upright phone, and iOS 27.3 doesn't say
+    /// when an app is shown sideways.
+    var sideways: Bool { didSet { defaults.set(sideways, forKey: "screenShare.sideways"); turnPicture() } }
+    /// Sideways with the phone's top edge to the right instead of the left.
+    var topToTheRight: Bool { didSet { defaults.set(topToTheRight, forKey: "screenShare.topToTheRight"); turnPicture() } }
+
+    var orientation: CGImagePropertyOrientation { !sideways ? .up : topToTheRight ? .right : .left }
+
+    private func turnPicture() {
+        picture = captured.flatMap { ScreenFrameJob.turned($0, orientation) }
+    }
+
+    /// The crop in use.
+    var crop: ScreenCrop {
+        get { sideways ? landscape : portrait }
+        set { if sideways { landscape = newValue } else { portrait = newValue } }
     }
 
     /// One crop for the phone held upright, one for sideways.
@@ -208,7 +212,7 @@ final class ScreenShare {
     /// The running `ScreenCapture` (its type needs iOS 27).
     @ObservationIgnored private var capture: AnyObject?
     /// The last frame made, sent again while neither screen nor crop changes.
-    @ObservationIgnored private var last: (serial: Int, portrait: ScreenCrop, landscape: ScreenCrop, output: CVPixelBuffer)?
+    @ObservationIgnored private var last: (serial: Int, orientation: CGImagePropertyOrientation, crop: ScreenCrop, output: CVPixelBuffer)?
     /// Taken, but shown only when the next one comes: the newest picture may
     /// already be the app switcher on the way back to us.
     @ObservationIgnored private var newestPicture: CGImage?
@@ -223,6 +227,8 @@ final class ScreenShare {
         }
         portrait = load("screenShare.portrait")
         landscape = load("screenShare.landscape")
+        sideways = defaults.bool(forKey: "screenShare.sideways")
+        topToTheRight = defaults.bool(forKey: "screenShare.topToTheRight")
         // iOS should end the capture on lock by itself; don't depend on it, a
         // frozen picture would hide the map. (Posted with a passcode set.)
         // Never removed: lives as long as the app.
@@ -273,7 +279,7 @@ final class ScreenShare {
         frames = ScreenFrames()
         last = nil
         newestPicture = nil
-        pictureIsSideways = nil
+        seen = false
         log.info("screen share off")
     }
 
@@ -287,21 +293,20 @@ final class ScreenShare {
         }
         let now = ProcessInfo.processInfo.systemUptime
         let wantsPicture = now - pictureAt >= Self.pictureEvery
-        if let last, last.serial == frame.serial, last.portrait == portrait, last.landscape == landscape, !wantsPicture {
+        if let last, last.serial == frame.serial, last.orientation == orientation, last.crop == crop, !wantsPicture {
             return (last.output, nil)
         }
-        let job = ScreenFrameJob(frame: frame, portrait: portrait, landscape: landscape, wantsPicture: wantsPicture, pool: pool)
+        let job = ScreenFrameJob(frame: frame, orientation: orientation, crop: crop, wantsPicture: wantsPicture, pool: pool)
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             queue.async { job.render(); done.resume() }
         }
         guard state == .on else { return nil }   // ended while it rendered
         guard let output = job.output else { return nil }
-        last = (frame.serial, job.portrait, job.landscape, output)
+        last = (frame.serial, job.orientation, job.crop, output)
         if let picture = job.picture {
             if let shown = newestPicture {
-                let sideways = shown.width > shown.height
-                if sideways { landscapePicture = shown } else { portraitPicture = shown }
-                pictureIsSideways = sideways
+                captured = shown
+                seen = true
             }
             newestPicture = picture
             pictureAt = now
@@ -431,15 +436,7 @@ extension ScreenCapture: SCStreamDelegate, SCStreamOutput {
         }
         // No image: nothing on the screen changed.
         guard let buffer = sampleBuffer.imageBuffer else { return }
-        // The buffer stays upright when the phone is held sideways; this key
-        // says which way to turn it.
-        let reported = info?[.videoOrientation] as? NSNumber
-        frames.note(.init(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer),
-                          orientation: reported?.intValue,
-                          content: (info?[.contentRect] as? NSDictionary)
-                              .flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }))
-        let orientation = reported.flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
-        frames.put(buffer, orientation)
+        frames.put(buffer)
     }
 }
 #endif

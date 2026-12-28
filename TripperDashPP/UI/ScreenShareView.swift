@@ -10,21 +10,16 @@ import SwiftUI
 
 struct ScreenShareView: View {
     @Environment(AppStatus.self) private var status
-    @State private var sideways = false
 
     private var share: ScreenShare { status.screenShare }
-    private var picture: CGImage? { sideways ? share.landscapePicture : share.portraitPicture }
-
-    private var crop: Binding<ScreenCrop> {
-        sideways ? Binding(get: { share.landscape }, set: { share.landscape = $0 })
-                 : Binding(get: { share.portrait }, set: { share.portrait = $0 })
-    }
+    private var picture: CGImage? { share.picture }
+    private var crop: Binding<ScreenCrop> { Binding(get: { share.crop }, set: { share.crop = $0 }) }
 
     /// The other app's picture, or this phone's shape until there is one.
     private var screenSize: CGSize {
         if let picture { return CGSize(width: picture.width, height: picture.height) }
         let s = UIScreen.main.bounds.size   // the app itself is always upright
-        return sideways ? CGSize(width: s.height, height: s.width) : s
+        return share.sideways ? CGSize(width: s.height, height: s.width) : s
     }
 
     var body: some View {
@@ -39,11 +34,14 @@ struct ScreenShareView: View {
             }
 
             Section {
-                Picker("iPhone", selection: $sideways) {
+                Picker("iPhone", selection: Binding(get: { share.sideways }, set: { share.sideways = $0 })) {
                     Text("Upright").tag(false)
                     Text("Sideways").tag(true)
                 }
                 .pickerStyle(.segmented)
+                if share.sideways {
+                    Toggle("Turn it the other way", isOn: Binding(get: { share.topToTheRight }, set: { share.topToTheRight = $0 }))
+                }
                 ScreenCropEditor(picture: picture, size: screenSize, crop: crop)
                     .frame(maxWidth: .infinity)
                 LabeledContent("Zoom") {
@@ -55,8 +53,8 @@ struct ScreenShareView: View {
                 Text("Part of the screen")
             } footer: {
                 Text(picture == nil
-                     ? "Drag the frame. To see your app here, start sharing, open it for at least 5 seconds and come back."
-                     : "Drag the frame. Upright and sideways are set separately.")
+                     ? "Choose how the iPhone sits in its mount, then drag the frame. To see your app here, start sharing, open it for at least 5 seconds and come back."
+                     : "Choose Upright or Sideways so that your app isn't lying on its side here, then drag the frame. The dash keeps this setting, even when you turn the iPhone.")
             }
 
             if let part = picture?.cropping(to: crop.wrappedValue.rect(in: screenSize)) {
