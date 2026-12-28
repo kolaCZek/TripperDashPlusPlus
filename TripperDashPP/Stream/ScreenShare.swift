@@ -31,23 +31,33 @@ import ScreenCaptureKit
 /// The part of the screen that goes to the dash, always in the dash's shape.
 nonisolated struct ScreenCrop: Codable, Equatable, Sendable {
     static let dashSize = CGSize(width: 526, height: 300)
-    static let zoomRange: ClosedRange<CGFloat> = 1...4
+    private static let aspect = dashSize.width / dashSize.height
 
     /// Centre, as a fraction of the screen.
     var x: CGFloat = 0.5
     var y: CGFloat = 0.5
-    /// 1 = the largest part that fits the screen.
+    /// 1 = the largest part that fills the dash.
     var zoom: CGFloat = 1
 
-    /// In a screen of `size`, origin top-left. Never reaches outside it.
+    /// From the whole screen on the dash, with black bars, to one pixel of the
+    /// screen on one of the dash. `screen` in pixels.
+    static func zoomRange(for screen: CGSize) -> ClosedRange<CGFloat> {
+        wholeScreen(screen)...max(1, min(screen.width, screen.height * aspect) / dashSize.width)
+    }
+
+    private static func wholeScreen(_ size: CGSize) -> CGFloat {
+        min(size.width, size.height * aspect) / max(size.width, size.height * aspect)
+    }
+
+    /// In a screen of `size`, origin top-left. Reaches outside it only where
+    /// it is larger than the screen, and is centred there.
     func rect(in size: CGSize) -> CGRect {
-        let aspect = Self.dashSize.width / Self.dashSize.height
-        let zoom = min(max(zoom, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
-        let w = min(size.width, size.height * aspect) / zoom
-        let h = w / aspect
-        return CGRect(x: min(max(x * size.width - w / 2, 0), size.width - w),
-                      y: min(max(y * size.height - h / 2, 0), size.height - h),
-                      width: w, height: h)
+        let w = min(size.width, size.height * Self.aspect) / max(zoom, Self.wholeScreen(size))
+        let h = w / Self.aspect
+        func start(_ centre: CGFloat, _ length: CGFloat, of whole: CGFloat) -> CGFloat {
+            length >= whole ? (whole - length) / 2 : min(max(centre * whole - length / 2, 0), whole - length)
+        }
+        return CGRect(x: start(x, w, of: size.width), y: start(y, h, of: size.height), width: w, height: h)
     }
 
     /// Dragged by `offset`. Stops at the edge, so dragging back moves at once.
@@ -89,7 +99,7 @@ nonisolated final class ScreenFrameJob: @unchecked Sendable {
     /// sharing only ever draws in the background.
     private static let context = CIContext(options: [.useSoftwareRenderer: true, .workingColorSpace: NSNull()])
     /// Long side of `picture`, px.
-    private static let pictureSide: CGFloat = 1000
+    private static let pictureSide: CGFloat = 1600
 
     let frame: ScreenFrames.Frame
     let orientation: CGImagePropertyOrientation
@@ -124,23 +134,46 @@ nonisolated final class ScreenFrameJob: @unchecked Sendable {
         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
         guard let buffer = made else { return }
         // Core Image counts y from the bottom, the crop from the top.
-        let part = screen.clampedToExtent()
-            .transformed(by: CGAffineTransform(translationX: -crop.minX, y: -(size.height - crop.maxY)))
-        Self.context.render(Self.scaled(part, by: ScreenCrop.dashSize.width / crop.width), to: buffer,
-                            bounds: CGRect(origin: .zero, size: ScreenCrop.dashSize), colorSpace: nil)
+        var left = -crop.minX, bottom = -(size.height - crop.maxY)
+        var scale = ScreenCrop.dashSize.width / crop.width
+        if abs(scale - 1) < 0.01 {   // 1:1: whole pixels, no resampling
+            (scale, left, bottom) = (1, left.rounded(), bottom.rounded())
+        }
+        let moved = screen.clampedToExtent().transformed(by: CGAffineTransform(translationX: left, y: bottom))
+        var part = scale == 1 ? moved : Self.scaled(moved, by: scale)
+        if crop.width > size.width + 1 || crop.height > size.height + 1 {   // black bars
+            part = part.cropped(to: CGRect(x: left * scale, y: bottom * scale, width: size.width * scale,
+                                           height: size.height * scale).integral)
+                .composited(over: .black)
+        }
+        Self.context.render(part, to: buffer, bounds: CGRect(origin: .zero, size: ScreenCrop.dashSize), colorSpace: nil)
         output = buffer
         guard wantsPicture else { return }
         let full = captured.extent.size
-        let scale = min(1, Self.pictureSide / max(full.width, full.height))
-        picture = Self.context.createCGImage(Self.scaled(captured.clampedToExtent(), by: scale),
-                                             from: CGRect(x: 0, y: 0, width: (full.width * scale).rounded(.down),
-                                                          height: (full.height * scale).rounded(.down)))
+        let shrink = min(1, Self.pictureSide / max(full.width, full.height))
+        picture = Self.context.createCGImage(Self.scaled(captured.clampedToExtent(), by: shrink),
+                                             from: CGRect(x: 0, y: 0, width: (full.width * shrink).rounded(.down),
+                                                          height: (full.height * shrink).rounded(.down)))
     }
 
     /// `picture` the way the rider wants it.
     static func turned(_ picture: CGImage, _ orientation: CGImagePropertyOrientation) -> CGImage? {
         let image = CIImage(cgImage: picture).oriented(orientation)
         return context.createCGImage(image, from: image.extent)
+    }
+
+    /// What the dash gets of `picture` (turned), black bars included.
+    static func dash(_ picture: CGImage, _ crop: ScreenCrop) -> CGImage? {
+        let size = CGSize(width: picture.width, height: picture.height)
+        let r = crop.rect(in: size), scale = ScreenCrop.dashSize.width / r.width
+        // Starts out black.
+        guard let context = CGContext(data: nil, width: Int(ScreenCrop.dashSize.width), height: Int(ScreenCrop.dashSize.height),
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(picture, in: CGRect(x: -r.minX * scale, y: -(size.height - r.maxY) * scale,
+                                         width: size.width * scale, height: size.height * scale))
+        return context.makeImage()
     }
 
     /// Lanczos: small text survives being shrunk to the dash.
@@ -179,7 +212,7 @@ final class ScreenShare {
     /// would never show the share. nil = not sharing, or nothing seen yet.
     var dashPreview: CGImage? {
         guard state == .on, seen, let picture else { return nil }
-        return picture.cropping(to: crop.rect(in: CGSize(width: picture.width, height: picture.height)))
+        return ScreenFrameJob.dash(picture, crop)
     }
 
     /// How the iPhone sits in its mount, chosen by the rider: the captured
@@ -333,11 +366,6 @@ final class ScreenShare {
 private final class ScreenCapture: NSObject {
     enum Event: Sendable { case started, ended(String?) }
 
-    /// Long side of the captured picture, px, to save memory and heat. An
-    /// upright phone's full width still fills the dash; zoomed past ~1.4× the
-    /// crop is stretched (2× would need ~2300, at twice the memory).
-    private static let longSide: CGFloat = 1600
-
     var onEvent: (Event) -> Void = { _ in }
     private let frames: ScreenFrames
     private let queue = DispatchQueue(label: "TripperDashPP.ScreenShare", qos: .userInitiated)
@@ -375,10 +403,10 @@ private final class ScreenCapture: NSObject {
     private func begin(_ filter: SCContentFilter) async {
         guard !stopped, stream == nil else { return }
         let config = SCStreamConfiguration()
+        // Every pixel: zoomed in all the way, the dash shows them 1:1.
         let screen = UIScreen.main.nativeBounds.size
-        let scale = min(1, Self.longSide / max(screen.width, screen.height))
-        config.width = Int(screen.width * scale / 2) * 2
-        config.height = Int(screen.height * scale / 2) * 2
+        config.width = Int(screen.width / 2) * 2
+        config.height = Int(screen.height / 2) * 2
         config.capturesAudio = false
         let new = SCStream(filter: filter, configuration: config, delegate: self)
         stream = new

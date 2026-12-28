@@ -29,11 +29,23 @@ struct ScreenShareTests {
 
     @Test func theCropNeverLeavesTheScreen() {
         for size in [upright, sideways] {
-            for x in [-1.0, 0, 0.3, 1, 2] { for y in [-1.0, 0, 0.7, 1, 2] { for zoom in [0.1, 1, 2.5, 4, 99] {
+            for x in [-1.0, 0, 0.3, 1, 2] { for y in [-1.0, 0, 0.7, 1, 2] { for zoom in [1, 2.5, 4, 99] {
                 let r = ScreenCrop(x: x, y: y, zoom: zoom).rect(in: size)
                 #expect(r.minX >= 0 && r.minY >= 0)
                 #expect(r.maxX <= size.width + 0.001 && r.maxY <= size.height + 0.001)
             } } }
+        }
+    }
+
+    @Test func zoomGoesFromTheWholeScreenToOneToOne() {
+        for size in [CGSize(width: 1179, height: 2556), CGSize(width: 2556, height: 1179)] {
+            let range = ScreenCrop.zoomRange(for: size)
+            #expect(range.contains(1))   // the default fills the dash
+            let far = ScreenCrop(x: 0, y: 1, zoom: range.lowerBound).rect(in: size)
+            #expect(far.insetBy(dx: -0.01, dy: -0.01).contains(CGRect(origin: .zero, size: size)))
+            #expect(abs(far.width - size.width) < 0.01 || abs(far.height - size.height) < 0.01)   // no larger than needed
+            #expect(abs(far.midX - size.width / 2) < 0.01 && abs(far.midY - size.height / 2) < 0.01)
+            #expect(abs(ScreenCrop(zoom: range.upperBound).rect(in: size).width - 526) < 0.01)
         }
     }
 
@@ -131,6 +143,15 @@ struct ScreenShareTests {
         let edge = try rendered(screen, .up, ScreenCrop(y: 0.25))
         #expect(try color(edge, 2, 2) == "blue")
         #expect(try color(edge, 523, 297) == "green")
+    }
+
+    @Test func theWholeScreenHasBlackBars() throws {
+        // 400×1200 on 526×300: a column 100 px wide in the middle.
+        let out = try rendered(try banded(400, 1200), .up, ScreenCrop(zoom: 0))
+        #expect(try color(out, 263, 20) == "blue")
+        #expect(try color(out, 263, 280) == "white")
+        #expect(try color(out, 200, 20) == "0,0,0")
+        #expect(try color(out, 325, 280) == "0,0,0")
     }
 
     @Test func aPhoneHeldSidewaysIsTurnedTheChosenWay() throws {
