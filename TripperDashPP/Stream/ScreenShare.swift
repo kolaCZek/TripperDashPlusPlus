@@ -50,14 +50,14 @@ nonisolated struct ScreenCrop: Codable, Equatable, Sendable {
     }
 
     /// In a screen of `size`, origin top-left. Reaches outside it only where
-    /// it is larger than the screen, and is centred there.
+    /// it is larger than the screen: on both sides alike, but only at the top,
+    /// where the round glass is narrow. The screen gets the wide bottom.
     func rect(in size: CGSize) -> CGRect {
         let w = min(size.width, size.height * Self.aspect) / max(zoom, Self.wholeScreen(size))
         let h = w / Self.aspect
-        func start(_ centre: CGFloat, _ length: CGFloat, of whole: CGFloat) -> CGFloat {
-            length >= whole ? (whole - length) / 2 : min(max(centre * whole - length / 2, 0), whole - length)
-        }
-        return CGRect(x: start(x, w, of: size.width), y: start(y, h, of: size.height), width: w, height: h)
+        return CGRect(x: w >= size.width ? (size.width - w) / 2 : min(max(x * size.width - w / 2, 0), size.width - w),
+                      y: h >= size.height ? size.height - h : min(max(y * size.height - h / 2, 0), size.height - h),
+                      width: w, height: h)
     }
 
     /// Dragged by `offset`. Stops at the edge, so dragging back moves at once.
@@ -67,8 +67,9 @@ nonisolated struct ScreenCrop: Codable, Equatable, Sendable {
         crop.x = (from.midX + offset.width) / size.width
         crop.y = (from.midY + offset.height) / size.height
         let to = crop.rect(in: size)
-        crop.x = to.midX / size.width
-        crop.y = to.midY / size.height
+        // Nothing to drag where the whole screen is in: keep it for zooming in.
+        crop.x = to.width < size.width ? to.midX / size.width : x
+        crop.y = to.height < size.height ? to.midY / size.height : y
         return crop
     }
 }

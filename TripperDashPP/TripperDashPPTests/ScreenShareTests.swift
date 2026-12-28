@@ -44,9 +44,14 @@ struct ScreenShareTests {
             let far = ScreenCrop(x: 0, y: 1, zoom: range.lowerBound).rect(in: size)
             #expect(far.insetBy(dx: -0.01, dy: -0.01).contains(CGRect(origin: .zero, size: size)))
             #expect(abs(far.width - size.width) < 0.01 || abs(far.height - size.height) < 0.01)   // no larger than needed
-            #expect(abs(far.midX - size.width / 2) < 0.01 && abs(far.midY - size.height / 2) < 0.01)
+            #expect(abs(far.midX - size.width / 2) < 0.01 && abs(far.maxY - size.height) < 0.01)   // a bar only at the top
             #expect(abs(ScreenCrop(zoom: range.upperBound).rect(in: size).width - 526) < 0.01)
         }
+    }
+
+    @Test func aDragKeepsThePlaceWhereTheWholeScreenIsIn() {
+        let far = ScreenCrop(x: 0.3, y: 0.7, zoom: 0).moved(by: CGSize(width: 50, height: 50), in: sideways)
+        #expect(far.x == 0.3 && far.y == 0.7)
     }
 
     @Test func draggingPastTheEdgeStopsThereAndComesBackAtOnce() {
@@ -152,6 +157,11 @@ struct ScreenShareTests {
         #expect(try color(out, 263, 280) == "white")
         #expect(try color(out, 200, 20) == "0,0,0")
         #expect(try color(out, 325, 280) == "0,0,0")
+        // Sideways, 1200×400: 175 px high, at the bottom.
+        let wide = try rendered(try banded(400, 1200), .right, ScreenCrop(zoom: 0))
+        #expect(try color(wide, 500, 298) == "blue")
+        #expect(try color(wide, 500, 130) == "blue")
+        #expect(try color(wide, 500, 118) == "0,0,0")
     }
 
     @Test func aPhoneHeldSidewaysIsTurnedTheChosenWay() throws {
