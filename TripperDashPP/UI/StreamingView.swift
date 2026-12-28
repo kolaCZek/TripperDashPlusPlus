@@ -816,12 +816,31 @@ enum WhatsNew {
         pending = false
         UserDefaults.standard.set(version, forKey: seenKey)
     }
+
+    /// Makar Sankranti (15 Jan 2027) and the harvest festivals around it: the
+    /// sheet greets riders in India on 13-17 January 2027. India is told by the
+    /// phone's time zone, which needs no location; iOS knows it by two names.
+    nonisolated static func isSankranti(_ now: Date = .now, in zone: TimeZone = .current) -> Bool {
+        guard ["Asia/Kolkata", "Asia/Calcutta"].contains(zone.identifier) else { return false }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let day = calendar.dateComponents([.year, .month, .day], from: now)
+        return day.year == 2027 && day.month == 1 && (13...17).contains(day.day ?? 0)
+    }
 }
 
 struct WhatsNewView: View {
     @Environment(\.dismiss) private var dismiss
 
-    private let items: [(icon: String, title: String, text: String)] = [
+    private typealias Item = (icon: String, title: String, text: String)
+
+    private var items: [Item] { WhatsNew.isSankranti() ? [greeting] + news : news }
+
+    private let greeting: Item = (
+        "sun.max", "Happy Makar Sankranti!",
+        "And happy Pongal, Uttarayan, Lohri and Magh Bihu. Wishing you and your family prosperity, and many safe rides in the new season.")
+
+    private let news: [Item] = [
         ("map", "Google Maps",
          "With TripperDash++ Pro, pick Google under Maps in Settings: search, routes, turn-by-turn and the maps in the app come from Google Maps. The dash map stays OpenStreetMap."),
         ("motorcycle", "Motorcycle routes",
