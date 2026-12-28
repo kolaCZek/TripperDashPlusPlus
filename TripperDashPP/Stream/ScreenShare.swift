@@ -168,8 +168,6 @@ final class ScreenShare {
     private(set) var state: State = .off
     /// Why sharing didn't start or ended by itself.
     private(set) var problem: String?
-    /// When iOS ended it with a `problem` (uptime).
-    @ObservationIgnored private var lostAt: TimeInterval?
     /// What the other app looked like, turned as chosen, to place the crop on.
     private(set) var picture: CGImage?
     @ObservationIgnored private var captured: CGImage? { didSet { turnPicture() } }
@@ -240,15 +238,15 @@ final class ScreenShare {
         }
     }
 
-    /// Names the lock as the reason, also when iOS was faster and ended the
-    /// capture with an error of its own.
     private func phoneLocked() {
-        if state == .asking { stop(); return }
-        let justLost = lostAt.map { ProcessInfo.processInfo.systemUptime - $0 < 15 } ?? false
-        guard state == .on || justLost else { return }
+        guard state != .off else { return }
         stop()
-        problem = "Sharing ended because the iPhone was locked."
+        problem = Self.endedByIOS
     }
+
+    /// iOS 27.3.1 ends the capture on lock with the same error as a stop in its
+    /// own controls (`userStopped`), so name both.
+    nonisolated static let endedByIOS = "Sharing ended. Locking the iPhone ends it, and so does stopping it in iOS."
 
     private func save(_ crop: ScreenCrop, _ key: String) {
         defaults.set(try? JSONEncoder().encode(crop), forKey: key)
@@ -259,7 +257,6 @@ final class ScreenShare {
         #if canImport(ScreenCaptureKit)
         guard state == .off, #available(iOS 27.0, *) else { return }
         problem = nil
-        lostAt = nil
         state = .asking
         let new = ScreenCapture(frames: frames)
         new.onEvent = { [weak self, weak new] event in
@@ -270,7 +267,6 @@ final class ScreenShare {
                 self.log.info("screen share on")
             case .ended(let reason):
                 self.problem = reason
-                self.lostAt = reason == nil ? nil : ProcessInfo.processInfo.systemUptime
                 self.end()
             }
         }
@@ -281,7 +277,6 @@ final class ScreenShare {
 
     func stop() {
         problem = nil
-        lostAt = nil
         guard state != .off else { return }
         #if canImport(ScreenCaptureKit)
         if #available(iOS 27.0, *) { (capture as? ScreenCapture)?.stop() }
@@ -409,9 +404,8 @@ private final class ScreenCapture: NSObject {
         stream = nil
         let e = error as NSError
         log.error("screen capture ended: \(e.domain, privacy: .public) \(e.code, privacy: .public) \(e.localizedDescription, privacy: .public)")
-        // The rider's own Stop in the system's controls is not a problem.
-        let byRider = (error as? SCStreamError)?.code == .userStopped
-        onEvent(.ended(byRider ? nil : "Screen sharing ended: \(e.localizedDescription)"))
+        let byIOS = (error as? SCStreamError)?.code == .userStopped
+        onEvent(.ended(byIOS ? ScreenShare.endedByIOS : "Screen sharing ended: \(e.localizedDescription)"))
     }
 }
 

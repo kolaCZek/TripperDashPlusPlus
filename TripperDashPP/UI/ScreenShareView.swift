@@ -35,7 +35,7 @@ struct ScreenShareView: View {
             } footer: {
                 Text(share.state == .on
                      ? "The dash shows it while it's open. When you come back here, the dash shows the map until you open the other app again."
-                     : "1. Tap the button above.\n2. Choose Share Entire Screen. iOS says it will be recorded, but TripperDash++ saves nothing.\n3. Open the other app, for example Waze.")
+                     : "1. Tap Share the screen to the dash.\n2. Choose Share Entire Screen. iOS says it will be recorded, but TripperDash++ saves nothing.\n3. Open the other app, for example Waze.")
             }
 
             Section {
