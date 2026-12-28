@@ -46,10 +46,15 @@ struct FreeRideHUD: View {
     var trackName: String? = nil
     var track: [CLLocationCoordinate2D] = []
     var sharingScreen = false
+    /// Why the screen share ended by itself, with a way to start it again.
+    var shareProblem: String? = nil
+    var canShareAgain = false
+    var shareAgain: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 16) {
             freeRideCard
+            if let shareProblem { shareEndedCard(shareProblem) }
             statsCard
             positionMap
             Spacer()
@@ -84,6 +89,22 @@ struct FreeRideHUD: View {
             }
             Spacer(minLength: 0)
         }
+        .padding(12)
+        .background(.background, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func shareEndedCard(_ problem: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(problem, systemImage: "rectangle.on.rectangle.slash")
+                .font(.callout)
+            Button(action: shareAgain) {
+                Text("Share again").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(!canShareAgain)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(.background, in: RoundedRectangle(cornerRadius: 14))
     }

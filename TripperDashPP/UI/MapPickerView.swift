@@ -265,14 +265,18 @@ struct MapPickerView: View {
             controlButton
         }
         .toolbar {
-            // Also up while sharing: the only way to stop it or move the frame
-            // without ending the ride.
-            if ScreenShare.isSupported, (mode == .picking && !isPlanning) || status.screenShare.state != .off {
+            // Also up in a free ride, which sharing runs as, and in any mode
+            // while sharing: the only way to stop it without ending the ride.
+            if ScreenShare.isSupported,
+               (mode == .picking && !isPlanning) || mode == .freeRiding || status.screenShare.state != .off {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showScreenShare = true } label: {
-                        Image(systemName: "rectangle.on.rectangle")
+                        Image(systemName: status.screenShare.state == .on
+                              ? "rectangle.fill.on.rectangle.fill" : "rectangle.on.rectangle")
+                            .foregroundStyle(status.screenShare.state == .on ? Color.green : Color.primary)
                     }
                     .accessibilityLabel("Screen share")
+                    .accessibilityValue(status.screenShare.state == .on ? "On" : "Off")
                 }
             }
             // The saved-routes and ride-history shortcuts only belong in the
@@ -1103,7 +1107,10 @@ struct MapPickerView: View {
                 position: status.locationService.lastFix?.coordinate,
                 trackName: status.followedTrackName,
                 track: status.followedTrackCoords,
-                sharingScreen: status.screenShare.state == .on
+                sharingScreen: status.screenShare.state == .on,
+                shareProblem: status.screenShare.problem,
+                canShareAgain: status.canShareScreen,
+                shareAgain: { Task { await status.startScreenShare() } }
             )
             .padding(.horizontal, 12)
         }

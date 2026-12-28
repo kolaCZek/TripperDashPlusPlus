@@ -168,6 +168,8 @@ final class ScreenShare {
     private(set) var state: State = .off
     /// Why sharing didn't start or ended by itself.
     private(set) var problem: String?
+    /// When iOS ended it with a `problem` (uptime).
+    @ObservationIgnored private var lostAt: TimeInterval?
     /// What the other app looked like, turned as chosen, to place the crop on.
     private(set) var picture: CGImage?
     @ObservationIgnored private var captured: CGImage? { didSet { turnPicture() } }
@@ -234,8 +236,18 @@ final class ScreenShare {
         // Never removed: lives as long as the app.
         _ = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification,
                                                    object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.stop() }
+            MainActor.assumeIsolated { self?.phoneLocked() }
         }
+    }
+
+    /// Names the lock as the reason, also when iOS was faster and ended the
+    /// capture with an error of its own.
+    private func phoneLocked() {
+        if state == .asking { stop(); return }
+        let justLost = lostAt.map { ProcessInfo.processInfo.systemUptime - $0 < 15 } ?? false
+        guard state == .on || justLost else { return }
+        stop()
+        problem = "Sharing ended because the iPhone was locked."
     }
 
     private func save(_ crop: ScreenCrop, _ key: String) {
@@ -247,6 +259,7 @@ final class ScreenShare {
         #if canImport(ScreenCaptureKit)
         guard state == .off, #available(iOS 27.0, *) else { return }
         problem = nil
+        lostAt = nil
         state = .asking
         let new = ScreenCapture(frames: frames)
         new.onEvent = { [weak self, weak new] event in
@@ -257,6 +270,7 @@ final class ScreenShare {
                 self.log.info("screen share on")
             case .ended(let reason):
                 self.problem = reason
+                self.lostAt = reason == nil ? nil : ProcessInfo.processInfo.systemUptime
                 self.end()
             }
         }
@@ -266,6 +280,8 @@ final class ScreenShare {
     }
 
     func stop() {
+        problem = nil
+        lostAt = nil
         guard state != .off else { return }
         #if canImport(ScreenCaptureKit)
         if #available(iOS 27.0, *) { (capture as? ScreenCapture)?.stop() }

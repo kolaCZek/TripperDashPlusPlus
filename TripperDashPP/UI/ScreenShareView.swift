@@ -25,12 +25,17 @@ struct ScreenShareView: View {
     var body: some View {
         Form {
             Section {
+                if share.state == .on {
+                    Label("Now open the other app", systemImage: "arrow.up.forward.app").font(.headline)
+                }
                 ScreenShareButton()
                 if let problem = share.problem {
                     Text(problem).font(.footnote).foregroundStyle(.orange)
                 }
             } footer: {
-                Text("Shows another app on the dash, for example Waze. Start sharing, tap Share Entire Screen when iOS asks, then open the app. iOS says the screen will be recorded, but TripperDash++ only shows it on the dash and saves nothing.\n\nKeep the iPhone unlocked with its screen on: when you come back here, the dash shows the map until you open the other app again. Locking the iPhone ends sharing. To share again after closing this screen, stop the free ride first.\n\nEverything in the chosen part is visible on the dash, notifications included. Do Not Disturb keeps most of those away.")
+                Text(share.state == .on
+                     ? "The dash shows it while it's open. When you come back here, the dash shows the map until you open the other app again."
+                     : "1. Tap the button above.\n2. Choose Share Entire Screen. iOS says it will be recorded, but TripperDash++ saves nothing.\n3. Open the other app, for example Waze.")
             }
 
             Section {
@@ -52,9 +57,9 @@ struct ScreenShareView: View {
             } header: {
                 Text("Part of the screen")
             } footer: {
-                Text(picture == nil
+                Text("Sideways fits much more of a navigation app on the dash.\n\n" + (picture == nil
                      ? "Choose how the iPhone sits in its mount, then drag the frame. To see your app here, start sharing, open it for at least 5 seconds and come back."
-                     : "Choose Upright or Sideways so that your app isn't lying on its side here, then drag the frame. The dash keeps this setting, even when you turn the iPhone.")
+                     : "Choose Upright or Sideways so that your app isn't lying on its side here, then drag the frame. The dash keeps this setting, even when you turn the iPhone."))
             }
 
             if let part = picture?.cropping(to: crop.wrappedValue.rect(in: screenSize)) {
@@ -71,6 +76,13 @@ struct ScreenShareView: View {
                     .accessibilityLabel("Preview of the dash")
                 }
             }
+
+            Section("Good to know") {
+                Label("Locking the iPhone ends sharing. If the screen goes dark by itself in the other app, set Auto-Lock to Never in the iPhone's Settings → Display & Brightness.", systemImage: "lock.open")
+                Label("Everything in the frame shows on the dash, notifications included. Do Not Disturb keeps most of them away.", systemImage: "bell.slash")
+                Label("Sharing runs as a free ride, without TripperDash++ navigation.", systemImage: "motorcycle")
+            }
+            .font(.footnote)
         }
         .navigationTitle("Screen share")
         .navigationBarTitleDisplayMode(.inline)
