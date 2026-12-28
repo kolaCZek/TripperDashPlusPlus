@@ -45,10 +45,16 @@ struct FreeRideHUD: View {
     /// dash's track colour). nil / empty = a plain free ride.
     var trackName: String? = nil
     var track: [CLLocationCoordinate2D] = []
+    var sharingScreen = false
+    /// Why the screen share ended other than here, with a way to start it again.
+    var shareProblem: String? = nil
+    var canShareAgain = false
+    var shareAgain: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 16) {
             freeRideCard
+            if let shareProblem { shareEndedCard(shareProblem) }
             statsCard
             positionMap
             Spacer()
@@ -76,13 +82,29 @@ struct FreeRideHUD: View {
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
-                Text(trackName == nil ? "Map projecting to your dash — no route" : "Track on your dash as it is — no turns")
+                Text(sharingScreen ? "Sharing is on. Now open the other app." : trackName == nil ? "Map projecting to your dash — no route" : "Track on your dash as it is — no turns")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
             Spacer(minLength: 0)
         }
+        .padding(12)
+        .background(.background, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func shareEndedCard(_ problem: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(problem, systemImage: "rectangle.on.rectangle.slash")
+                .font(.callout)
+            Button(action: shareAgain) {
+                Text("Share again").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(!canShareAgain)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(.background, in: RoundedRectangle(cornerRadius: 14))
     }

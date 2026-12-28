@@ -23,7 +23,9 @@ struct TripperDashPPApp: App {
         // phrases that take them. ponytail: launch-time only — a name added
         // mid-session reaches Siri on the next launch.
         TripperDashShortcuts.updateAppShortcutParameters()
-        WhatsNew.pending = WhatsNew.evaluate()
+        // 2.1's news is the screen share alone: riders who can't have it yet
+        // see the sheet once they update to iOS 27.
+        WhatsNew.pending = WhatsNew.evaluate() && ScreenShare.isSupported
     }
 
     var body: some Scene {

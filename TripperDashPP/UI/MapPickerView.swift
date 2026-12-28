@@ -37,6 +37,7 @@ struct MapPickerView: View {
     @State private var locationToken: UUID?
     @State private var transitioning = false
     @State private var showSettings = false
+    @State private var showScreenShare = false
     @State private var showSavedRoutes = false
     @State private var showRideHistory = false
     @State private var showWhatsNew = false
@@ -132,7 +133,7 @@ struct MapPickerView: View {
     /// Another sheet/cover/dialog is up; SwiftUI would drop an alert
     /// presented now (and the save with it).
     private var anotherModalUp: Bool {
-        showSettings || showSavedRoutes || showRideHistory
+        showSettings || showScreenShare || showSavedRoutes || showRideHistory
             || showSearch || showFavoriteEditor || showRoutePreferences
             || showLongPressDialog || showBikePicker || showDiscardPlanDialog
             || showEditRoute || showWhatsNew
@@ -264,6 +265,20 @@ struct MapPickerView: View {
             controlButton
         }
         .toolbar {
+            // Also up in a free ride, which sharing runs as, and in any mode
+            // while sharing: the only way to stop it without ending the ride.
+            if ScreenShare.isSupported,
+               (mode == .picking && !isPlanning) || mode == .freeRiding || status.screenShare.state != .off {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showScreenShare = true } label: {
+                        Image(systemName: status.screenShare.state == .on
+                              ? "rectangle.fill.on.rectangle.fill" : "rectangle.on.rectangle")
+                            .foregroundStyle(status.screenShare.state == .on ? Color.green : Color.primary)
+                    }
+                    .accessibilityLabel("Screen share")
+                    .accessibilityValue(status.screenShare.state == .on ? "On" : "Off")
+                }
+            }
             // The saved-routes and ride-history shortcuts only belong in the
             // idle browsing state ("where do I want to go?"). Once a route is
             // being planned for navigation — or navigation is already
@@ -293,6 +308,15 @@ struct MapPickerView: View {
         .sheet(isPresented: $showSettings) {
             NavigationStack { StreamingView() }
                 .environment(status)
+        }
+        .sheet(isPresented: $showScreenShare) {
+            NavigationStack {
+                ScreenShareView()
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) { Button("Done") { showScreenShare = false } }
+                    }
+            }
+            .environment(status)
         }
         .sheet(isPresented: $showSavedRoutes) {
             SavedRoutesListView()
@@ -1003,7 +1027,7 @@ struct MapPickerView: View {
             // the on-screen dash preview is the only place the rider sees the
             // projected map + the dash's own turn card and ETA. Show it above the HUD.
             if status.bikeLink.isDemo && status.isStreaming {
-                DashPreviewPanel(demoModel: status.demoDashModel)
+                DashPreviewPanel(demoModel: status.demoDashModel, shared: status.screenShare.dashPreview)
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
             }
@@ -1072,7 +1096,7 @@ struct MapPickerView: View {
         ScrollView {
         VStack(spacing: 0) {
             if status.bikeLink.isDemo && status.isStreaming {
-                DashPreviewPanel(demoModel: status.demoDashModel)
+                DashPreviewPanel(demoModel: status.demoDashModel, shared: status.screenShare.dashPreview)
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
             }
@@ -1082,7 +1106,11 @@ struct MapPickerView: View {
                 useCommaDecimal: status.dashNavSettings.decimalSeparator == .comma,
                 position: status.locationService.lastFix?.coordinate,
                 trackName: status.followedTrackName,
-                track: status.followedTrackCoords
+                track: status.followedTrackCoords,
+                sharingScreen: status.screenShare.state == .on,
+                shareProblem: status.screenShare.problem,
+                canShareAgain: status.canShareScreen,
+                shareAgain: { Task { await status.startScreenShare() } }
             )
             .padding(.horizontal, 12)
         }

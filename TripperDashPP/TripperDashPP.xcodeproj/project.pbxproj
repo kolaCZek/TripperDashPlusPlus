@@ -33,6 +33,7 @@
 		7EED000000000000000000E1 /* TlvEtaFormatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EED000000000000000000E0 /* TlvEtaFormatTests.swift */; };
 		7EED00000000000000005E11 /* SunsetPillTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EED00000000000000005E10 /* SunsetPillTests.swift */; };
 		7EED00000000000000006C11 /* CompassTapeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EED00000000000000006C10 /* CompassTapeTests.swift */; };
+		5C5EA2E00000000000000C02 /* ScreenShareTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C5EA2E00000000000000C01 /* ScreenShareTests.swift */; };
 		7EED000000000000000000F1 /* ManeuverDistanceTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EED000000000000000000F0 /* ManeuverDistanceTextTests.swift */; };
 		7EED0000000000000000D1F1 /* ReconnectBudgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EED0000000000000000D1F0 /* ReconnectBudgetTests.swift */; };
 		5C17000000000000000000B1 /* ShortcutPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C17000000000000000000B0 /* ShortcutPolicyTests.swift */; };
@@ -68,9 +69,11 @@
 		A4DE70000000000000D00101 /* DemoDashModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4DE70000000000000D00001 /* DemoDashModel.swift */; };
 		A4DE70000000000000D11001 /* PermissionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4DE70000000000000D10001 /* PermissionsView.swift */; };
 		A4DE70000000000000E00101 /* DashPreviewPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4DE70000000000000E00001 /* DashPreviewPanel.swift */; };
+		5C5EA2E00000000000000B02 /* ScreenShareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C5EA2E00000000000000B01 /* ScreenShareView.swift */; };
 		A4DE70000000000000F00101 /* RideStatsPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4DE70000000000000F00001 /* RideStatsPersistenceTests.swift */; };
 		A4E71CA22FE3128D00CFD473 /* RtpStreamer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4E71CA02FE3128D00CFD473 /* RtpStreamer.swift */; };
 		A4E71CA32FE3128D00CFD473 /* FrameSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4E71C9D2FE3128D00CFD473 /* FrameSource.swift */; };
+		5C5EA2E00000000000000A02 /* ScreenShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C5EA2E00000000000000A01 /* ScreenShare.swift */; };
 		A4E71CA42FE3128D00CFD473 /* RtpPacketizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4E71C9F2FE3128D00CFD473 /* RtpPacketizer.swift */; };
 		A4E71CA52FE3128D00CFD473 /* H264Encoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4E71C9E2FE3128D00CFD473 /* H264Encoder.swift */; };
 		A4F000000000000000000001 /* NavigationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F000000000000000000000 /* NavigationStore.swift */; };
@@ -223,6 +226,7 @@
 		7EED000000000000000000E0 /* TlvEtaFormatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TlvEtaFormatTests.swift; sourceTree = "<group>"; };
 		7EED00000000000000005E10 /* SunsetPillTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SunsetPillTests.swift; sourceTree = "<group>"; };
 		7EED00000000000000006C10 /* CompassTapeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompassTapeTests.swift; sourceTree = "<group>"; };
+		5C5EA2E00000000000000C01 /* ScreenShareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenShareTests.swift; sourceTree = "<group>"; };
 		7EED000000000000000000F0 /* ManeuverDistanceTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManeuverDistanceTextTests.swift; sourceTree = "<group>"; };
 		7EED0000000000000000D1F0 /* ReconnectBudgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReconnectBudgetTests.swift; sourceTree = "<group>"; };
 		5C17000000000000000000B0 /* ShortcutPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutPolicyTests.swift; sourceTree = "<group>"; };
@@ -262,8 +266,10 @@
 		A4DE70000000000000D00001 /* DemoDashModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoDashModel.swift; sourceTree = "<group>"; };
 		A4DE70000000000000D10001 /* PermissionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionsView.swift; sourceTree = "<group>"; };
 		A4DE70000000000000E00001 /* DashPreviewPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashPreviewPanel.swift; sourceTree = "<group>"; };
+		5C5EA2E00000000000000B01 /* ScreenShareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenShareView.swift; sourceTree = "<group>"; };
 		A4DE70000000000000F00001 /* RideStatsPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideStatsPersistenceTests.swift; sourceTree = "<group>"; };
 		A4E71C9D2FE3128D00CFD473 /* FrameSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameSource.swift; sourceTree = "<group>"; };
+		5C5EA2E00000000000000A01 /* ScreenShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenShare.swift; sourceTree = "<group>"; };
 		A4E71C9E2FE3128D00CFD473 /* H264Encoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264Encoder.swift; sourceTree = "<group>"; };
 		A4E71C9F2FE3128D00CFD473 /* RtpPacketizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RtpPacketizer.swift; sourceTree = "<group>"; };
 		A4E71CA02FE3128D00CFD473 /* RtpStreamer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RtpStreamer.swift; sourceTree = "<group>"; };
@@ -409,6 +415,7 @@
 				7EED000000000000000000E0 /* TlvEtaFormatTests.swift */,
 				7EED00000000000000005E10 /* SunsetPillTests.swift */,
 				7EED00000000000000006C10 /* CompassTapeTests.swift */,
+				5C5EA2E00000000000000C01 /* ScreenShareTests.swift */,
 				7EED000000000000000000F0 /* ManeuverDistanceTextTests.swift */,
 				7EED0000000000000000D1F0 /* ReconnectBudgetTests.swift */,
 				5C17000000000000000000B0 /* ShortcutPolicyTests.swift */,
@@ -496,6 +503,7 @@
 				A486F0442FE2034700AA36C3 /* MapPickerView.swift */,
 				6A0E0000000000000000A00B /* GoogleMapViews.swift */,
 				A4DE70000000000000E00001 /* DashPreviewPanel.swift */,
+				5C5EA2E00000000000000B01 /* ScreenShareView.swift */,
 				7BFF19EA4B0DFEC1244F8F68 /* InteractiveMapView.swift */,
 				A486F0452FE2034700AA36C3 /* RootView.swift */,
 				A486F0462FE2034700AA36C3 /* StreamingView.swift */,
@@ -571,6 +579,7 @@
 			isa = PBXGroup;
 			children = (
 				A4E71C9D2FE3128D00CFD473 /* FrameSource.swift */,
+				5C5EA2E00000000000000A01 /* ScreenShare.swift */,
 				A4E71C9E2FE3128D00CFD473 /* H264Encoder.swift */,
 				A4E71C9F2FE3128D00CFD473 /* RtpPacketizer.swift */,
 				A4E71CA02FE3128D00CFD473 /* RtpStreamer.swift */,
@@ -878,6 +887,7 @@
 				7EED000000000000000000E1 /* TlvEtaFormatTests.swift in Sources */,
 				7EED00000000000000005E11 /* SunsetPillTests.swift in Sources */,
 				7EED00000000000000006C11 /* CompassTapeTests.swift in Sources */,
+				5C5EA2E00000000000000C02 /* ScreenShareTests.swift in Sources */,
 				7EED000000000000000000F1 /* ManeuverDistanceTextTests.swift in Sources */,
 				7EED0000000000000000D1F1 /* ReconnectBudgetTests.swift in Sources */,
 				5C17000000000000000000B1 /* ShortcutPolicyTests.swift in Sources */,
@@ -954,6 +964,7 @@
 				F00DBABE00000000DEADBEF9 /* OSMTileFetcher.swift in Sources */,
 				F00DBABE00000000DEADBEF2 /* SnapshotterPark.swift in Sources */,
 				A4E71CA32FE3128D00CFD473 /* FrameSource.swift in Sources */,
+				5C5EA2E00000000000000A02 /* ScreenShare.swift in Sources */,
 				A4E71CA42FE3128D00CFD473 /* RtpPacketizer.swift in Sources */,
 				A4E71CA52FE3128D00CFD473 /* H264Encoder.swift in Sources */,
 				A486F0492FE2034700AA36C3 /* MapPickerView.swift in Sources */,
@@ -1001,6 +1012,7 @@
 				A4C7000000000000000A1001 /* RideActivityAttributes.swift in Sources */,
 				A4C7000000000000000B1001 /* LiveActivityController.swift in Sources */,
 				A4DE70000000000000E00101 /* DashPreviewPanel.swift in Sources */,
+				5C5EA2E00000000000000B02 /* ScreenShareView.swift in Sources */,
 				A4F0FFFF000000000000E102 /* VoicePhrase.swift in Sources */,
 				A4F0FFFF000000000000E103 /* VoicePromptScheduler.swift in Sources */,
 				A4F0FFFF000000000000E501 /* RecentDestinationsStore.swift in Sources */,
@@ -1047,7 +1059,7 @@
 			buildSettings = {
 				CLANG_ANALYZER_NONNULL = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1058,7 +1070,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPP.TripperDashShare;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1078,7 +1090,7 @@
 			buildSettings = {
 				CLANG_ANALYZER_NONNULL = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1089,7 +1101,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPP.TripperDashShare;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1108,11 +1120,11 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPPTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -1129,11 +1141,11 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPPTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -1278,7 +1290,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = TripperDashPP.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -1294,7 +1306,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPP;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -1319,7 +1331,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = TripperDashPP.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -1335,7 +1347,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPP;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -1357,7 +1369,7 @@
 			buildSettings = {
 				CLANG_ANALYZER_NONNULL = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1368,7 +1380,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPP.TripperDashWidgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -1388,7 +1400,7 @@
 			buildSettings = {
 				CLANG_ANALYZER_NONNULL = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1399,7 +1411,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.kolaczek.TripperDashPP.TripperDashWidgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

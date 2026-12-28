@@ -311,7 +311,7 @@ def test_demo_preview_uses_the_measured_dash_geometry():
     # The demo dash preview clips to the same glass and puts the turn card
     # on the same disc the overlays are laid out against.
     src = (ROOT / "TripperDashPP" / "UI" / "DashPreviewPanel.swift").read_text()
-    glass = strip_comments(decl_body(src, "private static var glass: Path"))
+    glass = strip_comments(decl_body(src, "static var glass: Path"))
     assert "let c = MapViewSource.visibleCenter, r = MapViewSource.visibleRadius" in glass
     assert ".clipShape(Self.glass)" in strip_comments(decl_body(src, "private var dash:"))
     card = strip_comments(decl_body(src, "private func turnCard("))

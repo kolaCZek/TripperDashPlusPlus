@@ -25,6 +25,9 @@
 	<array>
 		<string>location</string>
 		<string>audio</string>
+		<!-- iOS 27+: without it iOS ends a screen share as soon as the
+		     rider opens the app they want on the dash. -->
+		<string>screen-capture</string>
 	</array>
 
 	<!-- ───────────────────────────────────────────────────────────── -->
@@ -59,6 +62,10 @@
 	     MPMusicPlayerController.systemMusicPlayer (see DashMediaControl). -->
 	<key>NSAppleMusicUsageDescription</key>
 	<string>TripperDash++ shows the song playing in the Music app on your dash, and lets the dash joystick play, pause and skip songs.</string>
+
+	<!-- iOS 27+: Screen share (ScreenCaptureKit). -->
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>TripperDash++ shows the part of the screen you choose on your bike's dash while you share it. Nothing is recorded or sent anywhere else.</string>
 
 	<!-- No Bonjour service types: the dash is reached by fixed IP, not
 	     discovery. Harmless placeholder; plain unicast UDP triggers the

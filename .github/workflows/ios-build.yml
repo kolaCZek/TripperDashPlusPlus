@@ -31,8 +31,9 @@ concurrency:
 jobs:
   build:
     name: xcodebuild test (iOS Simulator)
-    runs-on: macos-15
-    timeout-minutes: 30
+    # Xcode 27: without the iOS 27 SDK the screen share isn't built.
+    runs-on: xcode-27
+    timeout-minutes: 45
 
     env:
       PROJECT: TripperDashPP/TripperDashPP.xcodeproj
@@ -45,8 +46,9 @@ jobs:
       - name: Select latest stable Xcode
         run: |
           # Exclude betas / release candidates, which the runner image may
-          # also carry and which `sort -V` would otherwise rank highest.
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)/Contents/Developer"
+          # also carry and which `sort -V` would otherwise rank highest. By
+          # the real path: a candidate also has a plain-named symlink.
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | xargs -n1 realpath | grep -viE 'beta|release_candidate|_rc' | sort -uV | tail -1)/Contents/Developer"
           xcodebuild -version
           swift --version
 
@@ -77,3 +79,23 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
+
+      # The simulator SDK has no ScreenCaptureKit, so only a device build
+      # compiles the screen capture. And the app runs from iOS 18.6, where
+      # there is none either: linked any way but weakly, it wouldn't launch.
+      - name: Device build, ScreenCaptureKit linked weakly
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "$RUNNER_TEMP/device" \
+            -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+          LINKED=$(otool -L "$RUNNER_TEMP/device/Build/Products/Release-iphoneos/TripperDashPP.app/TripperDashPP" | grep ScreenCaptureKit)
+          echo "$LINKED"
+          ! echo "$LINKED" | grep -v weak

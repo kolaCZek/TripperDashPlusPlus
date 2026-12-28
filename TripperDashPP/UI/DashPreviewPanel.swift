@@ -28,6 +28,9 @@ struct DashPreviewPanel: View {
     /// Observed, so the panel redraws as new frames (4 Hz) and bubbles (1 Hz)
     /// land.
     let demoModel: DemoDashModel
+    /// Shown instead of the map frame while a screen is shared
+    /// (`ScreenShare.dashPreview`).
+    var shared: CGImage?
 
     // Stream-frame pixels. The glass and the turn card are the measured
     // `MapViewSource` constants; the band was measured from the same photos.
@@ -41,7 +44,7 @@ struct DashPreviewPanel: View {
     private static let cardFill = Color(red: 0.83, green: 0.85, blue: 0.87)
 
     /// The visible circle of the round glass.
-    private static var glass: Path {
+    static var glass: Path {
         let c = MapViewSource.visibleCenter, r = MapViewSource.visibleRadius
         return Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
     }
@@ -75,7 +78,7 @@ struct DashPreviewPanel: View {
 
     @ViewBuilder
     private var videoLayer: some View {
-        if let frame = demoModel.latestFrame {
+        if let frame = shared ?? demoModel.latestFrame {
             // `Image(decorative:)` — the frame is purely visual (the map
             // it depicts is already summarised by the surrounding UI), so
             // it carries no accessibility text of its own.

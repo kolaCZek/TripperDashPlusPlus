@@ -531,6 +531,9 @@ final class MapViewSource: NSObject, FrameSource {
     /// Settings → Map → Bottom row (`AppStatus.setBottomRow`).
     var bottomRow: DashNavSettings.BottomRow = .progress { didSet { frameDirty = true } }
 
+    /// Set once by `AppStatus`; see `tickOnMain`.
+    var screenShare: ScreenShare?
+
     /// Settings → Map → 3D map. When on, every frame's map is drawn flat
     /// into `groundContext` and warped into the frame by `DashPerspective`
     /// (`compositePerspective`). Off = the flat map, drawn straight into
@@ -921,7 +924,8 @@ final class MapViewSource: NSObject, FrameSource {
     /// tile used when the rider is OFF the route corridor entirely.
     ///
     /// Called only after a frame whose `drawOffCorridorFallbackFrame` asked
-    /// for it (`MapFrame` seam), i.e. only while
+    /// for it (`MapFrame` seam) or in its place while a screen is shared
+    /// (`keepRiderTileFresh`), i.e. only while
     /// off-corridor — on-route it never fires, so it adds zero fetches to
     /// normal navigation. The cache's `ensurePositionFallback` is itself
     /// idempotent (no-op when a covering tile already exists) and coalesces
@@ -1397,6 +1401,24 @@ extension MapViewSource {
         updateHeading()
         updateZoom()
 
+        // The rider shares another app's screen: that goes out instead of the
+        // map. nil = draw the map (not sharing, or it just ended).
+        let sharedFor = streamGeneration
+        if let shared = await screenShare?.frame(on: queue, pool: pixelBufferPool) {
+            guard sharedFor == streamGeneration else { return }   // stop() / start() meanwhile
+            frameDirty = true   // the first map frame after it is a fresh one
+            keepRiderTileFresh()
+            if let ms = shared.renderMs {
+                renderSumMs += ms; renderMaxMs = max(renderMaxMs, ms); renderedFrames += 1
+                if ms > 1000 / targetFps { log.notice("screen share render \(ms, privacy: .public) ms") }
+            } else {
+                reusedFrames += 1
+            }
+            emit(shared.buffer)
+            return
+        }
+        guard sharedFor == streamGeneration else { return }
+
         // 2. Render + emit this tick (fixed 4 fps) — or re-send the last
         //    buffer when nothing visible changed (see "Frame reuse").
         let now = CACurrentMediaTime()
@@ -1450,7 +1472,21 @@ extension MapViewSource {
             log.notice("render frames back after \(self.framesMissed, privacy: .public) missed")
             framesMissed = 0
         }
+        emit(buffer, at: now)
+    }
 
+    /// While a shared screen is on the dash no map frame asks for the tile
+    /// around the rider, the only map there is on a free ride or away from the
+    /// route. Without this the map would come back empty.
+    private func keepRiderTileFresh() {
+        guard let cache = routeTileCache, let here = lastFix?.coordinate,
+              RouteTileSnapshot(cache).nearestTile(to: here, hintIndex: lastTileHintIndex) == nil else { return }
+        ensurePositionFallbackTile(near: here)
+        if finePositionCache != nil { _ = positionCache(zoom: Self.fineLayerZoom, rider: here) }
+    }
+
+    /// One frame to the encoder (or the demo preview).
+    private func emit(_ buffer: CVPixelBuffer, at now: CFTimeInterval = CACurrentMediaTime()) {
         // Real-time PTS from the monotonic clock (NOT frameIndex / fps) so
         // the RTP 90 kHz timestamps stay wall-clock-correct — robust even
         // if a tick is ever late under load.
