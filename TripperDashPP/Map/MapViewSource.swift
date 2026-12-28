@@ -924,7 +924,8 @@ final class MapViewSource: NSObject, FrameSource {
     /// tile used when the rider is OFF the route corridor entirely.
     ///
     /// Called only after a frame whose `drawOffCorridorFallbackFrame` asked
-    /// for it (`MapFrame` seam), i.e. only while
+    /// for it (`MapFrame` seam) or in its place while a screen is shared
+    /// (`keepRiderTileFresh`), i.e. only while
     /// off-corridor — on-route it never fires, so it adds zero fetches to
     /// normal navigation. The cache's `ensurePositionFallback` is itself
     /// idempotent (no-op when a covering tile already exists) and coalesces
@@ -1406,7 +1407,14 @@ extension MapViewSource {
         if let shared = await screenShare?.frame(on: queue, pool: pixelBufferPool) {
             guard sharedFor == streamGeneration else { return }   // stop() / start() meanwhile
             frameDirty = true   // the first map frame after it is a fresh one
-            emit(shared)
+            keepRiderTileFresh()
+            if let ms = shared.renderMs {
+                renderSumMs += ms; renderMaxMs = max(renderMaxMs, ms); renderedFrames += 1
+                if ms > 1000 / targetFps { log.notice("screen share render \(ms, privacy: .public) ms") }
+            } else {
+                reusedFrames += 1
+            }
+            emit(shared.buffer)
             return
         }
         guard sharedFor == streamGeneration else { return }
@@ -1465,6 +1473,16 @@ extension MapViewSource {
             framesMissed = 0
         }
         emit(buffer, at: now)
+    }
+
+    /// While a shared screen is on the dash no map frame asks for the tile
+    /// around the rider, the only map there is on a free ride or away from the
+    /// route. Without this the map would come back empty.
+    private func keepRiderTileFresh() {
+        guard let cache = routeTileCache, let here = lastFix?.coordinate,
+              cache.nearestTile(to: here, hintIndex: lastTileHintIndex) == nil else { return }
+        ensurePositionFallbackTile(near: here)
+        if finePositionCache != nil { _ = positionCache(zoom: Self.fineLayerZoom, rider: here) }
     }
 
     /// One frame to the encoder (or the demo preview).

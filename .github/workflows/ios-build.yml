@@ -98,4 +98,4 @@ jobs:
             CODE_SIGN_IDENTITY=""
           LINKED=$(otool -L "$RUNNER_TEMP/device/Build/Products/Release-iphoneos/TripperDashPP.app/TripperDashPP" | grep ScreenCaptureKit)
           echo "$LINKED"
-          echo "$LINKED" | grep -q weak
+          ! echo "$LINKED" | grep -v weak

@@ -34,6 +34,16 @@ def test_frame_and_its_draw_code_are_nonisolated():
     assert "nonisolated final class RouteTileSnapshot: @unchecked Sendable {" in cache
 
 
+def test_a_shared_screen_keeps_the_riders_map_tile_baked():
+    # No map frame renders meanwhile, and only those ask for the tile around
+    # the rider: without this a free ride's map comes back empty.
+    tick = decl_body(SRC, "func tickOnMain(")
+    share = tick[tick.index("screenShare?.frame("):tick.index("emit(shared.buffer)")]
+    assert "keepRiderTileFresh()" in share
+    keep = decl_body(SRC, "func keepRiderTileFresh(")
+    assert "ensurePositionFallbackTile(near:" in keep and "positionCache(zoom:" in keep
+
+
 def test_frame_never_bakes_or_hops_to_main():
     frame = _frame_code()
     assert "func drawTileCacheFrame(" in frame and "func compositePerspective(" in frame

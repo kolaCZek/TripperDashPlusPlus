@@ -358,6 +358,7 @@ final class AppStatus {
                 // Before the wakelock goes below. A ride left on after a
                 // give-up gets a new Live Activity with its next stream.
                 if sessionEnded { self.settleLiveActivity() }
+                if sessionEnded { self.screenShare.stop() }   // no dash left to show it
                 if self.isStreaming && state != .connected {
                     // Link left .connected (dropped → reconnecting) while
                     // streaming — kill the RTP pipeline; RtpStreamer doesn't
@@ -852,13 +853,23 @@ final class AppStatus {
 
     // MARK: - Screen share
 
-    /// Sharing replaces the map of a running ride, so it needs the dash.
-    var canShareScreen: Bool { isStreaming || bikeLink.state == .connected }
+    var canShareScreen: Bool {
+        Self.canShareScreen(streaming: isStreaming, connected: bikeLink.state == .connected,
+                            rideActive: rideActive, hasPlan: plannedRoute != nil)
+    }
+
+    /// Sharing replaces the map of a running stream. Without one it starts a
+    /// free ride, so not over a navigation that is just starting or coming
+    /// back, nor over a plan waiting to be started.
+    nonisolated static func canShareScreen(streaming: Bool, connected: Bool, rideActive: Bool, hasPlan: Bool) -> Bool {
+        streaming || (connected && !rideActive && !hasPlan)
+    }
 
     /// With no ride running, a free ride starts first: it is what the dash
     /// shows before, after and between the shared app. A dropped link keeps
     /// the share, like the ride; the ride's end stops it.
     func startScreenShare() async {
+        guard canShareScreen else { return }
         if !isStreaming { await startFreeRide() }
         guard isStreaming else { return }
         screenShare.start()

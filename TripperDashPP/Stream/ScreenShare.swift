@@ -19,6 +19,7 @@ import CoreVideo
 import Foundation
 import ImageIO
 import Observation
+import QuartzCore
 import UIKit
 import os.log
 // Neither the simulator nor SDKs before iOS 27 have it: built without, the
@@ -103,6 +104,7 @@ nonisolated final class ScreenFrameJob: @unchecked Sendable {
     let wantsPicture: Bool
     let pool: CVPixelBufferPool?
     /// Results, read once `render()` has returned.
+    private(set) var renderMs = 0
     private(set) var output: CVPixelBuffer?
     private(set) var picture: CGImage?
 
@@ -115,6 +117,8 @@ nonisolated final class ScreenFrameJob: @unchecked Sendable {
     }
 
     func render() {
+        let began = CACurrentMediaTime()
+        defer { renderMs = Int((CACurrentMediaTime() - began) * 1000) }
         guard let pool else { return }
         let turned = CIImage(cvPixelBuffer: frame.buffer).oriented(frame.orientation)
         let screen = turned.transformed(by: CGAffineTransform(translationX: -turned.extent.minX, y: -turned.extent.minY))
@@ -171,11 +175,13 @@ final class ScreenShare {
     var landscape: ScreenCrop { didSet { save(landscape, "screenShare.landscape") } }
 
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let frames = ScreenFrames()
+    /// A new one for each capture: what an ended one still delivers while it
+    /// stops goes nowhere.
+    @ObservationIgnored private var frames = ScreenFrames()
     /// The running `ScreenCapture` (its type needs iOS 27).
     @ObservationIgnored private var capture: AnyObject?
     /// The last frame made, sent again while neither screen nor crop changes.
-    @ObservationIgnored private var last: ScreenFrameJob?
+    @ObservationIgnored private var last: (serial: Int, portrait: ScreenCrop, landscape: ScreenCrop, output: CVPixelBuffer)?
     /// Taken, but shown only when the next one comes: the newest picture may
     /// already be the app switcher on the way back to us.
     @ObservationIgnored private var newestPicture: CGImage?
@@ -237,7 +243,7 @@ final class ScreenShare {
     private func end() {
         capture = nil
         state = .off
-        frames.clear()
+        frames = ScreenFrames()
         last = nil
         newestPicture = nil
         log.info("screen share off")
@@ -245,22 +251,24 @@ final class ScreenShare {
 
     /// The dash frame for this tick, or nil = draw the map: not sharing, or
     /// the rider is in TripperDash++ (its own screen is no use on the dash).
-    func frame(on queue: DispatchQueue, pool: CVPixelBufferPool?) async -> CVPixelBuffer? {
+    /// `renderMs` nil = the last one again.
+    func frame(on queue: DispatchQueue, pool: CVPixelBufferPool?) async -> (buffer: CVPixelBuffer, renderMs: Int?)? {
         guard state == .on, UIApplication.shared.applicationState == .background, let frame = frames.latest else {
             newestPicture = nil
             return nil
         }
         let now = ProcessInfo.processInfo.systemUptime
         let wantsPicture = now - pictureAt >= Self.pictureEvery
-        if let last, last.frame.serial == frame.serial, last.portrait == portrait, last.landscape == landscape, !wantsPicture {
-            return last.output
+        if let last, last.serial == frame.serial, last.portrait == portrait, last.landscape == landscape, !wantsPicture {
+            return (last.output, nil)
         }
         let job = ScreenFrameJob(frame: frame, portrait: portrait, landscape: landscape, wantsPicture: wantsPicture, pool: pool)
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             queue.async { job.render(); done.resume() }
         }
         guard state == .on else { return nil }   // ended while it rendered
-        last = job
+        guard let output = job.output else { return nil }
+        last = (frame.serial, job.portrait, job.landscape, output)
         if let picture = job.picture {
             if let shown = newestPicture {
                 if shown.width > shown.height { landscapePicture = shown } else { portraitPicture = shown }
@@ -268,7 +276,7 @@ final class ScreenShare {
             newestPicture = picture
             pictureAt = now
         }
-        return job.output
+        return (output, job.renderMs)
     }
 }
 
@@ -279,8 +287,9 @@ final class ScreenShare {
 private final class ScreenCapture: NSObject {
     enum Event: Sendable { case started, ended(String?) }
 
-    /// Long side of the captured picture, px: enough for a 2× crop of an
-    /// upright phone, a fraction of the full screen's memory and heat.
+    /// Long side of the captured picture, px, to save memory and heat. An
+    /// upright phone's full width still fills the dash; zoomed past ~1.4× the
+    /// crop is stretched (2× would need ~2300, at twice the memory).
     private static let longSide: CGFloat = 1600
 
     var onEvent: (Event) -> Void = { _ in }
@@ -382,12 +391,18 @@ extension ScreenCapture: SCStreamDelegate, SCStreamOutput {
     }
 
     nonisolated func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        // No image: nothing on the screen changed.
-        guard type == .screen, let buffer = sampleBuffer.imageBuffer else { return }
-        // The buffer stays upright when the phone is held sideways; this key
-        // says which way to turn it.
+        guard type == .screen else { return }
         let info = (CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
             as? [[SCStreamFrameInfo: Any]])?.first
+        // The screen went off or the capture is paused: back to the map.
+        switch (info?[.status] as? Int).flatMap(SCFrameStatus.init(rawValue:)) {
+        case .blank, .suspended, .stopped: frames.clear(); return
+        default: break
+        }
+        // No image: nothing on the screen changed.
+        guard let buffer = sampleBuffer.imageBuffer else { return }
+        // The buffer stays upright when the phone is held sideways; this key
+        // says which way to turn it.
         let orientation = (info?[.videoOrientation] as? NSNumber)
             .flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
         frames.put(buffer, orientation)

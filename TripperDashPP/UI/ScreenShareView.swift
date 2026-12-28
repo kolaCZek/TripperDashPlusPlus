@@ -55,7 +55,7 @@ struct ScreenShareView: View {
                 Text("Part of the screen")
             } footer: {
                 Text(picture == nil
-                     ? "Drag the frame. To see your app here, start sharing, open it for a few seconds and come back."
+                     ? "Drag the frame. To see your app here, start sharing, open it for at least 5 seconds and come back."
                      : "Drag the frame. Upright and sideways are set separately.")
             }
 
@@ -91,7 +91,7 @@ struct ScreenShareButton: View {
             }
             .disabled(!status.canShareScreen)
             if !status.canShareScreen {
-                Text("Connect to your bike first.").font(.footnote).foregroundStyle(.secondary)
+                Text(status.bikeLink.state == .connected ? "Start your ride first." : "Connect to your bike first.").font(.footnote).foregroundStyle(.secondary)
             }
         case .asking:
             HStack {
@@ -155,10 +155,13 @@ private struct ScreenCropEditor: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .accessibilityElement()
         .accessibilityLabel("Part of the screen on the dash")
-        .accessibilityValue("\(Int((crop.y * 100).rounded())) percent from the top")
+        .accessibilityValue(size.width > size.height
+                            ? "\(Int((crop.x * 100).rounded())) percent from the left"
+                            : "\(Int((crop.y * 100).rounded())) percent from the top")
         .accessibilityAdjustableAction { direction in
             let step: CGFloat = direction == .increment ? 0.05 : -0.05
-            crop = crop.moved(by: CGSize(width: 0, height: step * size.height), in: size)
+            crop = crop.moved(by: size.width > size.height ? CGSize(width: step * size.width, height: 0)
+                                                           : CGSize(width: 0, height: step * size.height), in: size)
         }
     }
 }

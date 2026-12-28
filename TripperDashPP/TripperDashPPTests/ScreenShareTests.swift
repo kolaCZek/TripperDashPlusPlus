@@ -43,6 +43,17 @@ struct ScreenShareTests {
         #expect(abs(atTop.moved(by: CGSize(width: 0, height: 10), in: upright).rect(in: upright).minY - 10) < 0.001)
     }
 
+    @Test func sharingNeverStartsAFreeRideOverAnotherRide() {
+        func can(_ streaming: Bool, _ connected: Bool, _ ride: Bool, _ plan: Bool) -> Bool {
+            AppStatus.canShareScreen(streaming: streaming, connected: connected, rideActive: ride, hasPlan: plan)
+        }
+        #expect(can(true, true, true, false))        // a ride on the dash
+        #expect(can(false, true, false, false))      // connected, nothing on: starts a free ride
+        #expect(!can(false, true, true, false))      // navigation starting or coming back
+        #expect(!can(false, true, false, true))      // a plan waits
+        #expect(!can(false, false, false, false))    // no dash
+    }
+
     @Test func cropsSurviveARestart() throws {
         let name = "ScreenShareTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
