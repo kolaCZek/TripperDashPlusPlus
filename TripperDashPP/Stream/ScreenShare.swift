@@ -68,8 +68,8 @@ nonisolated struct ScreenCrop: Codable, Equatable, Sendable {
         crop.y = (from.midY + offset.height) / size.height
         let to = crop.rect(in: size)
         // Nothing to drag where the whole screen is in: keep it for zooming in.
-        crop.x = to.width < size.width ? to.midX / size.width : x
-        crop.y = to.height < size.height ? to.midY / size.height : y
+        crop.x = to.width < size.width - 0.01 ? to.midX / size.width : x
+        crop.y = to.height < size.height - 0.01 ? to.midY / size.height : y
         return crop
     }
 }
