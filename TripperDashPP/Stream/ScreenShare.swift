@@ -169,6 +169,18 @@ final class ScreenShare {
     /// What the other app looked like, to place the crop on.
     private(set) var portraitPicture: CGImage?
     private(set) var landscapePicture: CGImage?
+    /// Which of the two is the newer one. nil = none in this share yet.
+    private var pictureIsSideways: Bool?
+
+    /// The part of the shared app the dash showed last, for the demo dash:
+    /// back in the app the real one shows the map, so a demo that did the same
+    /// would never show the share. nil = not sharing, or nothing seen yet.
+    var dashPreview: CGImage? {
+        guard state == .on, let sideways = pictureIsSideways,
+              let picture = sideways ? landscapePicture : portraitPicture else { return nil }
+        return picture.cropping(to: (sideways ? landscape : portrait)
+            .rect(in: CGSize(width: picture.width, height: picture.height)))
+    }
 
     /// One crop for the phone held upright, one for sideways.
     var portrait: ScreenCrop { didSet { save(portrait, "screenShare.portrait") } }
@@ -246,6 +258,7 @@ final class ScreenShare {
         frames = ScreenFrames()
         last = nil
         newestPicture = nil
+        pictureIsSideways = nil
         log.info("screen share off")
     }
 
@@ -271,7 +284,9 @@ final class ScreenShare {
         last = (frame.serial, job.portrait, job.landscape, output)
         if let picture = job.picture {
             if let shown = newestPicture {
-                if shown.width > shown.height { landscapePicture = shown } else { portraitPicture = shown }
+                let sideways = shown.width > shown.height
+                if sideways { landscapePicture = shown } else { portraitPicture = shown }
+                pictureIsSideways = sideways
             }
             newestPicture = picture
             pictureAt = now

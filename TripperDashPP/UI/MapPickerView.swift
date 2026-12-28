@@ -1013,7 +1013,7 @@ struct MapPickerView: View {
             // the on-screen dash preview is the only place the rider sees the
             // projected map + the dash's own turn card and ETA. Show it above the HUD.
             if status.bikeLink.isDemo && status.isStreaming {
-                DashPreviewPanel(demoModel: status.demoDashModel)
+                DashPreviewPanel(demoModel: status.demoDashModel, shared: status.screenShare.dashPreview)
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
             }
@@ -1082,7 +1082,7 @@ struct MapPickerView: View {
         ScrollView {
         VStack(spacing: 0) {
             if status.bikeLink.isDemo && status.isStreaming {
-                DashPreviewPanel(demoModel: status.demoDashModel)
+                DashPreviewPanel(demoModel: status.demoDashModel, shared: status.screenShare.dashPreview)
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
             }
@@ -1276,7 +1276,22 @@ struct MapPickerView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
+            .padding(.horizontal, 12)
+            if status.screenShare.state == .on {
+                Text(screenShareHint)
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
+            }
         }
+    }
+
+    /// Why the other app isn't on the dash right now.
+    private var screenShareHint: String {
+        guard status.bikeLink.isDemo else { return "Now open the other app. While you're here, the dash shows the map." }
+        return status.screenShare.dashPreview == nil
+            ? "Open the other app for at least 5 seconds, then come back to see it on the demo dash."
+            : "This is how the dash showed the other app. On a real dash, the map is back while you're here."
     }
 
     /// Connecting / handshaking progress + Cancel. When auto-start is
