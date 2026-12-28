@@ -1480,7 +1480,7 @@ extension MapViewSource {
     /// route. Without this the map would come back empty.
     private func keepRiderTileFresh() {
         guard let cache = routeTileCache, let here = lastFix?.coordinate,
-              cache.nearestTile(to: here, hintIndex: lastTileHintIndex) == nil else { return }
+              RouteTileSnapshot(cache).nearestTile(to: here, hintIndex: lastTileHintIndex) == nil else { return }
         ensurePositionFallbackTile(near: here)
         if finePositionCache != nil { _ = positionCache(zoom: Self.fineLayerZoom, rider: here) }
     }
