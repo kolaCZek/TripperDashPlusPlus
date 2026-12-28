@@ -19,9 +19,13 @@ import CoreVideo
 import Foundation
 import ImageIO
 import Observation
-import ScreenCaptureKit
 import UIKit
 import os.log
+// Neither the simulator nor SDKs before iOS 27 have it: built without, the
+// app has no screen share (`isSupported`).
+#if canImport(ScreenCaptureKit)
+import ScreenCaptureKit
+#endif
 
 /// The part of the screen that goes to the dash, always in the dash's shape.
 nonisolated struct ScreenCrop: Codable, Equatable, Sendable {
@@ -149,7 +153,9 @@ final class ScreenShare {
     enum State { case off, asking, on }
 
     static var isSupported: Bool {
+        #if canImport(ScreenCaptureKit)
         if #available(iOS 27.0, *) { return true }
+        #endif
         return false
     }
 
@@ -199,6 +205,7 @@ final class ScreenShare {
 
     /// Asks with the system's sheet, every time: iOS has no "always allow".
     func start() {
+        #if canImport(ScreenCaptureKit)
         guard state == .off, #available(iOS 27.0, *) else { return }
         problem = nil
         state = .asking
@@ -216,11 +223,14 @@ final class ScreenShare {
         }
         capture = new
         new.ask()
+        #endif
     }
 
     func stop() {
         guard state != .off else { return }
+        #if canImport(ScreenCaptureKit)
         if #available(iOS 27.0, *) { (capture as? ScreenCapture)?.stop() }
+        #endif
         end()
     }
 
@@ -262,6 +272,7 @@ final class ScreenShare {
     }
 }
 
+#if canImport(ScreenCaptureKit)
 /// The ScreenCaptureKit half: the system's sheet, then the capture.
 @available(iOS 27.0, *)
 @MainActor
@@ -382,3 +393,4 @@ extension ScreenCapture: SCStreamDelegate, SCStreamOutput {
         frames.put(buffer, orientation)
     }
 }
+#endif
