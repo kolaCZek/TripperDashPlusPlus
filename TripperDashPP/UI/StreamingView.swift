@@ -842,11 +842,11 @@ struct WhatsNewView: View {
 
     private let news: [Item] = [
         ("rectangle.on.rectangle", "Another app on the dash",
-         "With iOS 27 or later: tap the new icon at the top of the main screen. Choose Share Entire Screen, then open the app. The iPhone has to stay unlocked with its screen on."),
+         "With iOS 27 or later: tap the new icon at the top of the main screen before you ride. Choose Share Entire Screen, then open the app. It runs as a free ride, without our navigation. The iPhone has to stay unlocked with its screen on."),
         ("crop", "Pick the part you need",
          "Place a frame over the part of the screen the dash should show, separately for the iPhone held upright and sideways."),
         ("map", "The map comes back by itself",
-         "Lock the iPhone, stop sharing or return to TripperDash++ and the dash shows the map again. Navigation and voice keep running."),
+         "Lock the iPhone, stop sharing or return to TripperDash++ and the dash shows the map again."),
     ]
 
     var body: some View {

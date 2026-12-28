@@ -192,7 +192,7 @@ final class ScreenShare {
     var orientation: CGImagePropertyOrientation { !sideways ? .up : topToTheRight ? .right : .left }
 
     private func turnPicture() {
-        picture = captured.flatMap { ScreenFrameJob.turned($0, orientation) }
+        picture = orientation == .up ? captured : captured.flatMap { ScreenFrameJob.turned($0, orientation) }
     }
 
     /// The crop in use.

@@ -30,7 +30,7 @@ struct ScreenShareView: View {
                     Text(problem).font(.footnote).foregroundStyle(.orange)
                 }
             } footer: {
-                Text("Shows another app on the dash, for example Waze. Start sharing, tap Share Entire Screen when iOS asks, then open the app. iOS says the screen will be recorded, but TripperDash++ only shows it on the dash and saves nothing.\n\nKeep the iPhone unlocked with its screen on: once it locks, or when you come back here, the dash shows the map again. Everything in the chosen part is visible on the dash, notifications included. Do Not Disturb keeps those away.")
+                Text("Shows another app on the dash, for example Waze. Start sharing, tap Share Entire Screen when iOS asks, then open the app. iOS says the screen will be recorded, but TripperDash++ only shows it on the dash and saves nothing.\n\nKeep the iPhone unlocked with its screen on: when you come back here, the dash shows the map until you open the other app again. Locking the iPhone ends sharing. To share again after closing this screen, stop the free ride first.\n\nEverything in the chosen part is visible on the dash, notifications included. Do Not Disturb keeps most of those away.")
             }
 
             Section {
@@ -78,7 +78,7 @@ struct ScreenShareView: View {
 }
 
 /// Start / stop. Needs the dash: sharing replaces the map it shows.
-struct ScreenShareButton: View {
+private struct ScreenShareButton: View {
     @Environment(AppStatus.self) private var status
 
     /// Why the button is off.

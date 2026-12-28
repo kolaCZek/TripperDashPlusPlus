@@ -77,7 +77,7 @@ struct FreeRideHUD: View {
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
-                Text(sharingScreen ? "Screen share is on for other apps" : trackName == nil ? "Map projecting to your dash — no route" : "Track on your dash as it is — no turns")
+                Text(sharingScreen ? "Sharing is on: open the other app to show it on the dash" : trackName == nil ? "Map projecting to your dash — no route" : "Track on your dash as it is — no turns")
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
