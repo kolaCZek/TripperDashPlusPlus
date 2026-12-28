@@ -1,0 +1,164 @@
+//
+//  ScreenShareView.swift
+//  TripperDashPP
+//
+//  Settings → Screen share, also opened from the ride screen: start / stop,
+//  and which part of the screen goes to the dash.
+//
+
+import SwiftUI
+
+struct ScreenShareView: View {
+    @Environment(AppStatus.self) private var status
+    @State private var sideways = false
+
+    private var share: ScreenShare { status.screenShare }
+    private var picture: CGImage? { sideways ? share.landscapePicture : share.portraitPicture }
+
+    private var crop: Binding<ScreenCrop> {
+        sideways ? Binding(get: { share.landscape }, set: { share.landscape = $0 })
+                 : Binding(get: { share.portrait }, set: { share.portrait = $0 })
+    }
+
+    /// The other app's picture, or this phone's shape until there is one.
+    private var screenSize: CGSize {
+        if let picture { return CGSize(width: picture.width, height: picture.height) }
+        let s = UIScreen.main.bounds.size   // the app itself is always upright
+        return sideways ? CGSize(width: s.height, height: s.width) : s
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                ScreenShareButton()
+                if let problem = share.problem {
+                    Text(problem).font(.footnote).foregroundStyle(.orange)
+                }
+            } footer: {
+                Text("Shows another app on the dash. Start sharing, then open the app. Keep the iPhone unlocked with its screen on: once it locks, or when you come back here, the dash shows the map again. Everything in the chosen part is visible on the dash, notifications included.")
+            }
+
+            Section {
+                Picker("iPhone", selection: $sideways) {
+                    Text("Upright").tag(false)
+                    Text("Sideways").tag(true)
+                }
+                .pickerStyle(.segmented)
+                ScreenCropEditor(picture: picture, size: screenSize, crop: crop)
+                    .frame(maxWidth: .infinity)
+                LabeledContent("Zoom") {
+                    Slider(value: crop.zoom, in: ScreenCrop.zoomRange) { Text("Zoom") }
+                }
+                Button("Reset") { crop.wrappedValue = ScreenCrop() }
+                    .disabled(crop.wrappedValue == ScreenCrop())
+            } header: {
+                Text("Part of the screen")
+            } footer: {
+                Text(picture == nil
+                     ? "Drag the frame. To see your app here, start sharing, open it for a few seconds and come back."
+                     : "Drag the frame. Upright and sideways are set separately.")
+            }
+
+            if let part = picture?.cropping(to: crop.wrappedValue.rect(in: screenSize)) {
+                Section("On the dash") {
+                    GeometryReader { geo in
+                        Image(decorative: part, scale: 1)
+                            .resizable()
+                            .clipShape(DashPreviewPanel.glass
+                                .applying(CGAffineTransform(scaleX: geo.size.width / ScreenCrop.dashSize.width,
+                                                            y: geo.size.width / ScreenCrop.dashSize.width)))
+                    }
+                    .aspectRatio(ScreenCrop.dashSize, contentMode: .fit)
+                    .accessibilityElement()
+                    .accessibilityLabel("Preview of the dash")
+                }
+            }
+        }
+        .navigationTitle("Screen share")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Start / stop. Needs the dash: sharing replaces the map it shows.
+struct ScreenShareButton: View {
+    @Environment(AppStatus.self) private var status
+
+    var body: some View {
+        switch status.screenShare.state {
+        case .off:
+            Button { Task { await status.startScreenShare() } } label: {
+                Label("Share the screen to the dash", systemImage: "rectangle.on.rectangle")
+            }
+            .disabled(!status.canShareScreen)
+            if !status.canShareScreen {
+                Text("Connect to your bike first.").font(.footnote).foregroundStyle(.secondary)
+            }
+        case .asking:
+            HStack {
+                ProgressView()
+                Text("Waiting for your choice…")
+                Spacer()
+                Button("Cancel") { status.screenShare.stop() }.buttonStyle(.borderless)
+            }
+        case .on:
+            Button(role: .destructive) { status.screenShare.stop() } label: {
+                Label("Stop sharing the screen", systemImage: "stop.circle")
+            }
+        }
+    }
+}
+
+/// The screen with the dash's frame on it. Drag to move.
+private struct ScreenCropEditor: View {
+    let picture: CGImage?
+    let size: CGSize
+    @Binding var crop: ScreenCrop
+    /// The crop when the drag began.
+    @State private var dragged: ScreenCrop?
+
+    var body: some View {
+        GeometryReader { geo in
+            let shown = geo.size
+            let r = crop.rect(in: shown)
+            ZStack(alignment: .topLeading) {
+                if let picture {
+                    Image(decorative: picture, scale: 1).resizable()
+                } else {
+                    Color(.secondarySystemFill)
+                }
+                // What the dash doesn't get.
+                Path { p in p.addRect(CGRect(origin: .zero, size: shown)); p.addRect(r) }
+                    .fill(.black.opacity(0.5), style: FillStyle(eoFill: true))
+                // The round glass inside the frame: its corners don't show.
+                DashPreviewPanel.glass
+                    .applying(CGAffineTransform(scaleX: r.width / ScreenCrop.dashSize.width,
+                                                y: r.width / ScreenCrop.dashSize.width))
+                    .stroke(.yellow.opacity(0.7), lineWidth: 1)
+                    .frame(width: r.width, height: r.height)
+                    .clipped()
+                    .offset(x: r.minX, y: r.minY)
+                Rectangle().strokeBorder(.yellow, lineWidth: 2)
+                    .frame(width: r.width, height: r.height)
+                    .offset(x: r.minX, y: r.minY)
+            }
+            .contentShape(Rectangle())
+            .highPriorityGesture(DragGesture(minimumDistance: 2)   // over the form's scrolling
+                .onChanged { drag in
+                    let from = dragged ?? crop
+                    dragged = from
+                    crop = from.moved(by: drag.translation, in: shown)
+                }
+                .onEnded { _ in dragged = nil })
+        }
+        .aspectRatio(size, contentMode: .fit)
+        .frame(maxHeight: 380)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement()
+        .accessibilityLabel("Part of the screen on the dash")
+        .accessibilityValue("\(Int((crop.y * 100).rounded())) percent from the top")
+        .accessibilityAdjustableAction { direction in
+            let step: CGFloat = direction == .increment ? 0.05 : -0.05
+            crop = crop.moved(by: CGSize(width: 0, height: step * size.height), in: size)
+        }
+    }
+}

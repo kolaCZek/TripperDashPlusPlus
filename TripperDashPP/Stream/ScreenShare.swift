@@ -1,0 +1,372 @@
+//
+//  ScreenShare.swift
+//  TripperDashPP
+//
+//  Another app's screen on the dash, instead of the map (iOS 27 and later).
+//
+//  ScreenCaptureKit hands us the phone's screen while another app is open.
+//  `MapViewSource` asks `frame(on:pool:)` on each of its 4 Hz ticks: while the
+//  rider is in another app it gets the chosen part of the screen, and nil
+//  (draw the map) in every other case. So the stream, the link, navigation
+//  and voice don't know about sharing, and whatever ends it (the rider, iOS,
+//  the lock screen) leaves the dash on the map.
+//
+
+import CoreImage
+import CoreImage.CIFilterBuiltins
+import CoreMedia
+import CoreVideo
+import Foundation
+import ImageIO
+import Observation
+import ScreenCaptureKit
+import UIKit
+import os.log
+
+/// The part of the screen that goes to the dash, always in the dash's shape.
+nonisolated struct ScreenCrop: Codable, Equatable, Sendable {
+    static let dashSize = CGSize(width: 526, height: 300)
+    static let zoomRange: ClosedRange<CGFloat> = 1...4
+
+    /// Centre, as a fraction of the screen.
+    var x: CGFloat = 0.5
+    var y: CGFloat = 0.5
+    /// 1 = the largest part that fits the screen.
+    var zoom: CGFloat = 1
+
+    /// In a screen of `size`, origin top-left. Never reaches outside it.
+    func rect(in size: CGSize) -> CGRect {
+        let aspect = Self.dashSize.width / Self.dashSize.height
+        let zoom = min(max(zoom, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
+        let w = min(size.width, size.height * aspect) / zoom
+        let h = w / aspect
+        return CGRect(x: min(max(x * size.width - w / 2, 0), size.width - w),
+                      y: min(max(y * size.height - h / 2, 0), size.height - h),
+                      width: w, height: h)
+    }
+
+    /// Dragged by `offset`. Stops at the edge, so dragging back moves at once.
+    func moved(by offset: CGSize, in size: CGSize) -> ScreenCrop {
+        let from = rect(in: size)
+        var crop = self
+        crop.x = (from.midX + offset.width) / size.width
+        crop.y = (from.midY + offset.height) / size.height
+        let to = crop.rect(in: size)
+        crop.x = to.midX / size.width
+        crop.y = to.midY / size.height
+        return crop
+    }
+}
+
+/// The newest captured screen, written on the capture queue.
+nonisolated final class ScreenFrames: @unchecked Sendable {
+    struct Frame {
+        let buffer: CVPixelBuffer
+        let orientation: CGImagePropertyOrientation
+        let serial: Int
+    }
+    private let lock = NSLock()
+    private var newest: Frame?
+    private var serial = 0
+
+    func put(_ buffer: CVPixelBuffer, _ orientation: CGImagePropertyOrientation) {
+        lock.withLock {
+            serial += 1
+            newest = Frame(buffer: buffer, orientation: orientation, serial: serial)
+        }
+    }
+    func clear() { lock.withLock { newest = nil } }
+    var latest: Frame? { lock.withLock { newest } }
+}
+
+/// One captured screen → one dash frame, off the main actor.
+nonisolated final class ScreenFrameJob: @unchecked Sendable {
+    /// On the CPU: iOS doesn't let an app in the background use the GPU, and
+    /// sharing only ever draws in the background.
+    private static let context = CIContext(options: [.useSoftwareRenderer: true, .workingColorSpace: NSNull()])
+    /// Long side of `picture`, px.
+    private static let pictureSide: CGFloat = 1000
+
+    let frame: ScreenFrames.Frame
+    let portrait: ScreenCrop, landscape: ScreenCrop
+    let wantsPicture: Bool
+    let pool: CVPixelBufferPool?
+    /// Results, read once `render()` has returned.
+    private(set) var output: CVPixelBuffer?
+    private(set) var picture: CGImage?
+
+    init(frame: ScreenFrames.Frame, portrait: ScreenCrop, landscape: ScreenCrop, wantsPicture: Bool, pool: CVPixelBufferPool?) {
+        self.frame = frame
+        self.portrait = portrait
+        self.landscape = landscape
+        self.wantsPicture = wantsPicture
+        self.pool = pool
+    }
+
+    func render() {
+        guard let pool else { return }
+        let turned = CIImage(cvPixelBuffer: frame.buffer).oriented(frame.orientation)
+        let screen = turned.transformed(by: CGAffineTransform(translationX: -turned.extent.minX, y: -turned.extent.minY))
+        let size = screen.extent.size
+        guard size.width > 0, size.height > 0 else { return }
+        let crop = (size.width > size.height ? landscape : portrait).rect(in: size)
+        var made: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
+        guard let buffer = made else { return }
+        // Core Image counts y from the bottom, the crop from the top.
+        let part = screen.clampedToExtent()
+            .transformed(by: CGAffineTransform(translationX: -crop.minX, y: -(size.height - crop.maxY)))
+        Self.context.render(Self.scaled(part, by: ScreenCrop.dashSize.width / crop.width), to: buffer,
+                            bounds: CGRect(origin: .zero, size: ScreenCrop.dashSize), colorSpace: nil)
+        output = buffer
+        guard wantsPicture else { return }
+        let scale = min(1, Self.pictureSide / max(size.width, size.height))
+        picture = Self.context.createCGImage(Self.scaled(screen.clampedToExtent(), by: scale),
+                                             from: CGRect(x: 0, y: 0, width: (size.width * scale).rounded(.down),
+                                                          height: (size.height * scale).rounded(.down)))
+    }
+
+    /// Lanczos: small text survives being shrunk to the dash.
+    private static func scaled(_ image: CIImage, by scale: CGFloat) -> CIImage {
+        let filter = CIFilter.lanczosScaleTransform()
+        filter.inputImage = image
+        filter.scale = Float(scale)
+        filter.aspectRatio = 1
+        return filter.outputImage ?? image
+    }
+}
+
+@MainActor
+@Observable
+final class ScreenShare {
+    enum State { case off, asking, on }
+
+    static var isSupported: Bool {
+        if #available(iOS 27.0, *) { return true }
+        return false
+    }
+
+    private(set) var state: State = .off
+    /// Why sharing didn't start or ended by itself.
+    private(set) var problem: String?
+    /// What the other app looked like, to place the crop on.
+    private(set) var portraitPicture: CGImage?
+    private(set) var landscapePicture: CGImage?
+
+    /// One crop for the phone held upright, one for sideways.
+    var portrait: ScreenCrop { didSet { save(portrait, "screenShare.portrait") } }
+    var landscape: ScreenCrop { didSet { save(landscape, "screenShare.landscape") } }
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let frames = ScreenFrames()
+    /// The running `ScreenCapture` (its type needs iOS 27).
+    @ObservationIgnored private var capture: AnyObject?
+    /// The last frame made, sent again while neither screen nor crop changes.
+    @ObservationIgnored private var last: ScreenFrameJob?
+    /// Taken, but shown only when the next one comes: the newest picture may
+    /// already be the app switcher on the way back to us.
+    @ObservationIgnored private var newestPicture: CGImage?
+    @ObservationIgnored private var pictureAt = -TimeInterval.infinity
+    private static let pictureEvery: TimeInterval = 2
+    @ObservationIgnored private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "ScreenShare")
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        func load(_ key: String) -> ScreenCrop {
+            defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(ScreenCrop.self, from: $0) } ?? ScreenCrop()
+        }
+        portrait = load("screenShare.portrait")
+        landscape = load("screenShare.landscape")
+        // iOS should end the capture on lock by itself; don't depend on it, a
+        // frozen picture would hide the map. (Posted with a passcode set.)
+        // Never removed: lives as long as the app.
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification,
+                                                   object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stop() }
+        }
+    }
+
+    private func save(_ crop: ScreenCrop, _ key: String) {
+        defaults.set(try? JSONEncoder().encode(crop), forKey: key)
+    }
+
+    /// Asks with the system's sheet, every time: iOS has no "always allow".
+    func start() {
+        guard state == .off, #available(iOS 27.0, *) else { return }
+        problem = nil
+        state = .asking
+        let new = ScreenCapture(frames: frames)
+        new.onEvent = { [weak self, weak new] event in
+            guard let self, let new, self.capture === new else { return }   // an older one
+            switch event {
+            case .started:
+                self.state = .on
+                self.log.info("screen share on")
+            case .ended(let reason):
+                self.problem = reason
+                self.end()
+            }
+        }
+        capture = new
+        new.ask()
+    }
+
+    func stop() {
+        guard state != .off else { return }
+        if #available(iOS 27.0, *) { (capture as? ScreenCapture)?.stop() }
+        end()
+    }
+
+    private func end() {
+        capture = nil
+        state = .off
+        frames.clear()
+        last = nil
+        newestPicture = nil
+        log.info("screen share off")
+    }
+
+    /// The dash frame for this tick, or nil = draw the map: not sharing, or
+    /// the rider is in TripperDash++ (its own screen is no use on the dash).
+    func frame(on queue: DispatchQueue, pool: CVPixelBufferPool?) async -> CVPixelBuffer? {
+        guard state == .on, UIApplication.shared.applicationState == .background, let frame = frames.latest else {
+            newestPicture = nil
+            return nil
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        let wantsPicture = now - pictureAt >= Self.pictureEvery
+        if let last, last.frame.serial == frame.serial, last.portrait == portrait, last.landscape == landscape, !wantsPicture {
+            return last.output
+        }
+        let job = ScreenFrameJob(frame: frame, portrait: portrait, landscape: landscape, wantsPicture: wantsPicture, pool: pool)
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            queue.async { job.render(); done.resume() }
+        }
+        guard state == .on else { return nil }   // ended while it rendered
+        last = job
+        if let picture = job.picture {
+            if let shown = newestPicture {
+                if shown.width > shown.height { landscapePicture = shown } else { portraitPicture = shown }
+            }
+            newestPicture = picture
+            pictureAt = now
+        }
+        return job.output
+    }
+}
+
+/// The ScreenCaptureKit half: the system's sheet, then the capture.
+@available(iOS 27.0, *)
+@MainActor
+private final class ScreenCapture: NSObject {
+    enum Event: Sendable { case started, ended(String?) }
+
+    /// Long side of the captured picture, px: enough for a 2× crop of an
+    /// upright phone, a fraction of the full screen's memory and heat.
+    private static let longSide: CGFloat = 1600
+
+    var onEvent: (Event) -> Void = { _ in }
+    private let frames: ScreenFrames
+    private let queue = DispatchQueue(label: "TripperDashPP.ScreenShare", qos: .userInitiated)
+    private var stream: SCStream?
+    private var stopped = false
+    private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "ScreenShare")
+
+    init(frames: ScreenFrames) { self.frames = frames }
+
+    func ask() {
+        let picker = SCContentSharingPicker.shared
+        guard picker.isAvailable else {
+            onEvent(.ended("Screen sharing isn't available on this iPhone right now."))
+            return
+        }
+        picker.add(self)
+        picker.isActive = true
+        picker.present()
+    }
+
+    func stop() {
+        stopped = true
+        closePicker()
+        guard let stream else { return }
+        self.stream = nil
+        Task { try? await stream.stopCapture() }
+    }
+
+    private func closePicker() {
+        let picker = SCContentSharingPicker.shared
+        picker.remove(self)
+        picker.isActive = false
+    }
+
+    private func begin(_ filter: SCContentFilter) async {
+        guard !stopped, stream == nil else { return }
+        let config = SCStreamConfiguration()
+        let screen = UIScreen.main.nativeBounds.size
+        let scale = min(1, Self.longSide / max(screen.width, screen.height))
+        config.width = Int(screen.width * scale / 2) * 2
+        config.height = Int(screen.height * scale / 2) * 2
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.capturesAudio = false
+        let new = SCStream(filter: filter, configuration: config, delegate: self)
+        stream = new
+        do {
+            try new.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+            try await new.startCapture()
+        } catch {
+            fail(error)
+            return
+        }
+        if stopped {   // while it was starting
+            try? await new.stopCapture()
+            return
+        }
+        closePicker()
+        onEvent(.started)
+    }
+
+    private func fail(_ error: any Error) {
+        guard !stopped else { return }
+        stopped = true
+        closePicker()
+        stream = nil
+        let e = error as NSError
+        log.error("screen capture ended: \(e.domain, privacy: .public) \(e.code, privacy: .public) \(e.localizedDescription, privacy: .public)")
+        // The rider's own Stop in the system's controls is not a problem.
+        let byRider = (error as? SCStreamError)?.code == .userStopped
+        onEvent(.ended(byRider ? nil : "Screen sharing ended: \(e.localizedDescription)"))
+    }
+}
+
+@available(iOS 27.0, *)
+extension ScreenCapture: SCContentSharingPickerObserver {
+    nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) {
+        nonisolated(unsafe) let filter = filter   // handed over, not used here again
+        Task { @MainActor in await self.begin(filter) }
+    }
+
+    nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {
+        Task { @MainActor in
+            guard self.stream == nil, !self.stopped else { return }
+            self.stop()
+            self.onEvent(.ended(nil))
+        }
+    }
+
+    nonisolated func contentSharingPickerStartDidFailWithError(_ error: any Error) {
+        Task { @MainActor in self.fail(error) }
+    }
+}
+
+@available(iOS 27.0, *)
+extension ScreenCapture: SCStreamDelegate, SCStreamOutput {
+    nonisolated func stream(_ stream: SCStream, didStopWithError error: any Error) {
+        Task { @MainActor in self.fail(error) }
+    }
+
+    nonisolated func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        // No image: nothing on the screen changed.
+        guard type == .screen, let buffer = sampleBuffer.imageBuffer else { return }
+        frames.put(buffer, .up)
+    }
+}

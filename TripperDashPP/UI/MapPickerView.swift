@@ -37,6 +37,7 @@ struct MapPickerView: View {
     @State private var locationToken: UUID?
     @State private var transitioning = false
     @State private var showSettings = false
+    @State private var showScreenShare = false
     @State private var showSavedRoutes = false
     @State private var showRideHistory = false
     @State private var showWhatsNew = false
@@ -132,7 +133,7 @@ struct MapPickerView: View {
     /// Another sheet/cover/dialog is up; SwiftUI would drop an alert
     /// presented now (and the save with it).
     private var anotherModalUp: Bool {
-        showSettings || showSavedRoutes || showRideHistory
+        showSettings || showScreenShare || showSavedRoutes || showRideHistory
             || showSearch || showFavoriteEditor || showRoutePreferences
             || showLongPressDialog || showBikePicker || showDiscardPlanDialog
             || showEditRoute || showWhatsNew
@@ -293,6 +294,15 @@ struct MapPickerView: View {
         .sheet(isPresented: $showSettings) {
             NavigationStack { StreamingView() }
                 .environment(status)
+        }
+        .sheet(isPresented: $showScreenShare) {
+            NavigationStack {
+                ScreenShareView()
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) { Button("Done") { showScreenShare = false } }
+                    }
+            }
+            .environment(status)
         }
         .sheet(isPresented: $showSavedRoutes) {
             SavedRoutesListView()
@@ -1108,6 +1118,7 @@ struct MapPickerView: View {
         case (.navigating, _):
             VStack(spacing: 8) {
                 rideConnectControl
+                screenShareControl
                 HoldToConfirmButton(title: "Hold to stop navigation", spokenTitle: "Stop navigation",
                                     systemImage: "stop.circle.fill") { stopNavigation() }
             }
@@ -1115,6 +1126,7 @@ struct MapPickerView: View {
         case (.freeRiding, _):
             VStack(spacing: 8) {
                 rideConnectControl
+                screenShareControl
                 HoldToConfirmButton(title: "Hold to stop free ride", spokenTitle: "Stop free ride",
                                     systemImage: "stop.circle.fill") {
                     status.cancelWaitingStarts()
@@ -1250,6 +1262,20 @@ struct MapPickerView: View {
             connectControl
         } else if status.bikeLink.state == .connecting || status.bikeLink.state == .handshaking {
             connectingControl
+        }
+    }
+
+    /// Mid-ride way to the screen share, which is otherwise in Settings.
+    @ViewBuilder
+    private var screenShareControl: some View {
+        if ScreenShare.isSupported, status.isStreaming {
+            Button { showScreenShare = true } label: {
+                Label(status.screenShare.state == .on ? "Sharing the screen" : "Share the screen",
+                      systemImage: "rectangle.on.rectangle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
         }
     }
 

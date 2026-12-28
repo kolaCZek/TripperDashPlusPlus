@@ -41,7 +41,7 @@ struct DashPreviewPanel: View {
     private static let cardFill = Color(red: 0.83, green: 0.85, blue: 0.87)
 
     /// The visible circle of the round glass.
-    private static var glass: Path {
+    static var glass: Path {
         let c = MapViewSource.visibleCenter, r = MapViewSource.visibleRadius
         return Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
     }

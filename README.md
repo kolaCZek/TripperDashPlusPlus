@@ -51,7 +51,7 @@ Field-tested on a **Royal Enfield Guerrilla 450**. See [`docs/maneuver-glyphs/`]
 
 ## Tech stack
 
-- **Swift 6 toolchain** (Swift 5 language mode) **/ SwiftUI**, **iOS 18.6+**, **Xcode 26**
+- **Swift 6 toolchain** (Swift 5 language mode) **/ SwiftUI**, **iOS 18.6+**, **Xcode 27**
 - **OSM Carto raster basemap** for the map (keyless; no SDK, no API key), with a **Light / Dark / Auto** appearance setting — Light is the OSM raster with a contrast lift; Dark is the *same* tile recoloured at composite time (CPU invert + 180° hue-rotate, so water stays blue not orange); Auto follows sunrise/sunset from GPS — plus **Apple MapKit** for routing and place search (or, in the optional Google mode, Google Places / Routes and the Navigation SDK) (`MKDirections`, `MKLocalSearch`)
 - Apple frameworks: `Network`, `VideoToolbox`, `Security` (RSA handshake), `CoreLocation`, `MapKit`, `Accelerate`/vImage (dark-map recolour), `AVFoundation` (offline `AVSpeechSynthesizer` voice nav), `CallKit` (incoming-call mirror), `MediaPlayer` (dash-button track skip), `NetworkExtension` (Wi-Fi auto-join), `ActivityKit`/`WidgetKit` (Live Activity + Quick Ride widget), `AppIntents` (Shortcuts / Siri), `UIKit`
 - Place search: Apple Maps plus OpenStreetMap places via Photon (komoot), shown as their own section; Google Places only in Google mode

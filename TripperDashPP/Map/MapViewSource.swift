@@ -531,6 +531,9 @@ final class MapViewSource: NSObject, FrameSource {
     /// Settings → Map → Bottom row (`AppStatus.setBottomRow`).
     var bottomRow: DashNavSettings.BottomRow = .progress { didSet { frameDirty = true } }
 
+    /// Set once by `AppStatus`; see `tickOnMain`.
+    var screenShare: ScreenShare?
+
     /// Settings → Map → 3D map. When on, every frame's map is drawn flat
     /// into `groundContext` and warped into the frame by `DashPerspective`
     /// (`compositePerspective`). Off = the flat map, drawn straight into
@@ -1397,6 +1400,17 @@ extension MapViewSource {
         updateHeading()
         updateZoom()
 
+        // The rider shares another app's screen: that goes out instead of the
+        // map. nil = draw the map (not sharing, or it just ended).
+        let sharedFor = streamGeneration
+        if let shared = await screenShare?.frame(on: queue, pool: pixelBufferPool) {
+            guard sharedFor == streamGeneration else { return }   // stop() / start() meanwhile
+            frameDirty = true   // the first map frame after it is a fresh one
+            emit(shared)
+            return
+        }
+        guard sharedFor == streamGeneration else { return }
+
         // 2. Render + emit this tick (fixed 4 fps) — or re-send the last
         //    buffer when nothing visible changed (see "Frame reuse").
         let now = CACurrentMediaTime()
@@ -1450,7 +1464,11 @@ extension MapViewSource {
             log.notice("render frames back after \(self.framesMissed, privacy: .public) missed")
             framesMissed = 0
         }
+        emit(buffer, at: now)
+    }
 
+    /// One frame to the encoder (or the demo preview).
+    private func emit(_ buffer: CVPixelBuffer, at now: CFTimeInterval = CACurrentMediaTime()) {
         // Real-time PTS from the monotonic clock (NOT frameIndex / fps) so
         // the RTP 90 kHz timestamps stay wall-clock-correct — robust even
         // if a tick is ever late under load.

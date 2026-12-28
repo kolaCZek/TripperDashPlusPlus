@@ -41,7 +41,7 @@ Awesome. Please:
 ## Development setup
 
 See [README.md → Building](README.md#building). TL;DR:
-- macOS 15+, Xcode 26+
+- Xcode 27+ and a macOS that runs it
 - Paid Apple Developer Program membership (the Hotspot Configuration entitlement can't be signed by a free Personal Team)
 - No API keys needed — OSM tiles and MapKit need none; Google mode needs a `TripperDashPP/Secrets.xcconfig` (see `Secrets.xcconfig.example`), without it the app runs Apple-only
 - Real iPhone — the Simulator can't open Wi-Fi to the bike

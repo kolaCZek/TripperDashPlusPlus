@@ -264,6 +264,9 @@ final class AppStatus {
     /// `DashPreviewPanel` binds to it.
     let demoDashModel = DemoDashModel()
 
+    /// Another app's screen on the dash instead of the map (iOS 27+).
+    let screenShare = ScreenShare()
+
     /// Reused Core Image context for converting demo-mirror CVPixelBuffers
     /// (BGRA) into CGImages. Creating a CIContext is expensive, so we cache a
     /// single instance and reuse it for every 4 Hz frame. `@ObservationIgnored`
@@ -538,6 +541,7 @@ final class AppStatus {
                               activeNavigator: activeNavigator)
         s.perspectiveEnabled = mapStyleSettings.perspective
         s.bottomRow = dashNavSettings.bottomRow
+        s.screenShare = screenShare
         _mapViewSource = s
         return s
     }
@@ -843,6 +847,21 @@ final class AppStatus {
     /// ride intent before it stops the stream.
     private func endOrHoldRideStats() {
         if hasStreamingIntent { rideStats.linkDropped() } else { rideStats.end() }
+        if !hasStreamingIntent { screenShare.stop() }
+    }
+
+    // MARK: - Screen share
+
+    /// Sharing replaces the map of a running ride, so it needs the dash.
+    var canShareScreen: Bool { isStreaming || bikeLink.state == .connected }
+
+    /// With no ride running, a free ride starts first: it is what the dash
+    /// shows before, after and between the shared app. A dropped link keeps
+    /// the share, like the ride; the ride's end stops it.
+    func startScreenShare() async {
+        if !isStreaming { await startFreeRide() }
+        guard isStreaming else { return }
+        screenShare.start()
     }
 
     // MARK: - Free ride (map projection without a planned route)
@@ -2688,6 +2707,7 @@ final class AppStatus {
                     self.rideStats.end()
                 }
                 if !self.hasStreamingIntent, !self.isStreaming { self.settleLiveActivity() }
+                if !self.hasStreamingIntent, !self.isStreaming { self.screenShare.stop() }
                 self.applyKeepAwake()
                 self.applyGooglePause()
                 self.observeStreamingIntent()

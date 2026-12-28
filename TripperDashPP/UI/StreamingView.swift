@@ -178,6 +178,14 @@ struct StreamingView: View {
                                 value: status.dashNavSettings.voiceEnabled
                                     ? status.dashNavSettings.voiceLanguage.label : "Voice off")
                 }
+                if ScreenShare.isSupported {
+                    NavigationLink {
+                        ScreenShareView()
+                    } label: {
+                        categoryRow("Screen share", icon: "rectangle.on.rectangle",
+                                    value: status.screenShare.state == .on ? "On" : "Off")
+                    }
+                }
             }
 
             // Apple / Google (#316). Google needs TripperDash++ Pro: without
@@ -781,7 +789,7 @@ enum WhatsNew {
     /// Minor version the text below describes. A sheet whose text is for
     /// another version never shows (`test_whats_new.py` pins this to the
     /// app's marketing version, so a new minor release must update it).
-    nonisolated static let version = "2.0"
+    nonisolated static let version = "2.1"
     private static let seenKey = "whatsNew.lastSeen"
     /// Set once in `App.init` (before this launch can save a bike or a
     /// setting), cleared when the sheet is shown, or deferred to the next
@@ -822,12 +830,12 @@ struct WhatsNewView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let items: [(icon: String, title: String, text: String)] = [
-        ("map", "Google Maps",
-         "With TripperDash++ Pro, pick Google under Maps in Settings: search, routes, turn-by-turn and the maps in the app come from Google Maps. The dash map stays OpenStreetMap."),
-        ("motorcycle", "Motorcycle routes",
-         "Where Google Maps offers two-wheeler routes, for example in India, routes are planned for a motorcycle. Up to three alternatives, with traffic."),
-        ("arrow.triangle.turn.up.right.diamond", "Turn-by-turn from Google",
-         "Google reroutes you when you leave the route. The dash and the voice work as before, in your language."),
+        ("rectangle.on.rectangle", "Another app on the dash",
+         "With iOS 27 or later: tap Share the screen during a ride, or open Settings → Screen share, then open the app. The iPhone has to stay unlocked with its screen on."),
+        ("crop", "Pick the part you need",
+         "Place a frame over the part of the screen the dash should show, separately for the iPhone held upright and sideways."),
+        ("map", "The map comes back by itself",
+         "Lock the iPhone, stop sharing or return to TripperDash++ and the dash shows the map again. Navigation and voice keep running."),
     ]
 
     var body: some View {
