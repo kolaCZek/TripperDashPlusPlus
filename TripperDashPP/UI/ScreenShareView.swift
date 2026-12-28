@@ -35,7 +35,7 @@ struct ScreenShareView: View {
                     Text(problem).font(.footnote).foregroundStyle(.orange)
                 }
             } footer: {
-                Text("Shows another app on the dash. Start sharing, then open the app. Keep the iPhone unlocked with its screen on: once it locks, or when you come back here, the dash shows the map again. Everything in the chosen part is visible on the dash, notifications included.")
+                Text("Shows another app on the dash, for example Waze. Start sharing, tap Share Entire Screen when iOS asks, then open the app. iOS says the screen will be recorded, but TripperDash++ only shows it on the dash and saves nothing.\n\nKeep the iPhone unlocked with its screen on: once it locks, or when you come back here, the dash shows the map again. Everything in the chosen part is visible on the dash, notifications included. Do Not Disturb keeps those away.")
             }
 
             Section {
