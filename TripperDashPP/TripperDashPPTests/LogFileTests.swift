@@ -50,6 +50,7 @@ struct LogFileTests {
         for i in 0..<300 { log.add("[A] line \(i).") }
         let all = try text(log)
         #expect(all.utf8.count <= 4_000)
+        #expect(all.hasPrefix("TripperDash++ "))   // still says which version
         #expect(all.contains("line 299.") && all.contains("line 260.") && !all.contains("line 5."))
     }
 

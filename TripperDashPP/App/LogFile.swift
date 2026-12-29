@@ -82,7 +82,7 @@ nonisolated final class LogFile: @unchecked Sendable {
     private let time = DateFormatter()
     private var handle: FileHandle?
     private var bytes = 0
-    private var started = false
+    private var launched: Date?
     private var stopped = false
 
     private var current: URL { folder.appending(path: "log.txt") }
@@ -100,8 +100,8 @@ nonisolated final class LogFile: @unchecked Sendable {
         let now = Date()
         queue.async { [self] in
             guard !stopped else { return }
-            if !started {
-                started = true
+            if launched == nil {
+                launched = now
                 write("\n\(Self.header(now))\n")
             }
             write("\(time.string(from: now)) \(line)\n")
@@ -116,8 +116,9 @@ nonisolated final class LogFile: @unchecked Sendable {
             stamp.dateFormat = "yyyy-MM-dd-HHmm"
             let url = FileManager.default.temporaryDirectory
                 .appending(path: "TripperDashPP-log-\(stamp.string(from: Date())).txt")
-            let old = (try? Data(contentsOf: older)) ?? Data()
-            try (old + Data(contentsOf: current)).write(to: url, options: .atomic)
+            let kept = [older, current].compactMap { try? Data(contentsOf: $0) }
+            guard !kept.isEmpty else { throw CocoaError(.fileNoSuchFile) }
+            try Data(kept.joined()).write(to: url, options: .atomic)
             return url
         }
     }
@@ -140,6 +141,10 @@ nonisolated final class LogFile: @unchecked Sendable {
             try? FileManager.default.removeItem(at: older)
             try? FileManager.default.moveItem(at: current, to: older)
             open()
+            // The one from the launch is gone after two of these.
+            let head = Data("\(Self.header(launched ?? Date()))\n".utf8)
+            try? handle?.write(contentsOf: head)
+            bytes += head.count
         }
         try? handle?.write(contentsOf: data)
         bytes += data.count
