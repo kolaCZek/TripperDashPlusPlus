@@ -65,6 +65,7 @@ final class ActiveNavigator {
     private var googleRouteEpoch = 0
     /// The current Google leg's line.
     private var googleRouteLine: MKPolyline?
+    @ObservationIgnored private var googleLineCheck = GoogleLineCheck()
     /// A ride with no route to guide on for now: Google can't start the leg
     /// without signal, or Apple is being asked in its place. The dash shows
     /// "recalculating" instead of "straight, 0 m".
@@ -1055,6 +1056,7 @@ final class ActiveNavigator {
         self.activeRoute = nil
         self.destination = destination
         self.googleRouteLine = MKPolyline(coordinates: route.coordinates, count: route.coordinates.count)
+        self.googleLineCheck = GoogleLineCheck()
         self.lastSegmentIndex = 0
         self.isOffRoute = false
         self.isRerouting = false
@@ -1319,8 +1321,13 @@ final class ActiveNavigator {
             // Google guides: only the rider's place on the line (route
             // ahead, maneuver node) is still ours.
             guard let line = googleRouteLine else { return }
-            lastSegmentIndex = PolylineMath.nearestSegment(on: line, from: lastSegmentIndex, to: coord,
-                                                           preferContinuity: true, course: freshCourse).segmentIndex
+            let near = PolylineMath.nearestSegment(on: line, from: lastSegmentIndex, to: coord,
+                                                   preferContinuity: true, course: freshCourse)
+            lastSegmentIndex = near.segmentIndex
+            if googleLineCheck.isDue(meters: near.distanceMeters, rerouting: isRerouting,
+                                     now: ProcessInfo.processInfo.systemUptime) {
+                googleGuidance?.readLineAgain(rider: coord, meters: near.distanceMeters)
+            }
             return
         }
         // Between Google and Apple: no line, but the ride goes on.
@@ -2222,6 +2229,29 @@ struct GoogleStepState: Equatable {
     }
 }
 
+/// Google mode: when the rider is off the drawn line although the SDK isn't
+/// rerouting, so the line is worth reading from it again. The SDK judges by
+/// its own route, not by our line. Pure, so it is tested without the SDK.
+nonisolated struct GoogleLineCheck {
+    /// The same corridor as for Apple's off-route.
+    static let offMeters: CLLocationDistance = 60
+    static let confirmSeconds: TimeInterval = 3
+    /// Each new line re-bakes its map tiles.
+    static let againSeconds: TimeInterval = 15
+
+    private var offSince: TimeInterval?
+    private var lastRead = -TimeInterval.infinity
+
+    mutating func isDue(meters: CLLocationDistance, rerouting: Bool, now: TimeInterval) -> Bool {
+        guard meters > Self.offMeters, !rerouting else { offSince = nil; return false }
+        let since = offSince ?? now
+        offSince = since
+        guard now - since >= Self.confirmSeconds, now - lastRead >= Self.againSeconds else { return false }
+        lastRead = now
+        return true
+    }
+}
+
 extension ActiveNavigator {
     /// A turn-by-turn update from the SDK. While it reroutes, the last
     /// maneuver stays and `isRerouting` puts the dash on its
@@ -2303,8 +2333,11 @@ extension ActiveNavigator {
             refreshAlternatives()
         }
         refreshOverviewCaches()
+        // How far the line is from the rider: the SDK's turns can be right
+        // while the line is another road's.
+        let meters = currentCoordinate.map { Int(PolylineMath.nearestSegment(on: line, from: 0, to: $0).distanceMeters) } ?? -1
+        log.info("Google \(isReroute ? "reroute" : "route", privacy: .public) — \(coords.count) points, \(meters) m from the rider")
         guard isReroute else { return }
-        log.info("Google reroute — \(coords.count) points")
         await onActiveRouteChanged?(line)
     }
 

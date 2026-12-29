@@ -13,6 +13,7 @@
 
 import CoreLocation
 import GoogleNavigation
+import MapKit
 import os
 
 @MainActor
@@ -275,10 +276,29 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
         }
     }
 
+    private static func coordinates(_ path: GMSPath) -> [CLLocationCoordinate2D] {
+        (0..<path.count()).map { path.coordinate(at: $0) }
+    }
+
+    /// The rider is `meters` off the drawn line and the SDK isn't rerouting:
+    /// take the line as the SDK has it now, if that one is where the rider
+    /// is. Reads what is on the phone: no request, nothing charged.
+    func readLineAgain(rider: CLLocationCoordinate2D, meters: CLLocationDistance) {
+        guard isGuiding, isAnswered, !isPaused, let path = session?.navigator?.currentRouteLeg?.path else { return }
+        let coords = Self.coordinates(path)
+        guard coords.count > 1 else { return }
+        let line = MKPolyline(coordinates: coords, count: coords.count)
+        let now = PolylineMath.nearestSegment(on: line, from: 0, to: rider).distanceMeters
+        let isTaken = now <= GoogleLineCheck.offMeters
+        log.info("line \(Int(meters)) m from the rider, the SDK's \(Int(now)) m (\(coords.count) points), taken=\(isTaken)")
+        guard isTaken else { return }
+        Task { await navigator?.googleRouteChanged(coords, isReroute: true) }
+    }
+
     nonisolated func navigatorDidChangeRoute(_ navigator: GMSNavigator) {
         MainActor.assumeIsolated {
             guard !self.isPaused, let path = navigator.currentRouteLeg?.path else { return }   // cleared, not changed
-            let coords = (0..<path.count()).map { path.coordinate(at: $0) }
+            let coords = Self.coordinates(path)
             // The route we asked for with a token is the one the plan already
             // shows; without one (skipped stop, retry) it's new geometry.
             let first = self.awaitingFirstRoute && self.pending?.token != nil
