@@ -281,18 +281,17 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
     }
 
     /// The rider is `meters` off the drawn line and the SDK isn't rerouting:
-    /// take the line as the SDK has it now, if that one is where the rider
+    /// the line as the SDK has it now, nil unless that one is where the rider
     /// is. Reads what is on the phone: no request, nothing charged.
-    func readLineAgain(rider: CLLocationCoordinate2D, meters: CLLocationDistance) {
-        guard isGuiding, isAnswered, !isPaused, let path = session?.navigator?.currentRouteLeg?.path else { return }
+    func readLineAgain(rider: CLLocationCoordinate2D, meters: CLLocationDistance) -> [CLLocationCoordinate2D]? {
+        guard isGuiding, isAnswered, !isPaused, let path = session?.navigator?.currentRouteLeg?.path else { return nil }
         let coords = Self.coordinates(path)
-        guard coords.count > 1 else { return }
+        guard coords.count > 1 else { return nil }
         let line = MKPolyline(coordinates: coords, count: coords.count)
         let now = PolylineMath.nearestSegment(on: line, from: 0, to: rider).distanceMeters
         let isTaken = now <= GoogleLineCheck.offMeters
-        log.info("line \(Int(meters)) m from the rider, the SDK's \(Int(now)) m (\(coords.count) points), taken=\(isTaken)")
-        guard isTaken else { return }
-        Task { await navigator?.googleRouteChanged(coords, isReroute: true) }
+        log.info("read again: line \(Int(meters)) m from the rider, the SDK's \(Int(now)) m (\(coords.count) points), taken=\(isTaken)")
+        return isTaken ? coords : nil
     }
 
     nonisolated func navigatorDidChangeRoute(_ navigator: GMSNavigator) {

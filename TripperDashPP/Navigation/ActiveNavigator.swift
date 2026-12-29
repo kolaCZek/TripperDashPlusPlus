@@ -1325,8 +1325,10 @@ final class ActiveNavigator {
                                                    preferContinuity: true, course: freshCourse)
             lastSegmentIndex = near.segmentIndex
             if googleLineCheck.isDue(meters: near.distanceMeters, rerouting: isRerouting,
-                                     now: ProcessInfo.processInfo.systemUptime) {
-                googleGuidance?.readLineAgain(rider: coord, meters: near.distanceMeters)
+                                     now: ProcessInfo.processInfo.systemUptime),
+               let coords = googleGuidance?.readLineAgain(rider: coord, meters: near.distanceMeters) {
+                routeRecalculations += 1   // another road: ends an average-speed section
+                await googleRouteChanged(coords, isReroute: true)
             }
             return
         }
@@ -2325,7 +2327,12 @@ extension ActiveNavigator {
         let line = MKPolyline(coordinates: coords, count: coords.count)
         googleRouteLine = line
         googleRouteEpoch += 1
-        lastSegmentIndex = 0
+        // A line read again can start behind the rider. The near stretch wins,
+        // not a way back past them further on.
+        let near = currentCoordinate.map {
+            PolylineMath.nearestSegment(on: line, from: 0, to: $0, preferContinuity: true, course: freshCourse)
+        }
+        lastSegmentIndex = near?.segmentIndex ?? 0
         if isReroute, let plan, plan.legs.indices.contains(currentLegIndex) {
             // As for Apple: the plan's leg follows the new road BEFORE the
             // hook rebuilds the trip line from the plan.
@@ -2335,8 +2342,8 @@ extension ActiveNavigator {
         refreshOverviewCaches()
         // How far the line is from the rider: the SDK's turns can be right
         // while the line is another road's.
-        let meters = currentCoordinate.map { Int(PolylineMath.nearestSegment(on: line, from: 0, to: $0).distanceMeters) } ?? -1
-        log.info("Google \(isReroute ? "reroute" : "route", privacy: .public) — \(coords.count) points, \(meters) m from the rider")
+        let meters = near.map { Int($0.distanceMeters) } ?? -1
+        log.info("Google \(isReroute ? "new line" : "route", privacy: .public) — \(coords.count) points, \(meters) m from the rider")
         guard isReroute else { return }
         await onActiveRouteChanged?(line)
     }
