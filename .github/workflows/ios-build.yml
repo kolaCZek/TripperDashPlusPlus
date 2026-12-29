@@ -1,6 +1,6 @@
 name: iOS build
 
-# Build + unit-test sanity check on every push. The app is a
+# Build + unit-test sanity check. The app is a
 # UIKit/MapKit/VideoToolbox iOS target, so it must build on a macOS runner
 # with Xcode — it cannot be built on Linux. No code signing (simulator).
 #
@@ -10,19 +10,26 @@ name: iOS build
 # (a generic destination builds but cannot `test`), so we resolve one
 # available iPhone simulator and run `xcodebuild test` against it.
 #
-# Only `push` is wired up (not `pull_request`): a push run's check is
-# attached to the head commit, so it already surfaces on any PR for that
-# commit — adding a pull_request trigger would just double-run the same
-# SHA and burn macOS minutes.
+# A draft PR isn't built: macOS runners can take an hour to start, and a PR
+# gets many pushes before it is done. "Ready for review" starts the build, and
+# so does every push after it. To build a draft or a branch without a PR:
+#   gh workflow run ios-build.yml --ref <branch>
+# Pushes to a branch run nothing by themselves, or a PR would be built twice.
 
 on:
   push:
+    branches: [main, "release/**"]
+    tags: ["**"]
     # Website and docs changes can't break the app: no macOS build for them.
     # (No Swift test reads these files; the fake_dash pytest has its own filter.)
-    paths-ignore:
+    paths-ignore: &no-app-code
       - "website/**"
       - "docs/**"
       - "**/*.md"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: *no-app-code
+  workflow_dispatch:
 
 concurrency:
   group: ios-build-${{ github.ref }}
@@ -31,6 +38,7 @@ concurrency:
 jobs:
   build:
     name: xcodebuild test (iOS Simulator)
+    if: ${{ !github.event.pull_request.draft }}
     # Xcode 27: without the iOS 27 SDK the screen share isn't built.
     runs-on: xcode-27
     timeout-minutes: 45

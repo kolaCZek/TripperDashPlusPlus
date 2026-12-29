@@ -258,5 +258,5 @@ Maps can't route (dirt, off-road):
   reroute and ETA. Follow track draws the exact line but has no turns.
 - **Build verification** — the Python mirror suite pins the logic; the
   app itself is built and unit-tested by `xcodebuild test` in
-  `.github/workflows/ios-build.yml` on every push except website-, docs-
-  and Markdown-only ones.
+  `.github/workflows/ios-build.yml` on every PR that is not a draft,
+  except website-, docs- and Markdown-only ones.
