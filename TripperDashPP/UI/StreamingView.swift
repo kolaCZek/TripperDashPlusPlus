@@ -10,8 +10,6 @@
 //
 
 import CoreLocation
-import OSLog
-import StoreKit
 import SwiftUI
 
 struct StreamingView: View {
@@ -24,7 +22,8 @@ struct StreamingView: View {
     /// The bike whose name the edit sheet is changing (swipe → Edit).
     @State private var editingBike: SavedBike?
 
-    /// Debug and TestFlight builds only, see `LogExportSection.isAvailable`.
+    /// Debug and TestFlight builds only. Unknown (no answer from StoreKit) =
+    /// hidden, asked again the next time Settings opens.
     @State private var canExportLog = false
 
     /// Allow connecting/editing the garage only when we're not actively
@@ -239,7 +238,7 @@ struct StreamingView: View {
             }
         }
         .navigationTitle("Settings")
-        .task { canExportLog = await LogExportSection.isAvailable() }
+        .task { canExportLog = await GoogleMaps.isAppStoreBuild() == false }
         .sheet(isPresented: $showPaywall) { ProPaywall() }
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAddBike) {
@@ -674,38 +673,12 @@ private struct MapCacheSection: View {
     }
 }
 
-/// "Export log" (Debug and TestFlight builds only): the app's own log lines (every subsystem starting
-/// with `eu.kolaczek`, info level and up) since this launch, as a text file for
-/// the share sheet — so a rider can send a field log without a Mac.
-/// iOS only lets an app read its current process's entries, so this must
-/// be done before the app is quit or killed. `OSLogPreferences` in
-/// Info.plist persists the info level, so a long ride isn't rolled out of
-/// the memory buffer.
+/// "Export log" (Debug and TestFlight builds only): `LogFile` through the share
+/// sheet, so a rider can send a field log without a Mac.
 private struct LogExportSection: View {
     @State private var exportURL: URL?
     @State private var isPreparing = false
     @State private var failed = false
-
-    /// Debug build, or a build that StoreKit says isn't from the App Store
-    /// (TestFlight and App Review = `.sandbox`; a development-signed build =
-    /// `.sandbox`, or `.xcode` with a StoreKit config). No answer (no App
-    /// Store account, offline first launch) = hidden; `.task` asks again the
-    /// next time Settings opens. The StoreKit check is its own function so
-    /// it compiles in Debug too (CI builds Debug only) without a "will never
-    /// be executed" warning there.
-    nonisolated static func isAvailable() async -> Bool {
-        #if DEBUG
-        return true
-        #else
-        return await isNotAppStoreBuild()
-        #endif
-    }
-
-    nonisolated private static func isNotAppStoreBuild() async -> Bool {
-        // Unverified payload is fine: it only shows a button.
-        guard let result = try? await AppTransaction.shared else { return false }
-        return result.unsafePayloadValue.environment != .production
-    }
 
     var body: some View {
         Section {
@@ -722,7 +695,6 @@ private struct LogExportSection: View {
                         isPreparing = false
                     }
                 } label: {
-                    // Reading a long ride's log takes a while: show it's working.
                     Label {
                         Text(isPreparing ? "Preparing log…" : "Export log")
                     } icon: {
@@ -736,41 +708,13 @@ private struct LogExportSection: View {
         } footer: {
             Text(failed
                  ? "Couldn't read the log."
-                 : "Everything the app logged since it was last launched, including destination and street names and Wi-Fi network names. Export it before you close the app.")
+                 : "What the app logged in the last hours of riding, also before a restart or a crash. It includes destination and street names and Wi-Fi network names.")
         }
     }
 
-    /// Reads and formats off main: a ride's worth of entries takes a while.
+    /// Off main: waits for lines still being written.
     @concurrent nonisolated private static func writeLog() async -> URL? {
-        do {
-            let store = try OSLogStore(scope: .currentProcessIdentifier)
-            let fmt = DateFormatter()
-            fmt.locale = Locale(identifier: "en_US_POSIX")
-            fmt.dateFormat = "HH:mm:ss.SSS"
-            var text = ""
-            var read = 0
-            // Filtered here, not with an NSPredicate: iOS's OSLogStore doesn't
-            // reliably honour a subsystem predicate (FB8518539) and returned
-            // nothing at all, so the export was an empty file.
-            for case let entry as OSLogEntryLog in try store.getEntries() {
-                read += 1
-                guard entry.subsystem.hasPrefix("eu.kolaczek") else { continue }
-                text += "\(fmt.string(from: entry.date)) [\(entry.category)] \(entry.composedMessage)\n"
-            }
-            // Never an empty file again: if it's short, this says whether iOS
-            // gave us nothing or none of it was ours.
-            let info = Bundle.main.infoDictionary
-            text = "TripperDash++ \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?")), "
-                + "iOS \(ProcessInfo.processInfo.operatingSystemVersionString), "
-                + "\(read) log entries read\n" + text
-            fmt.dateFormat = "yyyy-MM-dd-HHmm"
-            let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent("TripperDashPP-log-\(fmt.string(from: Date())).txt")
-            try Data(text.utf8).write(to: url, options: .atomic)
-            return url
-        } catch {
-            return nil
-        }
+        try? LogFile.shared.export()
     }
 }
 

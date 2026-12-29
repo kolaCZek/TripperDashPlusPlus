@@ -56,14 +56,27 @@ struct ReconnectBudgetTests {
 
 struct EncoderRecoveryTests {
 
-    @Test func noSessionIsRetriedOncePerSecondWhileWanted() {
+    @Test func noSessionIsRetriedEveryFrameThenOncePerSecond() {
         var r = EncoderRecovery(wanted: true)
         var tries: [Double] = []
         for k in 0..<20 {   // 5 s at 4 fps, iOS refuses every session
             let now = 100 + Double(k) / 4
             if r.shouldRebuild(hasSession: false, sessionDied: false, fps: 4, now: now) { tries.append(now) }
         }
-        #expect(tries == [100, 101, 102, 103, 104])
+        #expect(tries == [100, 100.25, 100.5, 100.75, 101, 101.25, 101.5, 101.75, 102.75, 103.75, 104.75])
+    }
+
+    @Test func aSecondDeadSessionIsReplacedOnTheNextFrame() {
+        var r = EncoderRecovery(wanted: true)
+        let first = r.shouldRebuild(hasSession: true, sessionDied: true, fps: 4, now: 100)
+        let sameFrame = r.shouldRebuild(hasSession: false, sessionDied: false, fps: 4, now: 100.01)
+        let nextFrame = r.shouldRebuild(hasSession: false, sessionDied: false, fps: 4, now: 100.25)
+        #expect(first && !sameFrame && nextFrame)
+        // A picture starts the eager time anew.
+        _ = r.frameEncoded()
+        let later = r.shouldRebuild(hasSession: true, sessionDied: true, fps: 4, now: 500)
+        let afterLater = r.shouldRebuild(hasSession: true, sessionDied: true, fps: 4, now: 500.25)
+        #expect(later && afterLater)
     }
 
     @Test func aStoppedStreamNeverRebuilds() {

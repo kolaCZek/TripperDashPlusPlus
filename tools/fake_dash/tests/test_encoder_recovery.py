@@ -29,11 +29,18 @@ def test_the_encoder_asks_encoder_recovery():
     src = _src("Stream/H264Encoder.swift")
     enc = decl_body(src, "func encode(pixelBuffer: CVPixelBuffer")
     assert enc.index("rebuildIfDue(sessionDied: false)") < enc.index("guard let session else { return }")
-    failed = enc[enc.index("if status != noErr {"):]
-    assert "noteFailedFrame(status)" in failed
+    # A dead session is replaced at once and the same frame goes to the new one.
+    assert enc.index("guard submit(") < enc.index("rebuildIfDue(sessionDied: true)") < enc.index("to: fresh)")
+    failed = decl_body(src, "private func submit(")
+    assert "if status != noErr { noteFailedFrame(status) }" in failed
     # SDK names, not numbers: the old literal for a malfunction was another error's.
     assert "status == kVTInvalidSessionErr || status == kVTVideoEncoderMalfunctionErr" in failed
     assert not re.search(r"-1\d{4}\b", src)
+
+    # iOS can hand out a session that is already dead: that is a failed build,
+    # retried on the next frame, not a session to wait a second of frames on.
+    create = decl_body(src, "private func createSession(")
+    assert create.index("if s == kVTInvalidSessionErr {") < create.index("self.session = session")
 
     # Errors that only the callback sees count too, also with the "dropped" flag.
     cb = decl_body(src, "private func handleEncoded(")

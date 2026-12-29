@@ -216,7 +216,8 @@
 
 	<!-- Info-level lines ("Baked batch", "Speed-limit grid", heartbeat,
 	     reroutes) otherwise live only in a memory ring buffer and roll out
-	     during a long ride before Settings → Export log reads them.
+	     during a long ride before `log collect` or a sysdiagnose reads them
+	     (Settings → Export log has its own file, LogFile.swift).
 	     Debug (per-tile fetch spam) stays off. See os_log(5). -->
 	<key>OSLogPreferences</key>
 	<dict>
