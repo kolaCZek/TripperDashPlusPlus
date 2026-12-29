@@ -22,9 +22,10 @@
 //
 //  Lifecycle is tied to streaming, not to having a route: when the
 //  rider isn't navigating but we're still streaming the map (e.g.
-//  free ride), the loop sends only the route-card keep-alive (no
-//  active-nav packet), refreshes the speed-limit sign config and
-//  speaks the speed-limit warning; the RTP streamer's per-frame
+//  free ride), the loop sends the route-card keep-alive and an
+//  active-nav packet with the maneuver hidden (`sendNoManeuver`),
+//  refreshes the speed-limit sign config and speaks the speed-limit
+//  warning; the RTP streamer's per-frame
 //  `sendProjectionFrame` keeps the dash's projection latch open.
 //
 //  All actor isolation: @MainActor. `ActiveNavigator` and `BikeLink`
@@ -242,9 +243,7 @@ final class ActiveNavLoop {
         // navigation (AppStatus.startFreeRide), there is no maneuver to
         // show. The dash keeps its projection latch open purely from the
         // RTP streamer's per-frame `sendProjectionFrame`, so the map keeps
-        // flowing — we just must NOT push an active-nav bubble packet
-        // (that would draw a bogus "straight ahead, 0 m" turn card on the
-        // dash) and must clear any stale video overlay so the composited
+        // flowing — we must clear any stale video overlay so the composited
         // frame is a clean map. Speed-limit config is still refreshed so
         // the limit sign keeps tracking the rider's settings.
         guard nav.isNavigating else {
@@ -270,6 +269,7 @@ final class ActiveNavLoop {
                 imperial: settings.units == .imperial
             )
             emitSpeedLimitVoice()
+            await bikeLink.sendNoManeuver()   // last: a navigation can start during the await
             return
         }
 

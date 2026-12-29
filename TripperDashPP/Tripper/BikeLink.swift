@@ -687,6 +687,21 @@ final class BikeLink {
         try? await s.send(pkt)
     }
 
+    /// Free ride, ~1 Hz: active-nav data with the bubble hidden. In ride logs
+    /// the dash sent the map's joystick codes (zoom) all through a
+    /// navigation, but in a free ride, where it got no active-nav data, only
+    /// for the first seconds after one (#358).
+    /// ponytail: that this keeps the codes coming, and that the dash shows
+    /// neither a distance nor an old ETA with it, is for a real dash to confirm.
+    func sendNoManeuver() async {
+        await sendActiveNav(
+            primaryManeuver: K1GPacket.noSecondaryManeuver, primaryDistanceMeters: 0, primaryUnit: 0x30,
+            totalDistanceMeters: 0, totalDistanceUnit: 0x30, useCommaDecimal: false, decimalFmtOn: false,
+            roadName: "Free ride",   // over the last navigation's "12 min to …"
+            eta: nil, is24Hour: true, remainingSeconds: nil
+        )
+    }
+
     // MARK: - Call-state notification
     //
     // Push the phone's current call state to the dash so it shows the OEM

@@ -269,6 +269,22 @@ def test_swift_lookahead_has_hysteresis() -> None:
     assert "lookaheadShownFor = nil" in free
 
 
+def test_free_ride_sends_nav_data_with_the_bubble_hidden() -> None:
+    """#358: without active-nav data the dash stops sending the zoom presses.
+    0x5A..0xFF hide the bubble (docs/maneuver-glyphs), so no false arrow."""
+    import pathlib
+    app = pathlib.Path(__file__).resolve().parents[3] / "TripperDashPP"
+    loop = (app / "Navigation" / "ActiveNavLoop.swift").read_text(encoding="utf-8")
+    free = loop[loop.index("guard nav.isNavigating else {"):]
+    free = free[:free.index("            return\n")]
+    assert free.rstrip().splitlines()[-1].strip().startswith("await bikeLink.sendNoManeuver()")
+    link = (app / "Tripper" / "BikeLink.swift").read_text(encoding="utf-8")
+    body = link[link.index("func sendNoManeuver() async {"):]
+    body = body[:body.index("\n    }\n")]
+    assert "primaryManeuver: K1GPacket.noSecondaryManeuver" in body
+    assert "eta: nil" in body and "remainingSeconds: nil" in body
+
+
 def test_lookahead_default_threshold_is_300m() -> None:
     """Document the default. Driven by DashNavSettings — if this
     breaks, the persisted-defaults migration in load() needs a look."""
