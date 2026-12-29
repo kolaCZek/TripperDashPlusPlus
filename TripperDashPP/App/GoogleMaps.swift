@@ -106,7 +106,7 @@ enum GoogleMaps {
     }
 
     /// nil = unknown: Google stays off rather than spend the wrong key.
-    nonisolated private static func isAppStoreBuild() async -> Bool? {
+    nonisolated static func isAppStoreBuild() async -> Bool? {
         #if DEBUG
         return false
         #else

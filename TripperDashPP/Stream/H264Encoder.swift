@@ -65,11 +65,16 @@ nonisolated struct EncodedNAL: @unchecked Sendable {
 
 /// When the encoder needs a new `VTCompressionSession`: whenever a wanted
 /// stream has none, the session died, or a second's worth of frames in a
-/// row failed. At most one try a second, for as long as the stream is
-/// wanted: iOS can refuse a new session right when it takes the old one away
-/// (screen lock), and giving up then froze the dash picture for the ride.
+/// row failed. iOS takes the session away when the rider switches apps and can
+/// hand out a dead one in its place, so every frame tries again for
+/// `eagerSeconds`: one try a second left the dash picture still for 1.8 s.
+/// Then once a second for as long as the stream is wanted: giving up froze the
+/// dash picture for the ride (screen lock).
 nonisolated struct EncoderRecovery {
     static let retrySeconds: TimeInterval = 1
+    static let eagerSeconds: TimeInterval = 2
+    /// Shorter than a frame, so each frame gets a try, but only one.
+    static let eagerRetrySeconds: TimeInterval = 0.2
 
     /// From `start()` to `stop()`.
     let wanted: Bool
@@ -78,6 +83,8 @@ nonisolated struct EncoderRecovery {
     /// Those since the last rebuild: a new session gets a second of its own.
     private var failuresSinceTry = 0
     private var lastTry = -TimeInterval.infinity
+    /// First try since the last picture.
+    private var firstTry: TimeInterval?
 
     init(wanted: Bool) { self.wanted = wanted }
 
@@ -90,15 +97,17 @@ nonisolated struct EncoderRecovery {
 
     /// Returns how many frames had failed before this one.
     mutating func frameEncoded() -> Int {
-        defer { (failures, failuresSinceTry) = (0, 0) }
+        defer { (failures, failuresSinceTry, firstTry) = (0, 0, nil) }
         return failures
     }
 
     /// True = try now (counts as the try).
     mutating func shouldRebuild(hasSession: Bool, sessionDied: Bool, fps: Int, now: TimeInterval) -> Bool {
+        let eager = now - (firstTry ?? now) < Self.eagerSeconds
         guard wanted, !hasSession || sessionDied || failuresSinceTry >= fps,
-              now - lastTry >= Self.retrySeconds else { return false }
+              now - lastTry >= (eager ? Self.eagerRetrySeconds : Self.retrySeconds) else { return false }
         lastTry = now
+        firstTry = firstTry ?? now
         failuresSinceTry = 0
         return true
     }
@@ -192,7 +201,6 @@ final class H264Encoder {
         guard status == noErr, let session = s else {
             throw EncoderError.sessionCreateFailed(status)
         }
-        self.session = session
 
         // Property bag — baseline profile, no frame delay, average bitrate capped by DataRateLimits.
         let props: [(CFString, CFTypeRef)] = [
@@ -218,10 +226,16 @@ final class H264Encoder {
         for (key, value) in props {
             let s = VTSessionSetProperty(session, key: key, value: value)
             if s != noErr {
+                // Dead on arrival: no use for a frame.
+                if s == kVTInvalidSessionErr {
+                    VTCompressionSessionInvalidate(session)
+                    throw EncoderError.sessionCreateFailed(s)
+                }
                 log.warning("VTSessionSetProperty \(key as String, privacy: .public) failed: \(s)")
             }
         }
         VTCompressionSessionPrepareToEncodeFrames(session)
+        self.session = session
         // A new session has new SPS/PPS: start it with an IDR, which
         // carries them.
         pendingForceKeyframe = true
@@ -248,7 +262,7 @@ final class H264Encoder {
         } catch {
             failedBuilds += 1
             if failedBuilds == 1 {
-                log.error("H264Encoder session build failed, retrying every second: \(String(describing: error), privacy: .public)")
+                log.error("H264Encoder session build failed, retrying: \(String(describing: error), privacy: .public)")
             }
         }
     }
@@ -273,6 +287,17 @@ final class H264Encoder {
     func encode(pixelBuffer: CVPixelBuffer, presentationTime: CMTime) {
         rebuildIfDue(sessionDied: false)
         guard let session else { return }
+        guard submit(pixelBuffer, presentationTime, to: session) else { return }
+        // Dead for good: a new session now, not after a second of failed
+        // frames (every other error), and this frame again on it.
+        rebuildIfDue(sessionDied: true)
+        if let fresh = self.session, fresh !== session {
+            _ = submit(pixelBuffer, presentationTime, to: fresh)
+        }
+    }
+
+    /// True = the session is dead.
+    private func submit(_ pixelBuffer: CVPixelBuffer, _ presentationTime: CMTime, to session: VTCompressionSession) -> Bool {
         // The first frame after a session rebuild MUST be an IDR so the
         // dash can resync — same flag is set by createSession() for the
         // initial frame.
@@ -295,14 +320,8 @@ final class H264Encoder {
             self?.handleEncoded(status: status, flags: flags, sampleBuffer: sampleBuffer,
                                 encodeMs: Int((doneAt - submittedAt) * 1000), doneAt: doneAt)
         }
-        if status != noErr {
-            noteFailedFrame(status)
-            // Dead for good: a new session now, not after a second of failed
-            // frames (every other error).
-            if status == kVTInvalidSessionErr || status == kVTVideoEncoderMalfunctionErr {
-                rebuildIfDue(sessionDied: true)
-            }
-        }
+        if status != noErr { noteFailedFrame(status) }
+        return status == kVTInvalidSessionErr || status == kVTVideoEncoderMalfunctionErr
     }
 
     // MARK: - Callback

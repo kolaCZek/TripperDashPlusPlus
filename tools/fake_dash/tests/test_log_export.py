@@ -1,11 +1,9 @@
-"""Settings -> Diagnostics -> Export log (Debug and TestFlight builds only).
+"""Settings -> Export log (Debug and TestFlight builds only).
 
-Field logs could only be read with Console.app on a Mac tethered to the
-phone, so a rider on the road had no way to send one. The app now writes its
-own entries (OSLogStore, current process) to a text file for the share sheet,
-and Info.plist persists the info level for its subsystems so a long ride's
-"Baked batch" / "Speed-limit grid" / heartbeat lines don't roll out of the
-memory buffer first.
+The app keeps its log in a file of its own (`App/LogFile.swift`, behaviour in
+`LogFileTests`): `OSLogStore` came back empty on a device. The system log stays
+as it was, with info persisted for the app's subsystem, for `log collect` on a
+Mac.
 """
 
 from __future__ import annotations
@@ -45,46 +43,38 @@ def test_app_logs_under_one_subsystem():
     assert _subsystems() == {"eu.kolaczek.tripperdashpp"}, _subsystems()
 
 
-def test_export_reads_own_entries_off_main_and_shares_a_file():
+def test_export_shares_the_log_file_and_only_for_testers():
     src = strip_comments((APP / "UI/StreamingView.swift").read_text(encoding="utf-8"))
-    assert "import OSLog" in src
     view = decl_body(src, "struct StreamingView: View")
-    assert "LogExportSection()" in view
     # Never in the App Store: TestFlight and the App Store both ship the
     # Release archive, so a Release build asks StoreKit where it came from.
+    # No answer (nil) hides the button but keeps the log.
     assert re.search(r"if canExportLog \{\s+LogExportSection\(\)\s+\}", view)
-    assert ".task { canExportLog = await LogExportSection.isAvailable() }" in view
+    assert ".task { canExportLog = await GoogleMaps.isAppStoreBuild() == false }" in view
     assert "@State private var canExportLog = false" in view
+    app = strip_comments((APP / "App/TripperDashPPApp.swift").read_text(encoding="utf-8"))
+    assert "if await GoogleMaps.isAppStoreBuild() == true { LogFile.shared.stop() }" in app
+    gate = decl_body(strip_comments((APP / "App/GoogleMaps.swift").read_text(encoding="utf-8")),
+                     "nonisolated static func isAppStoreBuild(")
+    assert "try? await AppTransaction.shared else { return nil }" in gate
+    assert "return result.unsafePayloadValue.environment == .production" in gate
     section = decl_body(src, "private struct LogExportSection: View")
-    gate = decl_body(section, "nonisolated static func isAvailable(")
-    # Debug always shows it; Release asks StoreKit. The StoreKit check is
-    # its own function outside `#if`, so CI's Debug build still compiles it
-    # (and Debug gets no "will never be executed" warning).
-    assert re.search(r"#if DEBUG\s+return true\s+#else\s+return await isNotAppStoreBuild\(\)\s+#endif", gate)
-    store = decl_body(section, "nonisolated private static func isNotAppStoreBuild(")
-    assert "#if" not in section[section.index("func isNotAppStoreBuild("):section.index("var body")]
-    assert "try? await AppTransaction.shared else { return false }" in store
-    assert "return result.unsafePayloadValue.environment != .production" in store
-    scheme = (APP / "TripperDashPP.xcodeproj/xcshareddata/xcschemes/TripperDashPP.xcscheme").read_text()
-    assert re.search(r'<LaunchAction\s+buildConfiguration = "Debug"', scheme)
-    assert re.search(r'<ArchiveAction\s+buildConfiguration = "Release"', scheme)
     assert "ShareLink(item: url)" in section
-    # Feedback while the (slow) read runs, and no second tap.
-    assert 'isPreparing ? "Preparing log…" : "Export log"' in section
-    assert "if isPreparing { ProgressView() }" in section
     assert ".disabled(isPreparing)" in section
-    write = decl_body(section, "@concurrent nonisolated private static func writeLog(")
-    assert "OSLogStore(scope: .currentProcessIdentifier)" in write
-    # No NSPredicate: iOS's OSLogStore mishandles a subsystem predicate
-    # (FB8518539) and the export came out as an empty file. Filtered in
-    # Swift; every app subsystem starts with "eu.kolaczek".
-    assert "NSPredicate" not in write
-    assert "try store.getEntries()" in write
-    assert 'entry.subsystem.hasPrefix("eu.kolaczek")' in write
-    # A header line, so a short export says whether iOS returned anything.
-    assert "log entries read" in write
-    assert "FileManager.default.temporaryDirectory" in write
+    assert "try? LogFile.shared.export()" in decl_body(section, "@concurrent nonisolated private static func writeLog(")
 
+
+def test_every_log_line_goes_to_the_file():
+    # `Logger` in the app target is LogFile.swift's; `os.Logger` by its full
+    # name would skip the file.
+    for f in APP.rglob("*.swift"):
+        if "TripperDashPPTests" in f.parts or f.name == "LogFile.swift":
+            continue
+        assert "os.Logger" not in strip_comments(f.read_text(encoding="utf-8")), f.name
+    own = strip_comments((APP / "App/LogFile.swift").read_text(encoding="utf-8"))
+    assert "LogFile.shared.add(" in decl_body(own, "private func write(_ message: LogMessage")
+    # Writable while the iPhone is locked, which is most of a ride.
+    assert "FileProtectionType.completeUntilFirstUserAuthentication" in own
 
 
 _LOG_CALL = re.compile(r"\b\w*[lL]og\.(info|notice|error|warning|fault|log)\(")
@@ -135,8 +125,7 @@ def test_field_log_has_cellular_radio_and_path_changes():
 
 
 def test_error_and_state_text_survives_a_release_export():
-    # Without a debugger attached, os_log redacts every dynamic string not
-    # marked `.public`, so a TestFlight export would show `<private>` for
+    # `LogMessage` redacts every dynamic string not marked `.public`, so a TestFlight export would show `<private>` for
     # the error text and link state, the lines a field log is read for.
     bad = []
     for f in APP.rglob("*.swift"):

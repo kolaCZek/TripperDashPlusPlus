@@ -14,7 +14,6 @@ import CoreGraphics
 import CoreLocation
 import CoreVideo
 import Foundation
-import OSLog
 @testable import TripperDashPP
 
 @MainActor
