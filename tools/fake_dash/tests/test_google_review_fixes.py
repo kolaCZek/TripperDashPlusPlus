@@ -189,9 +189,14 @@ def test_a_line_away_from_the_rider_is_read_from_the_sdk_again():
     # line was not where the rider went.
     nav = _src("Navigation", "ActiveNavigator.swift")
     ingest = decl_body(nav, "func ingest(fix: Fix)")
-    assert ingest.index("googleLineCheck.isDue(") < ingest.index("googleGuidance?.readLineAgain(")
+    assert "googleLineCheck.isDue(meters: near.distanceMeters, rerouting: isRerouting," in ingest
+    # Installed in the same turn of the main actor: a leg change can't come between.
+    assert ingest.index("googleLineCheck.isDue(") < ingest.index("let coords = googleGuidance?.readLineAgain(") \
+        < ingest.index("await googleRouteChanged(coords, isReroute: true)")
+    changed = decl_body(nav, "func googleRouteChanged(")
+    assert "lastSegmentIndex = near?.segmentIndex ?? 0" in changed   # not its start: it can lie behind the rider
     assert "googleLineCheck = GoogleLineCheck()" in decl_body(nav, "private func seedGoogle(")
     again = decl_body(_src("Navigation", "GoogleGuidance.swift"), "func readLineAgain(")
     assert "guard isGuiding, isAnswered, !isPaused" in again
-    assert again.index("guard isTaken else { return }") < again.index("googleRouteChanged(coords, isReroute: true)")
+    assert "return isTaken ? coords : nil" in again
     assert "setDestinations" not in again   # a new request would be charged
