@@ -23,6 +23,12 @@ struct ScreenShareView: View {
         return share.sideways ? CGSize(width: s.height, height: s.width) : s
     }
 
+    /// The screen in pixels, as held.
+    private var screenPixels: CGSize {
+        let s = UIScreen.main.nativeBounds.size   // always upright
+        return share.sideways ? CGSize(width: s.height, height: s.width) : s
+    }
+
     var body: some View {
         Form {
             Section {
@@ -47,8 +53,12 @@ struct ScreenShareView: View {
                 }
                 ScreenCropEditor(picture: picture, size: screenSize, crop: crop)
                     .frame(maxWidth: .infinity)
-                LabeledContent("Zoom") {
-                    Slider(value: crop.zoom, in: ScreenCrop.zoomRange) { Text("Zoom") }
+                Slider(value: crop.zoom, in: ScreenCrop.zoomRange(for: screenPixels)) {
+                    Text("Zoom")
+                } minimumValueLabel: {
+                    Text("Whole screen").font(.footnote)
+                } maximumValueLabel: {
+                    Text("1:1").font(.footnote)
                 }
                 Button("Reset") { crop.wrappedValue = ScreenCrop() }
                     .disabled(crop.wrappedValue == ScreenCrop())
@@ -60,7 +70,7 @@ struct ScreenShareView: View {
                      : "Choose Upright or Sideways so that your app isn't lying on its side here, then drag the frame. The dash keeps this setting, even when you turn the iPhone."))
             }
 
-            if let part = picture?.cropping(to: crop.wrappedValue.rect(in: screenSize)) {
+            if let part = picture.flatMap({ ScreenFrameJob.dash($0, share.crop) }) {
                 Section("On the dash") {
                     GeometryReader { geo in
                         Image(decorative: part, scale: 1)
@@ -136,16 +146,27 @@ private struct ScreenCropEditor: View {
 
     var body: some View {
         GeometryReader { geo in
-            let shown = geo.size
-            let r = crop.rect(in: shown)
+            // Zoomed out, the frame is larger than the screen: fit both.
+            let screen = CGRect(origin: .zero, size: size), frame = crop.rect(in: size)
+            let all = screen.union(frame)
+            let scale = min(geo.size.width / all.width, geo.size.height / all.height)
+            let fit = CGAffineTransform(scaleX: scale, y: scale).translatedBy(x: -all.minX, y: -all.minY)
+            let s = screen.applying(fit), r = frame.applying(fit)
             ZStack(alignment: .topLeading) {
-                if let picture {
-                    Image(decorative: picture, scale: 1).resizable()
-                } else {
-                    Color(.secondarySystemFill)
+                Color.black   // the bars
+                    .frame(width: r.width, height: r.height)
+                    .offset(x: r.minX, y: r.minY)
+                Group {
+                    if let picture {
+                        Image(decorative: picture, scale: 1).resizable()
+                    } else {
+                        Color(.secondarySystemFill)
+                    }
                 }
+                .frame(width: s.width, height: s.height)
+                .offset(x: s.minX, y: s.minY)
                 // What the dash doesn't get.
-                Path { p in p.addRect(CGRect(origin: .zero, size: shown)); p.addRect(r) }
+                Path { p in p.addRect(s); p.addRect(r.intersection(s)) }
                     .fill(.black.opacity(0.5), style: FillStyle(eoFill: true))
                 // The round glass inside the frame: its corners don't show.
                 DashPreviewPanel.glass
@@ -159,18 +180,20 @@ private struct ScreenCropEditor: View {
                     .frame(width: r.width, height: r.height)
                     .offset(x: r.minX, y: r.minY)
             }
+            .frame(width: all.width * scale, height: all.height * scale, alignment: .topLeading)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
             .highPriorityGesture(DragGesture(minimumDistance: 2)   // over the form's scrolling
                 .onChanged { drag in
                     let from = dragged ?? crop
                     dragged = from
-                    crop = from.moved(by: drag.translation, in: shown)
+                    crop = from.moved(by: CGSize(width: drag.translation.width / scale,
+                                                 height: drag.translation.height / scale), in: size)
                 }
                 .onEnded { _ in dragged = nil })
+            .frame(width: geo.size.width, height: geo.size.height)
         }
-        .aspectRatio(size, contentMode: .fit)
-        .frame(maxHeight: 380)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .frame(height: size.width > size.height ? 200 : 380)
         .accessibilityElement()
         .accessibilityLabel("Part of the screen on the dash")
         .accessibilityValue(size.width > size.height

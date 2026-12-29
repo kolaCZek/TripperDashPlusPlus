@@ -29,12 +29,34 @@ struct ScreenShareTests {
 
     @Test func theCropNeverLeavesTheScreen() {
         for size in [upright, sideways] {
-            for x in [-1.0, 0, 0.3, 1, 2] { for y in [-1.0, 0, 0.7, 1, 2] { for zoom in [0.1, 1, 2.5, 4, 99] {
+            for x in [-1.0, 0, 0.3, 1, 2] { for y in [-1.0, 0, 0.7, 1, 2] { for zoom in [1, 2.5, 4, 99] {
                 let r = ScreenCrop(x: x, y: y, zoom: zoom).rect(in: size)
                 #expect(r.minX >= 0 && r.minY >= 0)
                 #expect(r.maxX <= size.width + 0.001 && r.maxY <= size.height + 0.001)
             } } }
         }
+    }
+
+    @Test func zoomGoesFromTheWholeScreenToOneToOne() {
+        for size in [CGSize(width: 1179, height: 2556), CGSize(width: 2556, height: 1179)] {
+            let range = ScreenCrop.zoomRange(for: size)
+            #expect(range.contains(1))   // the default fills the dash
+            let far = ScreenCrop(x: 0, y: 1, zoom: range.lowerBound).rect(in: size)
+            #expect(far.insetBy(dx: -0.01, dy: -0.01).contains(CGRect(origin: .zero, size: size)))
+            #expect(abs(far.midX - size.width / 2) < 0.01 && abs(far.maxY - size.height) < 0.01)   // no bar at the bottom
+            // All four corners are inside the glass, the top ones at its edge.
+            let scale = 526 / far.width, glass = MapViewSource.visibleCenter
+            for x in [0, size.width] { for y in [0, size.height] {
+                let off = hypot((x - far.minX) * scale - glass.x, (y - far.minY) * scale - glass.y)
+                #expect(off <= MapViewSource.visibleRadius && (y > 0 || off > MapViewSource.visibleRadius - 3))
+            } }
+            #expect(abs(ScreenCrop(zoom: range.upperBound).rect(in: size).width - 526) < 0.01)
+        }
+    }
+
+    @Test func aDragKeepsThePlaceWhereTheWholeScreenIsIn() {
+        let far = ScreenCrop(x: 0.3, y: 0.7, zoom: 0).moved(by: CGSize(width: 50, height: 50), in: sideways)
+        #expect(far.x == 0.3 && far.y == 0.7)
     }
 
     @Test func draggingPastTheEdgeStopsThereAndComesBackAtOnce() {
@@ -131,6 +153,21 @@ struct ScreenShareTests {
         let edge = try rendered(screen, .up, ScreenCrop(y: 0.25))
         #expect(try color(edge, 2, 2) == "blue")
         #expect(try color(edge, 523, 297) == "green")
+    }
+
+    @Test func theWholeScreenHasBlackBars() throws {
+        // 400×1200 in the glass: a column 98×295 px in the middle.
+        let out = try rendered(try banded(400, 1200), .up, ScreenCrop(zoom: 0))
+        #expect(try color(out, 263, 20) == "blue")
+        #expect(try color(out, 263, 280) == "white")
+        #expect(try color(out, 200, 20) == "0,0,0")
+        #expect(try color(out, 325, 280) == "0,0,0")
+        // Sideways, 1200×400: 469×156 px, at the bottom.
+        let wide = try rendered(try banded(400, 1200), .right, ScreenCrop(zoom: 0))
+        #expect(try color(wide, 450, 298) == "blue")
+        #expect(try color(wide, 450, 150) == "blue")
+        #expect(try color(wide, 450, 137) == "0,0,0")
+        #expect(try color(wide, 505, 298) == "0,0,0")
     }
 
     @Test func aPhoneHeldSidewaysIsTurnedTheChosenWay() throws {
