@@ -43,8 +43,13 @@ struct ScreenShareTests {
             #expect(range.contains(1))   // the default fills the dash
             let far = ScreenCrop(x: 0, y: 1, zoom: range.lowerBound).rect(in: size)
             #expect(far.insetBy(dx: -0.01, dy: -0.01).contains(CGRect(origin: .zero, size: size)))
-            #expect(abs(far.width - size.width) < 0.01 || abs(far.height - size.height) < 0.01)   // no larger than needed
-            #expect(abs(far.midX - size.width / 2) < 0.01 && abs(far.maxY - size.height) < 0.01)   // a bar only at the top
+            #expect(abs(far.midX - size.width / 2) < 0.01 && abs(far.maxY - size.height) < 0.01)   // no bar at the bottom
+            // All four corners are inside the glass, the top ones at its edge.
+            let scale = 526 / far.width, glass = MapViewSource.visibleCenter
+            for x in [0, size.width] { for y in [0, size.height] {
+                let off = hypot((x - far.minX) * scale - glass.x, (y - far.minY) * scale - glass.y)
+                #expect(off <= MapViewSource.visibleRadius && (y > 0 || off > MapViewSource.visibleRadius - 3))
+            } }
             #expect(abs(ScreenCrop(zoom: range.upperBound).rect(in: size).width - 526) < 0.01)
         }
     }
@@ -151,17 +156,18 @@ struct ScreenShareTests {
     }
 
     @Test func theWholeScreenHasBlackBars() throws {
-        // 400×1200 on 526×300: a column 100 px wide in the middle.
+        // 400×1200 in the glass: a column 98×295 px in the middle.
         let out = try rendered(try banded(400, 1200), .up, ScreenCrop(zoom: 0))
         #expect(try color(out, 263, 20) == "blue")
         #expect(try color(out, 263, 280) == "white")
         #expect(try color(out, 200, 20) == "0,0,0")
         #expect(try color(out, 325, 280) == "0,0,0")
-        // Sideways, 1200×400: 175 px high, at the bottom.
+        // Sideways, 1200×400: 469×156 px, at the bottom.
         let wide = try rendered(try banded(400, 1200), .right, ScreenCrop(zoom: 0))
-        #expect(try color(wide, 500, 298) == "blue")
-        #expect(try color(wide, 500, 130) == "blue")
-        #expect(try color(wide, 500, 118) == "0,0,0")
+        #expect(try color(wide, 450, 298) == "blue")
+        #expect(try color(wide, 450, 150) == "blue")
+        #expect(try color(wide, 450, 137) == "0,0,0")
+        #expect(try color(wide, 505, 298) == "0,0,0")
     }
 
     @Test func aPhoneHeldSidewaysIsTurnedTheChosenWay() throws {

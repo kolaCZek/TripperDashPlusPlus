@@ -39,14 +39,21 @@ nonisolated struct ScreenCrop: Codable, Equatable, Sendable {
     /// 1 = the largest part that fills the dash.
     var zoom: CGFloat = 1
 
-    /// From the whole screen on the dash, with black bars, to one pixel of the
+    /// From the whole screen inside the dash's round glass to one pixel of the
     /// screen on one of the dash. `screen` in pixels.
     static func zoomRange(for screen: CGSize) -> ClosedRange<CGFloat> {
         wholeScreen(screen)...max(1, min(screen.width, screen.height * aspect) / dashSize.width)
     }
 
+    /// The screen stands on the bottom edge (see `rect`) and its top corners
+    /// touch the glass: with a scale s to the dash,
+    /// (s·width / 2)² + (s·height - below)² = r².
     private static func wholeScreen(_ size: CGSize) -> CGFloat {
-        min(size.width, size.height * aspect) / max(size.width, size.height * aspect)
+        let r = MapViewSource.visibleRadius - 1   // the glass is 1 px off the middle
+        let below = dashSize.height - MapViewSource.visibleCenter.y
+        let a = size.width * size.width / 4 + size.height * size.height, b = size.height * below
+        let s = (b + (b * b + a * (r * r - below * below)).squareRoot()) / a
+        return s * min(size.width, size.height * aspect) / dashSize.width
     }
 
     /// In a screen of `size`, origin top-left. Reaches outside it only where
