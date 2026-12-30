@@ -200,3 +200,9 @@ def test_a_line_away_from_the_rider_is_read_from_the_sdk_again():
     assert "guard isGuiding, isAnswered, !isPaused" in again
     assert "return isTaken ? coords : nil" in again
     assert "setDestinations" not in again   # a new request would be charged
+
+
+def test_the_arrival_log_has_no_coordinates():
+    # The SDK's waypoint title was "lat, lng" of the destination in a field log.
+    arrived = decl_body(_src("Navigation", "GoogleGuidance.swift"), "didArriveAt waypoint: GMSNavigationWaypoint)")
+    assert "log.info(" in arrived and "waypoint." not in arrived
