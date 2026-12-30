@@ -2,7 +2,7 @@
 //  MapLabels.swift
 //  TripperDashPP
 //
-//  Names and road numbers of the Road map style. They are not part of the map
+//  Names and road numbers of the Rider map style. They are not part of the map
 //  bitmap: `MapFrame.drawMapLabels` puts them on the finished frame, upright
 //  whichever way the map is turned.
 //

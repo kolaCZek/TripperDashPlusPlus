@@ -112,58 +112,9 @@ nonisolated struct TileColorTransform: Sendable {
         divisor: 256
     )
 
-    // The other map styles (`MapLook`), same layout. Each is one of the two
-    // above with its saturation and contrast changed, folded into one matrix.
-    // Tuned on rendered frames (`tools/map-style-previews.py`), not on glass.
-
-    /// Saturation 0.75, then contrast 2.2 towards white.
-    static let highContrast = TileColorTransform(
-        matrix: [
-             464,   42,   42,   0,
-              83,  505,   83,   0,
-              16,   16,  438,   0,
-            -307, -307, -307, 256,
-        ],
-        divisor: 256
-    )
-
-    /// `darkInvert`, then saturation 0.55, 1.9 times brighter, black
-    /// lifted a little.
-    static let highContrastDark = TileColorTransform(
-        matrix: [
-             126, -142, -142,   0,
-            -567, -299, -567,   0,
-             -45,  -45,  222,   0,
-             494,  494,  494, 256,
-        ],
-        divisor: 256
-    )
-
-    /// Saturation 0.25, then contrast 1.35.
-    static let muted = TileColorTransform(
-        matrix: [
-             164,   78,   78,   0,
-             152,  239,  152,   0,
-              30,   30,  116,   0,
-             -92,  -92,  -92, 256,
-        ],
-        divisor: 256
-    )
-
-    /// `darkInvert`, then saturation 0.25, a fifth darker, black lifted a
-    /// little.
-    static let mutedDark = TileColorTransform(
-        matrix: [
-              10,  -41,  -41,   0,
-            -203, -151, -203,   0,
-             -12,  -12,   39,   0,
-             215,  215,  215, 256,
-        ],
-        divisor: 256
-    )
-
-    /// `darkInvert`, 0.62 as bright, black lifted a touch: OpenTopoMap's dark houses and contour
-    /// lines would glare at night.
+    /// `darkInvert`, 0.62 as bright, black lifted a touch: OpenTopoMap's dark
+    /// houses and contour lines would glare at night. Tuned on rendered frames
+    /// (`tools/map-style-previews.py`), not on glass.
     static let topoDark = TileColorTransform(
         matrix: [
               91,  -68,  -68,   0,

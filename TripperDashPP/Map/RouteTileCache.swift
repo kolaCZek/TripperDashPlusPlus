@@ -89,7 +89,7 @@ nonisolated struct RouteTile: Sendable {
     /// the composite again once one of them can be had.
     let missing: [TileXY]
     /// Names on this map, drawn over the frame (`MapFrame.drawMapLabels`).
-    /// Only the Road style has them: the other tiles come with theirs.
+    /// Only the Rider style has them: the other tiles come with theirs.
     var labels: [MapLabel] = []
 }
 
@@ -1526,7 +1526,7 @@ final class RouteTileCache {
         // Fetch all gridSide² (25 at gridSide=5) tiles in parallel. Each call
         // hits TileDiskCache first then OSMTileFetcher; misses are
         // rare on a re-bake of familiar territory.
-        // One source tile may cover several shown ones (Road): asked for once.
+        // One source tile may cover several shown ones (Rider): asked for once.
         let shift = z - style.sourceZoom(for: z)
         let shownTiles = (0..<gridSide * gridSide).map { (tx: $0 % gridSide, ty: $0 / gridSide) }
         let sources = Set(shownTiles.map { sourceTile(x: tlx + $0.tx, y: tly + $0.ty, shift: shift) })
@@ -1586,7 +1586,7 @@ final class RouteTileCache {
                       width: CGFloat(side << shift), height: CGFloat(side << shift))
     }
 
-    /// The Road style's tiles, and the names on them.
+    /// The Rider style's tiles, and the names on them.
     nonisolated private static func drawVector(_ tiles: [(tx: Int, ty: Int, data: Data?)], zoom: Int, style: MapStyle,
                                                tlx: Int, tly: Int, offsetX: Double, offsetY: Double, into ctx: CGContext) -> [MapLabel] {
         let z = style.sourceZoom(for: zoom), shift = zoom - z
@@ -1680,11 +1680,11 @@ final class RouteTileCache {
         ctx.interpolationQuality = .none
 
         var labels: [MapLabel] = []
-        if style.look == .road {
+        if style.look == .rider {
             labels = drawVector(tilesData, zoom: z, style: style, tlx: tlx, tly: tly,
                        offsetX: paintOffsetX, offsetY: paintOffsetY, into: ctx)
         }
-        for entry in tilesData where style.look != .road {
+        for entry in tilesData where style.look != .rider {
             guard let data = entry.data else { continue }
             // Decoded-tile cache first: neighbouring composites share
             // most of their source tiles, so most lookups are hits.
@@ -1734,7 +1734,7 @@ final class RouteTileCache {
         // wash out in the dash's 4:2:0 H.264); before the invert it would
         // brighten the dark map 1.5× (glare at night).
         style.colorTransform?.applyInPlace(to: ctx)
-        if style.look != .road { TileColorTransform.sharpenInPlace(ctx) }
+        if style.look != .rider { TileColorTransform.sharpenInPlace(ctx) }
 
         guard let outImage = ctx.makeImage() else { return nil }
         let image = CompositeImage(outImage)
