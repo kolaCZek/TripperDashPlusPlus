@@ -106,7 +106,7 @@ final class LocalSearchService: NSObject {
                               URLQueryItem(name: "lon", value: String(format: "%.2f", b.longitude))]   // ~1 km: bias only
         }
         var req = URLRequest(url: c.url!, timeoutInterval: 10)
-        req.setValue("TripperDashPP/1.0 (https://github.com/kolaCZek/TripperDashPlusPlus)", forHTTPHeaderField: "User-Agent")
+        req.setValue(appUserAgent, forHTTPHeaderField: "User-Agent")
         osmTask = Task { [req] in
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }

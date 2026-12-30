@@ -24,7 +24,7 @@ from PIL import Image, ImageDraw
 
 APP = Path(__file__).resolve().parents[1] / "TripperDashPP"
 CACHE = Path.home() / ".cache" / "tripperdash-previews"
-USER_AGENT = "TripperDashPP/1.0 (https://github.com/kolaCZek/TripperDashPlusPlus)"
+USER_AGENT = "TripperDashPP-previews/1.0 (https://github.com/kolaCZek/TripperDashPlusPlus)"
 TILES = {
     "osm": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     "topo": "https://a.tile.opentopomap.org/{z}/{x}/{y}.png",

@@ -11,6 +11,7 @@
 //  Uses Swift Testing (`import Testing`, Xcode 26+), not XCTest.
 //
 
+import Foundation
 import Testing
 @testable import TripperDashPP
 
@@ -19,5 +20,10 @@ struct SmokeTests {
     /// the app and `@testable import` resolves.
     @Test func targetBuildsAndImportsAppModule() {
         #expect(Bool(true))
+    }
+
+    @Test func userAgentCarriesTheRealVersion() throws {
+        let version = try #require(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        #expect(appUserAgent == "TripperDashPP/\(version) (https://github.com/kolaCZek/TripperDashPlusPlus)")
     }
 }
