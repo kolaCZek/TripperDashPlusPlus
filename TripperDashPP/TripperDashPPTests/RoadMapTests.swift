@@ -207,7 +207,7 @@ struct RoadStyleTests {
 
     @Test func roadIsTheDefault() {
         #expect(MapLook.allCases.first == .road)
-        #expect(MapLook(saved: nil) == .road)                  // settings from before 2.1
+        #expect(MapLook(saved: nil) == .road)                  // settings from before 2.0
         #expect(MapLook(saved: "fromTheFuture") == .road)
         #expect(MapLook(saved: "muted") == .muted)
         #expect(MapLook.allCases.filter(\.hasOwnServer) == [.road, .openTopoMap])

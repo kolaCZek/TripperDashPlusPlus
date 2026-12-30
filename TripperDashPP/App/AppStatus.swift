@@ -1403,8 +1403,8 @@ final class AppStatus {
     private(set) var effectiveMapStyle: MapStyle = .light
 
     /// The chosen look's own server is down, or without signal only the
-    /// standard map is on the phone here: that one is drawn until the server
-    /// answers. The rider's choice stays.
+    /// standard map is on the phone here: that one is drawn until the look's
+    /// own map can be had again. The rider's choice stays.
     private(set) var mapServerDown = false
     @ObservationIgnored private var mapServerCheck: Task<Void, Never>?
     @ObservationIgnored private var nextMapServerCheck = Date.distantPast
@@ -3520,7 +3520,7 @@ final class AppStatus {
             if down { nextMapServerCheck = Date().addingTimeInterval(300) }
             guard down != mapServerDown else { return }
             mapServerDown = down
-            mapStyleLog.info("\(look.label, privacy: .public) map server \(down ? "is down, standard map instead" : "is back", privacy: .public)")
+            mapStyleLog.info("\(look.label, privacy: .public) map: \(down ? "standard map instead" : "own map again", privacy: .public)")
             applyMapStyle()
         }
     }

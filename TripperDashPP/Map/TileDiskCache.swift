@@ -18,7 +18,8 @@
 //       `clearAll()` remove them).
 //
 //    3. **Browseable** — `Caches/RouteTiles/osm/15/8800/5512.png` is a
-//       real PNG you can open in Preview. Debugging is delightful.
+//       real PNG you can open in Preview. (`shortbread/` holds vector tiles
+//       under the same extension.)
 //
 //  Layout:
 //      Caches/RouteTiles/<namespace>/<z>/<x>/<y>.png

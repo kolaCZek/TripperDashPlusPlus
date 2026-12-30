@@ -117,7 +117,8 @@ actor OSMTileFetcher {
     static let openTopoMap = OSMTileFetcher(maxRetries: 0)
 
     /// The vector tiles of the Road style, another server than the standard map's.
-    static let shortbread = OSMTileFetcher(maxRetries: 0)
+    /// One retry: a single hiccup must not switch the default map to Standard.
+    static let shortbread = OSMTileFetcher(maxRetries: 1)
 
     nonisolated static func serving(_ style: MapStyle) -> OSMTileFetcher {
         switch style.look {
