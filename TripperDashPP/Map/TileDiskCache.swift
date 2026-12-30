@@ -92,7 +92,7 @@ actor TileDiskCache {
     func read(style: MapStyle, z: Int, x: Int, y: Int) -> Data? {
         let url = url(style: style, z: z, x: x, y: y, in: baseDir)
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
-              !data.isEmpty else {
+              !data.isEmpty || style.look == .road else {   // a vector tile may have nothing in it
             return nil
         }
         // Bump mtime to mark "recently used". Best-effort.

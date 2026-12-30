@@ -81,7 +81,7 @@ nonisolated struct VectorTile: Sendable {
                     }
                 case (3, nil): feature.type = Int(truncatingIfNeeded: f.value)
                 case (4, let b?):
-                    guard let parts = geometry(bytes, b) else { return nil }
+                    guard let parts = geometry(bytes, b, extent: layer.extent) else { return nil }
                     feature.parts = parts
                 default: break
                 }
@@ -92,7 +92,10 @@ nonisolated struct VectorTile: Sendable {
         return layer
     }
 
-    private static func geometry(_ bytes: [UInt8], _ range: Range<Int>) -> [[SIMD2<Int32>]]? {
+    private static func geometry(_ bytes: [UInt8], _ range: Range<Int>, extent: Int) -> [[SIMD2<Int32>]]? {
+        // Tiles reach a little over their edge; miles away is a broken one.
+        let limit = Int32(extent * 8)
+
         var parts: [[SIMD2<Int32>]] = [], part: [SIMD2<Int32>] = [], at = SIMD2<Int32>(0, 0)
         var r = Reader(bytes, range)
         while !r.atEnd {
@@ -103,6 +106,7 @@ nonisolated struct VectorTile: Sendable {
                 for _ in 0..<(command >> 3) {
                     guard let dx = r.varint(), let dy = r.varint() else { return nil }
                     at = at &+ SIMD2(zigzag(dx), zigzag(dy))
+                    guard (-limit...limit).contains(at.x), (-limit...limit).contains(at.y) else { return nil }
                     if command & 7 == 1, !part.isEmpty { parts.append(part); part = [] }
                     part.append(at)
                 }

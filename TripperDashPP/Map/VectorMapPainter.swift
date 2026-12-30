@@ -103,7 +103,7 @@ nonisolated final class VectorTilePaths: @unchecked Sendable {
             guard level != .tunnel else { return nil }
             return Stroke(line: kind == "river" || kind == "canal" ? .river : .stream)
         }
-        if kind == "rail" { return tags["service"] == nil && level != .tunnel ? Stroke(line: .rail) : nil }
+        if kind == "rail" { return tags["service"] == nil && level != .tunnel ? Stroke(line: .rail, level: level) : nil }
         guard let line = Line(rawValue: kind), line.isRoad else { return nil }
         return Stroke(line: line, level: level, link: tags["link"] == "true")
     }
@@ -120,7 +120,7 @@ nonisolated final class VectorTilePaths: @unchecked Sendable {
 
     nonisolated(unsafe) private static let cache: NSCache<NSString, VectorTilePaths> = {   // thread-safe
         let cache = NSCache<NSString, VectorTilePaths>()
-        cache.countLimit = 32
+        cache.countLimit = 64                 // a z=13 composite has 49
         return cache
     }()
 
@@ -216,6 +216,11 @@ nonisolated enum VectorMapPainter {
         for r in ground { stroke(r.key, r.hex, width: r.width) }
 
         // A bridge's outline runs across what is under it.
+        if let width = width(of: .rail, zoom: zoom) {
+            let rail = VectorTilePaths.Stroke(line: .rail, level: .bridge)
+            stroke(rail, casing, width: width + edge, cap: .butt)
+            stroke(rail, hex(of: .rail, palette), width: width)
+        }
         for r in roads(.bridge) {
             if r.key.line != .track { stroke(r.key, casing, width: r.width + edge, cap: .butt) }
             stroke(r.key, r.hex, width: r.width)

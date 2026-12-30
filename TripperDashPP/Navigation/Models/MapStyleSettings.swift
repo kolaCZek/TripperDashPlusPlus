@@ -44,7 +44,7 @@ final class MapStyleSettings {
     }
 
     /// Settings → Map → Map style.
-    var look: MapLook = .road {
+    var look = MapLook(saved: nil) {
         didSet { persist() }
     }
 
@@ -77,7 +77,7 @@ final class MapStyleSettings {
         else { return }
         self.mode = p.mode
         self.perspective = p.perspective ?? true
-        self.look = p.look.flatMap(MapLook.init(rawValue:)) ?? .road
+        self.look = MapLook(saved: p.look)
     }
 
     private func persist() {

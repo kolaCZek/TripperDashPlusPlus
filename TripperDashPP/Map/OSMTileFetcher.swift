@@ -142,9 +142,9 @@ actor OSMTileFetcher {
 
     // Tile provider URL is no longer a single constant — it comes from
     // the `MapStyle` passed into `fetch` (`MapStyle.tileURLTemplate`). Every
-    // style but OpenTopoMap uses the SAME OSM Carto source, recoloured at
-    // composite time. One instance per provider (`serving`), the same
-    // rate-limit / retry / dedupe machinery for both.
+    // style but Road and OpenTopoMap uses the SAME OSM Carto source,
+    // recoloured at composite time. One instance per provider (`serving`), the same
+    // rate-limit / retry / dedupe machinery for all.
 
     /// Cap concurrent fetches. OSM policy is "no heavy use" — 4 in
     /// flight is conservative for a navigation app and matches the
@@ -207,7 +207,7 @@ actor OSMTileFetcher {
         )
         config.httpAdditionalHeaders = [
             "User-Agent": appUserAgent,
-            "Accept": "image/png,image/*;q=0.8"
+            "Accept": "image/png,application/vnd.mapbox-vector-tile,image/*;q=0.8"
         ]
         // Allow tile fetches over cellular — this IS a motorbike nav app.
         config.allowsCellularAccess = true
@@ -322,8 +322,8 @@ actor OSMTileFetcher {
 
     /// A web page served with a 200 (a parked domain) is not a tile.
     private nonisolated static func isTile(_ data: Data, _ style: MapStyle) -> Bool {
-        // A vector tile starts with a layer, or has none.
-        style.look == .road ? data.isEmpty || data.first == 0x1A : data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+        // A vector tile we can't read would stay on the disk as a hole.
+        style.look == .road ? VectorTile(data, layers: VectorTilePaths.layers) != nil : data.starts(with: [0x89, 0x50, 0x4E, 0x47])
     }
 
     /// Whether the server gives out this tile right now: one request, past
@@ -341,17 +341,27 @@ actor OSMTileFetcher {
 
     /// Whether the standard map should stand in for `look` around `coord`:
     /// its `own` server gives no tile while the standard one does. With
-    /// neither there is no signal, which says nothing about the server, and
-    /// its tiles on the disk are the better map: stays as it `was`. Asked
+    /// neither there is no signal, which says nothing about the server: stays
+    /// as it `was`, unless only the standard map is on the disk here. Asked
     /// again at the end: the signal may have come back between the two.
     nonisolated static func ownServerIsDown(_ look: MapLook, was: Bool, near coord: CLLocationCoordinate2D,
-                                            own: OSMTileFetcher, standard: OSMTileFetcher) async -> Bool {
+                                            own: OSMTileFetcher, standard: OSMTileFetcher,
+                                            onDisk: @Sendable (MapStyle, Int, Int, Int) async -> Bool = {
+                                                await TileDiskCache.shared.read(style: $0, z: $1, x: $2, y: $3) != nil
+                                            }) async -> Bool {
         let z = VectorMapPainter.maxSourceZoom       // every server has it
         let tile = WebMercator.tile(for: coord, zoom: z)
         let x = Int(floor(tile.x)), y = Int(floor(tile.y))
         let style = MapStyle(palette: .light, look: look)
         if await own.answers(style: style, z: z, x: x, y: y) { return false }
-        guard await standard.answers(style: .light, z: z, x: x, y: y) else { return was }
+        guard await standard.answers(style: .light, z: z, x: x, y: y) else {
+            if was { return true }
+            let shown = 15, near = WebMercator.tile(for: coord, zoom: shown)
+            let nx = Int(floor(near.x)), ny = Int(floor(near.y))
+            let source = style.sourceZoom(for: shown), shift = shown - source
+            if await onDisk(style, source, nx >> shift, ny >> shift) { return false }
+            return await onDisk(.light, shown, nx, ny)
+        }
         return await !own.answers(style: style, z: z, x: x, y: y)
     }
 

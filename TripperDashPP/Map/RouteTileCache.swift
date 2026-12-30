@@ -1502,8 +1502,9 @@ final class RouteTileCache {
         guard want.rank != nil else { return nil }
         if !repairing.isEmpty {
             let came = await withTaskGroup(of: Bool.self) { group in
-                for t in repairing {
-                    group.addTask { await RouteTileCache.tileData(style: style, z: z, x: t.x, y: t.y, want: want) != nil }
+                let shift = z - style.sourceZoom(for: z)
+                for t in Set(repairing.map({ sourceTile(x: $0.x, y: $0.y, shift: shift) })) {
+                    group.addTask { await RouteTileCache.tileData(style: style, z: z - shift, x: t.x, y: t.y, want: want) != nil }
                 }
                 return await group.reduce(false) { $0 || $1 }
             }
@@ -1525,24 +1526,18 @@ final class RouteTileCache {
         // Fetch all gridSide² (25 at gridSide=5) tiles in parallel. Each call
         // hits TileDiskCache first then OSMTileFetcher; misses are
         // rare on a re-bake of familiar territory.
-        let tilesData: [(tx: Int, ty: Int, data: Data?)] = await withTaskGroup(
-            of: (Int, Int, Data?).self
-        ) { group in
-            for ty in 0..<gridSide {
-                for tx in 0..<gridSide {
-                    let absX = tlx + tx
-                    let absY = tly + ty
-                    group.addTask {
-                        (tx, ty, await RouteTileCache.tileData(style: style, z: z, x: absX, y: absY, want: want))
-                    }
-                }
+        // One source tile may cover several shown ones (Road): asked for once.
+        let shift = z - style.sourceZoom(for: z)
+        let shownTiles = (0..<gridSide * gridSide).map { (tx: $0 % gridSide, ty: $0 / gridSide) }
+        let sources = Set(shownTiles.map { sourceTile(x: tlx + $0.tx, y: tly + $0.ty, shift: shift) })
+        let fetched: [TileXY: Data] = await withTaskGroup(of: (TileXY, Data?).self) { group in
+            for t in sources {
+                group.addTask { (t, await RouteTileCache.tileData(style: style, z: z - shift, x: t.x, y: t.y, want: want)) }
             }
-            var collected: [(Int, Int, Data?)] = []
-            collected.reserveCapacity(gridSide * gridSide)
-            for await result in group {
-                collected.append(result)
-            }
-            return collected
+            return await group.reduce(into: [:]) { $0[$1.0] = $1.1 }
+        }
+        let tilesData = shownTiles.map {
+            (tx: $0.tx, ty: $0.ty, data: fetched[sourceTile(x: tlx + $0.tx, y: tly + $0.ty, shift: shift)])
         }
 
         // Bail if we didn't get a single tile — composite would be
@@ -1573,27 +1568,33 @@ final class RouteTileCache {
     /// any error (network, 429, no longer wanted): the composite draws with
     /// that tile's area land-filled — degraded UX is better than a black
     /// screen — and is repaired later.
-    nonisolated private static func tileData(style: MapStyle, z shownZoom: Int, x shownX: Int, y shownY: Int, want: TileWant) async -> Data? {
-        let z = style.sourceZoom(for: shownZoom)
-        let x = shownX >> (shownZoom - z), y = shownY >> (shownZoom - z)
+    nonisolated private static func tileData(style: MapStyle, z: Int, x: Int, y: Int, want: TileWant) async -> Data? {
         if let cached = await TileDiskCache.shared.read(style: style, z: z, x: x, y: y) { return cached }
         guard let data = try? await OSMTileFetcher.serving(style).fetch(style: style, z: z, x: x, y: y, want: want) else { return nil }
         await TileDiskCache.shared.write(style: style, z: z, x: x, y: y, pngData: data)
         return data
     }
 
-    /// The Road style's tiles: one source tile covers several shown ones.
+    /// The source tile, `shift` zooms out, that holds this shown one.
+    nonisolated static func sourceTile(x: Int, y: Int, shift: Int) -> TileXY { TileXY(x: x >> shift, y: y >> shift) }
+
+    /// Where that source tile lands on a bitmap whose shown tile
+    /// (`tlx`, `tly`) is at `offset`.
+    nonisolated static func sourceRect(_ t: TileXY, shift: Int, tlx: Int, tly: Int, offset: CGPoint) -> CGRect {
+        let side = WebMercator.tilePixels
+        return CGRect(x: offset.x + CGFloat(((t.x << shift) - tlx) * side), y: offset.y + CGFloat(((t.y << shift) - tly) * side),
+                      width: CGFloat(side << shift), height: CGFloat(side << shift))
+    }
+
+    /// The Road style's tiles, and the names on them.
     nonisolated private static func drawVector(_ tiles: [(tx: Int, ty: Int, data: Data?)], zoom: Int, style: MapStyle,
                                                tlx: Int, tly: Int, offsetX: Double, offsetY: Double, into ctx: CGContext) -> [MapLabel] {
         let z = style.sourceZoom(for: zoom), shift = zoom - z
-        let side = Double(WebMercator.tilePixels << shift)
         var sources: [TileXY: Data] = [:]
-        for t in tiles { if let data = t.data { sources[TileXY(x: (tlx + t.tx) >> shift, y: (tly + t.ty) >> shift)] = data } }
+        for t in tiles { if let data = t.data { sources[sourceTile(x: tlx + t.tx, y: tly + t.ty, shift: shift)] = data } }
         let ready: [(rect: CGRect, paths: VectorTilePaths)] = sources.compactMap { at, data in
             guard let paths = VectorTilePaths.cached(z: z, x: at.x, y: at.y, data: data) else { return nil }
-            return (CGRect(x: offsetX + Double((at.x << shift) - tlx) * Double(WebMercator.tilePixels),
-                           y: offsetY + Double((at.y << shift) - tly) * Double(WebMercator.tilePixels),
-                           width: side, height: side), paths)
+            return (sourceRect(at, shift: shift, tlx: tlx, tly: tly, offset: CGPoint(x: offsetX, y: offsetY)), paths)
         }
         VectorMapPainter.draw(ready, zoom: zoom, palette: style.palette, into: ctx)
         let shown = Set(tiles.map { TileXY(x: tlx + $0.tx, y: tly + $0.ty) })

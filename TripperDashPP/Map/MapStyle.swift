@@ -57,6 +57,9 @@ nonisolated enum MapLook: String, Sendable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Road when none was chosen, or one this version doesn't know.
+    init(saved: String?) { self = saved.flatMap(MapLook.init(rawValue:)) ?? .road }
+
     /// Not the standard map's server: when it is down, the standard map
     /// stands in (`AppStatus.checkMapServer`).
     var hasOwnServer: Bool { self == .road || self == .openTopoMap }
@@ -174,8 +177,8 @@ nonisolated struct MapStyle: Hashable, Sendable {
     // both palettes and stay hard-coded at their draw sites.
 
     /// Land fill painted behind missing tiles INSIDE a composite bitmap,
-    /// before any colour transform. Always the OSM Carto land colour
-    /// (~#F2EFE9) regardless of style: for Dark it is inverted by
+    /// before any colour transform. For all but Road the OSM Carto land colour
+    /// (~#F2EFE9) by day and at night: for Dark it is inverted by
     /// `colorTransform` to a near-black that matches the recoloured tiles,
     /// so network drop-outs blend in instead of glaring. Palette-
     /// independent precisely because it is a PRE-transform colour.

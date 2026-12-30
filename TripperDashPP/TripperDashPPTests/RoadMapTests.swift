@@ -6,6 +6,7 @@
 //
 
 import CoreGraphics
+import CoreLocation
 import Foundation
 import Testing
 @testable import TripperDashPP
@@ -71,6 +72,13 @@ struct VectorTileTests {
 
     @Test func nothingIsAnEmptyTile() {
         #expect(VectorTile(Data(), layers: ["streets"])?.layers.isEmpty == true)
+    }
+
+    @Test func pointsFarOffTheTileAreBroken() {
+        func tile(_ x: Int) -> VectorTile? {
+            VectorTile(Data(MVT.layer("streets", [(2, [("kind", "track")], [(0, 0), (x, 0)])])), layers: ["streets"])
+        }
+        #expect(tile(4200) != nil && tile(1_000_000) == nil)
     }
 
     /// A download cut short, or rubbish: no map, never a crash.
@@ -197,7 +205,48 @@ struct RoadStyleTests {
 
     @Test func roadIsTheDefault() {
         #expect(MapLook.allCases.first == .road)
+        #expect(MapLook(saved: nil) == .road)                  // settings from before 2.1
+        #expect(MapLook(saved: "fromTheFuture") == .road)
+        #expect(MapLook(saved: "muted") == .muted)
         #expect(MapLook.allCases.filter(\.hasOwnServer) == [.road, .openTopoMap])
+    }
+
+    /// Shown z=16 tile (35333, 22161) lies in z=14 tile (8833, 5540).
+    @Test func aSourceTileLandsUnderItsShownTiles() {
+        let shown = (x: 35333, y: 22161), offset = CGPoint(x: -100, y: 40)
+        let source = RouteTileCache.sourceTile(x: shown.x, y: shown.y, shift: 2)
+        #expect(source == TileXY(x: 8833, y: 5540))
+        let rect = RouteTileCache.sourceRect(source, shift: 2, tlx: 35330, tly: 22160, offset: offset)
+        #expect(rect == CGRect(x: -100 + 2 * 256, y: 40, width: 1024, height: 1024))
+        #expect(RouteTileCache.sourceTile(x: -1, y: 3, shift: 2) == TileXY(x: -1, y: 0))
+        // Same zoom: as it always was.
+        #expect(RouteTileCache.sourceRect(TileXY(x: 7, y: 9), shift: 0, tlx: 5, tly: 9, offset: .zero)
+            == CGRect(x: 512, y: 0, width: 256, height: 256))
+    }
+
+    /// No signal right after the update: the tiles from the version before
+    /// are better than an empty Road map.
+    @Test func withoutSignalTheMapOnTheDiskWins() async {
+        let place = CLLocationCoordinate2D(latitude: 50.23, longitude: 14.09)
+        let dead = OSMTileFetcher(maxRetries: 0, loader: { _ in throw URLError(.notConnectedToInternet) })
+        func down(was: Bool, road: Bool, standard: Bool) async -> Bool {
+            await OSMTileFetcher.ownServerIsDown(.road, was: was, near: place, own: dead, standard: dead) { style, z, _, _ in
+                style.look == .road ? road && z == 14 : standard && z == 15
+            }
+        }
+        let onlyStandard = await down(was: false, road: false, standard: true)
+        let both = await down(was: false, road: true, standard: true)
+        let none = await down(was: false, road: false, standard: false)
+        let stays = await down(was: true, road: true, standard: true)
+        #expect(onlyStandard && !both && !none && stays)
+    }
+
+    @Test func aTileTheAppCantReadIsNoTile() async {
+        let broken = OSMTileFetcher(maxRetries: 0, loader: { url in
+            (Data([0x1A, 0x7F]), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        })
+        let answers = await broken.answers(style: road, z: 14, x: 1, y: 1)
+        #expect(!answers)
     }
 
     @Test func roadHasItsOwnTiles() {
