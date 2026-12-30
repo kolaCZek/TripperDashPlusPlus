@@ -661,7 +661,7 @@ final class AppStatus {
         // landing on the dash's "Press the cast button on RE App!" idle
         // screen even after the nav-start-ordering and post-z2-warmup
         // fixes below, because THIS packet was never sent for free-ride at
-        // all — `ActiveNavLoop.tick()` only sends anything route-shaped
+        // all — `ActiveNavLoop.tick()` then only sent anything route-shaped
         // (`sendActiveNav`) while `nav.isNavigating`, so free-ride (by
         // design, no route) announced no destination whatsoever. Use the
         // ride's final stop (`ActiveNavigator.rideTitle`) when navigating;

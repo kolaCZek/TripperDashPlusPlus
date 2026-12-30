@@ -1390,7 +1390,7 @@ extension MapViewSource {
         // using `lastFix`.
         shownFix = lastFix.map { f in
             glide.position(at: CACurrentMediaTime()).map {
-                Fix(coordinate: $0, altitude: f.altitude, horizontalAccuracy: f.horizontalAccuracy,
+                Fix(coordinate: $0, altitude: f.altitude, hasAltitude: f.hasAltitude, horizontalAccuracy: f.horizontalAccuracy,
                     speed: f.speed, course: f.course, timestamp: f.timestamp)
             } ?? f
         }

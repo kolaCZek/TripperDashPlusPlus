@@ -592,7 +592,7 @@ final class DashNavSettings {
             // Below sea level reads 0: the wire has no minus.
             let unit: UInt8 = units == .metric ? 0x30 : 0x50
             let tens = distanceWireValue(meters: altitude / 10, unitByte: unit)
-            return (K1GPacket.arrowUp, "Altitude", min(tens, 6_553) * 10, unit)   // UInt16
+            return (K1GPacket.emptyCircle, "Altitude", min(tens, 6_553) * 10, unit)   // UInt16
         }
     }
 

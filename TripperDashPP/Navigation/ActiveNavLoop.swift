@@ -53,11 +53,12 @@ final class ActiveNavLoop {
     private let settings: DashNavSettings
     /// The distance in the dash's circle in a free ride: the one the phone shows.
     private weak var rideStats: RideStatsService?
-    /// After a navigation that ends in a free ride (arrival) the circle waits:
+    /// After a navigation the circle waits:
     /// a free ride's packets have no ETA, so the dash would keep the last one.
     /// ponytail: that the dash clears its card in this time is for a ride to confirm.
     private static let circleAfterNavigation: TimeInterval = 10
-    private var lastNavigatingAt = -TimeInterval.infinity
+    /// Static: a reconnect builds a new loop.
+    private static var lastNavigatingAt = -TimeInterval.infinity
 
     /// Tracks the previous tick's "next waypoint" label presence so the
     /// diagnostic only logs on a nil↔non-nil transition (feat/nav-polish
@@ -283,7 +284,7 @@ final class ActiveNavLoop {
             // Not over a shared screen: it would cover the other app, and
             // the joystick doesn't zoom there.
             if let rideStats, mapSource?.screenShare?.state != .on,
-               ProcessInfo.processInfo.systemUptime - lastNavigatingAt >= Self.circleAfterNavigation {
+               ProcessInfo.processInfo.systemUptime - Self.lastNavigatingAt >= Self.circleAfterNavigation {
                 let fix = location?.lastFix
                 // Last: a navigation can start during the await.
                 await bikeLink.sendFreeRideCircle(ridden: rideStats.stats.distanceMeters,
@@ -292,7 +293,7 @@ final class ActiveNavLoop {
             }
             return
         }
-        lastNavigatingAt = ProcessInfo.processInfo.systemUptime
+        Self.lastNavigatingAt = ProcessInfo.processInfo.systemUptime
 
         // Snapshot — keep this synchronous so the values are consistent
         // across the wire packet and the overlay.

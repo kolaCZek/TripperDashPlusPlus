@@ -820,8 +820,9 @@ extension K1GPacket {
 
     /// A map pin with a dotted trail: the ride's distance in a free ride.
     static let pinWithTrail: UInt8 = 0x40
-    /// The tall arrow up: the altitude in a free ride (no mountain on the dash).
-    static let arrowUp: UInt8 = 0x3B
+    /// The circle with no glyph: the altitude in a free ride. The dash has no
+    /// mountain, and an arrow up reads as "straight on".
+    static let emptyCircle: UInt8 = 0x2B
 
     /// Hidden glyph: clears a look-ahead the dash still shows.
     static let noSecondaryManeuver: UInt8 = 0xFF

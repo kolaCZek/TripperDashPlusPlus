@@ -200,7 +200,7 @@ struct FreeRideCircleTests {
     /// Never in km: "1.2 km" would read as a distance.
     @Test func altitudeIsInWholeMetresOrFeet() throws {
         let m = try #require(settings(.altitude).freeRideCircleContent(ridden: 0, altitude: 3_978.6))
-        #expect(m.glyph == 0x3B && m.text == "Altitude" && m.value == 3_980 && m.unit == 0x30)
+        #expect(m.glyph == 0x2B && m.text == "Altitude" && m.value == 3_980 && m.unit == 0x30)
         let ft = try #require(settings(.altitude, imperial: true).freeRideCircleContent(ridden: 0, altitude: 1_000))
         #expect(ft.value == 3_280 && ft.unit == 0x50)
         #expect(settings(.altitude).freeRideCircleContent(ridden: 0, altitude: -12)?.value == 0)
