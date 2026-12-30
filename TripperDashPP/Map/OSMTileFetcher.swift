@@ -17,8 +17,8 @@
 //
 //  Compliance with OSM tile usage policy
 //  (https://operations.osmfoundation.org/policies/tiles/):
-//    - Identifiable User-Agent containing app name + contact: ✅
-//      "TripperDashPP/1.0 (https://github.com/kolaCZek/TripperDashPlusPlus)"
+//    - Identifiable User-Agent with app name, version and contact:
+//      `appUserAgent`
 //    - Local caching: every fetched tile is persisted by TileDiskCache
 //      and served from there for up to `TileDiskCache.maxAgeDays` (30)
 //      regardless of the response's HTTP caching headers — we don't
@@ -40,6 +40,14 @@
 import CoreLocation
 import Foundation
 import OSLog
+
+/// How the app introduces itself to the tile, search, weather and Overpass
+/// servers. The OSM tile policy asks for it, and with the real version in it
+/// a server can block one bad release instead of every rider.
+nonisolated let appUserAgent: String = {
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    return "TripperDashPP/\(version) (https://github.com/kolaCZek/TripperDashPlusPlus)"
+}()
 
 /// Errors that can come out of a tile fetch attempt. Surfaced to the
 /// caller so it can decide whether to retry, give up, or leave that
@@ -131,10 +139,6 @@ actor OSMTileFetcher {
     // composite time. One instance per provider (`serving`), the same
     // rate-limit / retry / dedupe machinery for both.
 
-    /// Mandatory under OSM tile policy. Without an identifiable
-    /// User-Agent OSM.org bans the IP within minutes.
-    private let userAgent: String = "TripperDashPP/1.0 (https://github.com/kolaCZek/TripperDashPlusPlus)"
-
     /// Cap concurrent fetches. OSM policy is "no heavy use" — 4 in
     /// flight is conservative for a navigation app and matches the
     /// concurrency we had on MKMapSnapshotter. Higher values risk
@@ -195,7 +199,7 @@ actor OSMTileFetcher {
             directory: nil
         )
         config.httpAdditionalHeaders = [
-            "User-Agent": userAgent,
+            "User-Agent": appUserAgent,
             "Accept": "image/png,image/*;q=0.8"
         ]
         // Allow tile fetches over cellular — this IS a motorbike nav app.

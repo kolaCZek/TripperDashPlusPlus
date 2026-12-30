@@ -188,7 +188,7 @@ final class WeatherAlertService {
         cfg.allowsCellularAccess = true
         cfg.waitsForConnectivity = true
         cfg.httpAdditionalHeaders = [
-            "User-Agent": "TripperDashPP/1.0 (https://github.com/kolaCZek/TripperDashPlusPlus)"
+            "User-Agent": appUserAgent
         ]
         return URLSession(configuration: cfg)
     }()
