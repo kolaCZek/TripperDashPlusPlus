@@ -775,7 +775,7 @@ final class MapViewSource: NSObject, FrameSource {
     /// dusk/dawn, or another look). Builds a FRESH style-bound `RouteTileCache`, bakes the
     /// fast-start window around the rider's current position, then swaps
     /// it in — holding the OLD cache installed and visible until the new
-    /// bake's first batch lands, so the dash never flashes to the vector
+    /// one is good enough around the rider (`keepsOld`), so the dash never flashes to the vector
     /// fallback mid-switch. Runs with the phone locked too: the dash shows
     /// the map the whole ride (BG-safe: URLSession + CGContext + vImage).
     func setMapStyle(_ style: MapStyle) {
@@ -787,8 +787,14 @@ final class MapViewSource: NSObject, FrameSource {
     }
 
     /// The cache being baked for a style switch; a newer switch replaces it,
-    /// which ends the older bake.
+    /// and the older one is never installed.
     private var restyling: RouteTileCache?
+
+    private func keepsOld(_ old: RouteTileCache, over fresh: RouteTileCache, at rider: CLLocationCoordinate2D) -> Bool {
+        RouteTileSnapshot.keepsOld(holes: RouteTileSnapshot(old).holes(near: rider),
+                                   over: RouteTileSnapshot(fresh).holes(near: rider),
+                                   sameTiles: old.style.tileCacheNamespace == fresh.style.tileCacheNamespace)
+    }
 
     /// Re-bake the current route in `currentStyle` (or leave it to the
     /// in-flight reroute bake).
@@ -815,7 +821,7 @@ final class MapViewSource: NSObject, FrameSource {
                         await fresh.extend(near: rider)
                     }
                     guard restyling === fresh, currentStyle == style, currentRoute == nil, routeTileCache === old else { return }
-                    guard let rider, fresh.holes(near: rider) > old.holes(near: rider) else { break }
+                    guard let rider, keepsOld(old, over: fresh, at: rider) else { break }
                     // No signal, or another server's map that comes slowly:
                     // the old one stays up until this one is as whole.
                     try? await Task.sleep(for: .seconds(RouteTileCache.repairRetrySeconds))
@@ -860,13 +866,13 @@ final class MapViewSource: NSObject, FrameSource {
         // uses `currentStyle`).
         while true {
             guard style == currentStyle, currentRoute === route, !fresh.isRetired else { return }
-            guard restyling === fresh else { return }
-            // As on a free ride: not for a map with more holes in it.
+            // Not over a map that already has this style (switched there and back).
+            guard restyling === fresh, routeTileCache?.style != style else { return }
             guard let old = routeTileCache, let rider = lastFix?.coordinate,
-                  fresh.holes(near: rider) > old.holes(near: rider) else { break }
+                  keepsOld(old, over: fresh, at: rider) else { break }
             await fresh.ensurePositionFallback(near: rider)   // off the route no composite is near
             await fresh.extend(near: rider)
-            guard fresh.holes(near: rider) > old.holes(near: rider) else { continue }
+            guard keepsOld(old, over: fresh, at: rider) else { continue }
             try? await Task.sleep(for: .seconds(RouteTileCache.repairRetrySeconds))
         }
         routeTileCache = fresh   // atomic swap; old cache was visible until now
@@ -2045,6 +2051,13 @@ nonisolated extension MapFrame {
         if picked == nil, let base = routeTileCache, base !== cache {
             drawCache = base
             picked = base.nearestTile(to: fix.coordinate, hintIndex: nil)
+        }
+        // A z=16 tile with holes (still loading): the whole z=15 one instead.
+        if activeLayer == .fine, drawCache === cache, let fine = picked?.0, !fine.missing.isEmpty,
+           let base = routeTileCache, base !== cache,
+           let whole = base.nearestTile(to: fix.coordinate), whole.0.missing.isEmpty {
+            drawCache = base
+            picked = whole
         }
         guard let (refTile, idx) = picked else {
             // Off the baked route corridor (wrong turn + reroute pending,
@@ -5033,7 +5046,8 @@ nonisolated extension MapFrame {
     /// no route tile of that layer is there: z=16 (`.fine`), or z=13
     /// (`.coarse`, flat only: in 3D it is already drawn under the main tile
     /// and `perspectiveUnderlays` frees it when it is the main one). nil
-    /// unless it covers the flat view: draw z=15.
+    /// unless it covers the flat view, or for a z=16 one with holes over a
+    /// whole z=15: draw z=15.
     private func positionLayerTile(rider: CLLocationCoordinate2D) -> (RouteTile, CGImage)? {
         let zoom: Int
         switch activeLayer {
@@ -5044,6 +5058,7 @@ nonisolated extension MapFrame {
         guard let cache = positionCache(zoom: zoom, rider: rider),
               let tile = cache.coveringPositionFallbackTile(for: rider),
               tileCovers(tile, rider: rider, points: footprint(tilt: 0)),
+              activeLayer != .fine || tile.missing.isEmpty || routeTileCache?.holes(near: rider) != 0,
               let image = cache.positionFallbackDecodedImage()?.cgImage else { return nil }
         return (tile, image)
     }

@@ -359,6 +359,20 @@ nonisolated final class RouteTileSnapshot: @unchecked Sendable {
         return d <= Self.positionFallbackValidRadius * Self.positionRadiusScale(zoom: zoom, gridSide: gridSide) ? tile : nil
     }
 
+    /// Tiles missing from the map the dash would draw at `coord`, `.max` = no
+    /// map there.
+    func holes(near coord: CLLocationCoordinate2D) -> Int {
+        (nearestTile(to: coord)?.0 ?? coveringPositionFallbackTile(for: coord))?.missing.count ?? .max
+    }
+
+    /// Whether a style switch keeps the old map for now. Another server's
+    /// map comes in once it has no more holes than the old one. The same
+    /// tiles in other colours at once, unless there are none: a hole more
+    /// only says the rider moved on.
+    static func keepsOld(holes old: Int, over new: Int, sameTiles: Bool) -> Bool {
+        new > old && (!sameTiles || new == .max)
+    }
+
     /// Decoded UIImage for `tile`. Cached; safe to call every frame.
     /// `idx` is the position in `tiles` that `nearestTile` just returned;
     /// the memo is keyed by the stable anchor index behind it (`imageKey`).
@@ -1066,18 +1080,6 @@ final class RouteTileCache {
 
         log.debug("extend: rider @ \(Int(snappedOffset), privacy: .public) m, baking \(missing.count, privacy: .public) new anchors (window \(Int(backEdge), privacy: .public)…\(Int(frontEdge), privacy: .public) m)")
         await bakeAnchors(at: missing, progress: nil)
-    }
-
-    /// Tiles missing from the map around `coord`, `.max` = no map there. A
-    /// style switch waits until the new cache has no more of them.
-    func holes(near coord: CLLocationCoordinate2D) -> Int {
-        Self.holes(in: tiles + [positionFallbackTile].compactMap { $0 }, near: coord)
-    }
-
-    nonisolated static func holes(in tiles: [RouteTile], near coord: CLLocationCoordinate2D) -> Int {
-        tiles.map { (meters: PolylineMath.haversine($0.center, coord), missing: $0.missing.count) }
-            .filter { $0.meters <= maxTileCentreDistance }
-            .min { $0.meters < $1.meters }?.missing ?? .max
     }
 
     // MARK: - Bake helpers

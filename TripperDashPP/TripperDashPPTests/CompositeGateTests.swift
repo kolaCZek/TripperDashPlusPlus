@@ -431,17 +431,17 @@ struct TopoOutageTests {
         #expect(!down)
     }
 
-    @Test func holesAreThoseOfTheNearestMap() {
-        func tile(metresNorth: Double, missing: Int) -> RouteTile {
-            RouteTile(center: CLLocationCoordinate2D(latitude: bormio.latitude + metresNorth / 111_320, longitude: bormio.longitude),
-                      jpeg: Data(), pixelSize: .zero, centerPixel: .zero, pxPerDegLon: 1, pxPerDegLat: 1, osmZoom: 15,
-                      missing: (0..<missing).map { TileXY(x: $0, y: 0) })
+    @Test func anotherServersMapWaitsUntilItIsAsWhole() {
+        func keepsOld(_ old: Int, _ new: Int, sameTiles: Bool) -> Bool {
+            RouteTileSnapshot.keepsOld(holes: old, over: new, sameTiles: sameTiles)
         }
-        func holes(_ tiles: [RouteTile]) -> Int { RouteTileCache.holes(in: tiles, near: bormio) }
-        #expect(holes([]) == .max)
-        #expect(holes([tile(metresNorth: 5_000, missing: 0)]) == .max)      // too far to be drawn here
-        #expect(holes([tile(metresNorth: 900, missing: 0), tile(metresNorth: 100, missing: 24)]) == 24)
-        #expect(holes([tile(metresNorth: 100, missing: 0)]) == 0)
+        #expect(keepsOld(0, 1, sameTiles: false))
+        #expect(!keepsOld(0, 0, sameTiles: false))
+        #expect(!keepsOld(24, 3, sameTiles: false))        // OpenTopoMap down: Standard takes over
+        #expect(!keepsOld(.max, .max, sameTiles: false))   // no old map to keep
+        // Light / dark without signal, the rider moved on since the old bake.
+        #expect(!keepsOld(0, 5, sameTiles: true))
+        #expect(keepsOld(0, .max, sameTiles: true))
     }
 
     @Test func aWebPageIsNoTile() async {

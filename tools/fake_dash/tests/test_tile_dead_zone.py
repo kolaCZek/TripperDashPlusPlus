@@ -54,7 +54,7 @@ def test_cache_repairs_and_retires():
 def test_style_switch_waits_for_a_map_as_whole_as_the_old_one():
     # Free ride / followed track, then navigation. Both swap only past the
     # comparison and try again after a pause.
-    worse = "fresh.holes(near: rider) > old.holes(near: rider)"
+    worse = "keepsOld(old, over: fresh, at: rider)"
     pause = "Task.sleep(for: .seconds(RouteTileCache.repairRetrySeconds))"
     free = decl_body(VIEW, "private func restyleCurrentRoute(")
     assert free.index("while true {") < free.index(worse + " else { break }") < free.index(pause) \
@@ -66,3 +66,11 @@ def test_style_switch_waits_for_a_map_as_whole_as_the_old_one():
     for body in (free, nav):
         assert "restyling === fresh" in body[body.index("while true {"):body.index(pause)]
         assert "defer { if restyling === fresh { restyling = nil } }" in body
+
+
+def test_a_fine_tile_with_holes_does_not_cover_a_whole_base_tile():
+    frame = decl_body(VIEW, "private func drawTileCacheFrame(")
+    i = frame.index("if activeLayer == .fine, drawCache === cache, let fine = picked?.0, !fine.missing.isEmpty,")
+    assert "whole.0.missing.isEmpty {" in frame[i:i + 400] and "picked = whole" in frame[i:i + 500]
+    layer = decl_body(VIEW, "private func positionLayerTile(")
+    assert "activeLayer != .fine || tile.missing.isEmpty || routeTileCache?.holes(near: rider) != 0" in layer

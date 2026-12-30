@@ -3444,7 +3444,7 @@ final class AppStatus {
     /// Throttled Auto-style re-evaluation. For manual modes the resolver
     /// is a pass-through (still cheap). When the effective palette changes
     /// we drive `MapViewSource.setMapStyle`, which holds the old tile
-    /// cache visible until the new palette finishes its first bake.
+    /// cache visible until the new one can replace it.
     private func maybeUpdateMapStyle(_ fix: Fix) {
         checkTopo(near: fix.coordinate)
         let now = Date()
