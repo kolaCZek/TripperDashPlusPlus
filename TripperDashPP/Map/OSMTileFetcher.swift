@@ -340,6 +340,11 @@ actor OSMTileFetcher {
         return true
     }
 
+    /// Named, because Xcode warns about the `await` in a closure used as a default argument.
+    @Sendable private nonisolated static func isOnDisk(_ style: MapStyle, z: Int, x: Int, y: Int) async -> Bool {
+        await TileDiskCache.shared.read(style: style, z: z, x: x, y: y) != nil
+    }
+
     /// Whether the standard map should stand in for `look` around `coord`:
     /// its `own` server gives no tile while the standard one does. With
     /// neither there is no signal, which says nothing about the server: stays
@@ -347,9 +352,7 @@ actor OSMTileFetcher {
     /// again at the end: the signal may have come back between the two.
     nonisolated static func ownServerIsDown(_ look: MapLook, was: Bool, near coord: CLLocationCoordinate2D,
                                             own: OSMTileFetcher, standard: OSMTileFetcher,
-                                            onDisk: @Sendable (MapStyle, Int, Int, Int) async -> Bool = {
-                                                await TileDiskCache.shared.read(style: $0, z: $1, x: $2, y: $3) != nil
-                                            }) async -> Bool {
+                                            onDisk: @Sendable (MapStyle, Int, Int, Int) async -> Bool = OSMTileFetcher.isOnDisk) async -> Bool {
         let z = VectorMapPainter.maxSourceZoom       // every server has it
         let tile = WebMercator.tile(for: coord, zoom: z)
         let x = Int(floor(tile.x)), y = Int(floor(tile.y))
