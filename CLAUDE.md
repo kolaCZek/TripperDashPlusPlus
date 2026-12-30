@@ -4,7 +4,7 @@
 
 ## Project in one paragraph
 
-**TripperDash++** is a native iOS app (Swift 6 toolchain, iOS 18.6+) that streams a live turn-by-turn navigation map to the Royal Enfield Tripper TFT dash display over Wi-Fi. Map tiles (OpenStreetMap raster) and routing/search (Apple MapKit) flow over cellular; the rendered map is H.264-encoded and pushed to the dash over the bike's Wi-Fi AP. The phone can be locked / in a pocket during the ride. It is the Swift / iOS port of the proven Python proof-of-concept at [`kolaCZek/better-dash`](https://github.com/kolaCZek/better-dash), which contains the full reverse-engineered K1G protocol and the RTP packetizer — always treat that Python code as the byte-level source of truth.
+**TripperDash++** is a native iOS app (Swift 6 toolchain, iOS 18.6+) that streams a live turn-by-turn navigation map to the Royal Enfield Tripper TFT dash display over Wi-Fi. Map tiles (OpenStreetMap) and routing/search (Apple MapKit) flow over cellular; the rendered map is H.264-encoded and pushed to the dash over the bike's Wi-Fi AP. The phone can be locked / in a pocket during the ride. It is the Swift / iOS port of the proven Python proof-of-concept at [`kolaCZek/better-dash`](https://github.com/kolaCZek/better-dash), which contains the full reverse-engineered K1G protocol and the RTP packetizer — always treat that Python code as the byte-level source of truth.
 
 ## Authoritative references
 
@@ -160,7 +160,7 @@ website/          # source of tripperdash.kolaczek.cz (static site/, image sourc
 
 ## Secrets
 
-Apple mode needs **no secrets and no API keys**. OSM raster tiles are fetched anonymously with a project User-Agent string; routing and search use the built-in MapKit framework, plus the keyless Photon geocoder for OSM places. The optional Google mode reads two restricted Google Maps Platform keys from the gitignored `TripperDashPP/Secrets.xcconfig` (see `Secrets.xcconfig.example`); never commit it. There is no `~/.netrc` and no SDK download token.
+Apple mode needs **no secrets and no API keys**. OSM tiles are fetched anonymously with a project User-Agent string; routing and search use the built-in MapKit framework, plus the keyless Photon geocoder for OSM places. The optional Google mode reads two restricted Google Maps Platform keys from the gitignored `TripperDashPP/Secrets.xcconfig` (see `Secrets.xcconfig.example`); never commit it. There is no `~/.netrc` and no SDK download token.
 
 If you point the tile fetcher at a self-hosted endpoint that requires auth, keep that config out of git.
 
@@ -174,7 +174,7 @@ GitHub token, iCloud password, Home Assistant token, etc. — **never put these 
 
 3. **No new paid-only capabilities.** The paid program is used for TestFlight/App Store distribution and the Wi-Fi entitlements: Hotspot Configuration (`NEHotspotConfiguration` in `WiFiJoiner.swift`) plus Access Wi-Fi Information (`com.apple.developer.networking.wifi-info`, without which `NEHotspotNetwork.fetchCurrent` always returns nil). Everything else stays keyless and free-tier (exception: the Google Maps Platform keys of the Pro-only Google mode, #316). If you find yourself reaching for WeatherKit, Apple Watch targets, push notifications, App Groups, or associated domains — stop and ask.
 
-4. **No third-party map SDK on the dash render path.** Google's Navigation SDK is allowed only for Google mode's headless guidance and the foreground maps in the app; never draw Google tiles or a Google map view on the dash, no Mapbox. Mapbox and Google Maps iOS SDKs are both pure-Metal renderers that fail instantly in the background (`IOGPUMetalError` on the lock screen) — the whole "phone in pocket" use case rules them out. We render OSM Carto raster tiles ourselves via CPU CGContext composition, and the dark palette is likewise a CPU (vImage) recolour of that composite — all background-safe, no GPU. Don't reintroduce a map SDK, and don't move the dark recolour to CoreImage/Metal (it dies on the lock screen).
+4. **No third-party map SDK on the dash render path.** Google's Navigation SDK is allowed only for Google mode's headless guidance and the foreground maps in the app; never draw Google tiles or a Google map view on the dash, no Mapbox. Mapbox and Google Maps iOS SDKs are both pure-Metal renderers that fail instantly in the background (`IOGPUMetalError` on the lock screen) — the whole "phone in pocket" use case rules them out. We render OSM vector and raster tiles ourselves via CPU CGContext composition, and the raster styles' dark palette is likewise a CPU (vImage) recolour of that composite — all background-safe, no GPU. Don't reintroduce a map SDK, and don't move the dark recolour to CoreImage/Metal (it dies on the lock screen).
 
 5. **No internet on the Wi-Fi interface.** The Tripper AP has no internet. Always verify that `URLSession` tile/route traffic goes via cellular. If a tile request goes via Wi-Fi it will time out, the user gets blank tiles, and they'll think the app is broken.
 

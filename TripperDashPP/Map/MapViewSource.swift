@@ -4278,8 +4278,9 @@ nonisolated extension MapFrame {
         }
         let puckBox = puckRect
         let chosen = MapLabelLayout.choose(candidates, shown: known) { rect, shown in
-            let slack: CGFloat = shown ? 3 : -6
-            let r = rect.insetBy(dx: slack, dy: slack)
+            // Half the route line with its casing is 5.5 px.
+            let gap: CGFloat = shown ? 6 : 10
+            let r = rect.insetBy(dx: -gap, dy: -gap)
             let span = Self.visibleSpan(minY: r.minY, maxY: r.maxY)
             guard r.minY >= top, r.maxY <= bottom, span.contains(r.minX), span.contains(r.maxX),
                   !r.intersects(puckBox) else { return false }
