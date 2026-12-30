@@ -52,7 +52,7 @@ private enum MVT {
 }
 
 struct VectorTileTests {
-    private let rider = MVT.layer("streets", extent: 2048, [
+    private let road = MVT.layer("streets", extent: 2048, [
         (2, [("kind", "primary"), ("bridge", "true")], [(-10, 5), (100, 5), (100, 300)]),
     ])
 
