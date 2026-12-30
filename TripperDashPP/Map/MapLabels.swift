@@ -118,6 +118,19 @@ nonisolated enum MapLabelLayout {
         return out
     }
 
+    /// Where a name covered by map markers can go instead: right below them,
+    /// else right above (Y down). Empty when nothing covers it.
+    static func aside(_ rect: CGRect, of markers: [CGRect]) -> [CGRect] {
+        let near = rect.insetBy(dx: -markerGap, dy: -markerGap)
+        let hit = markers.filter { $0.intersects(near) }.reduce(CGRect.null) { $0.union($1) }
+        guard !hit.isNull else { return [] }
+        return [rect.offsetBy(dx: 0, dy: (hit.maxY + markerGap + 1).rounded(.up) - rect.minY),
+                rect.offsetBy(dx: 0, dy: (hit.minY - markerGap - 1).rounded(.down) - rect.maxY)]
+    }
+
+    /// How far a new name keeps from a marker.
+    static let markerGap: CGFloat = 4
+
     /// The part of the line a–b inside `rect`; nil = it doesn't touch it.
     static func clip(_ a: CGPoint, _ b: CGPoint, to rect: CGRect) -> (CGPoint, CGPoint)? {
         var from: CGFloat = 0, to: CGFloat = 1

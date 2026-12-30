@@ -185,6 +185,25 @@ struct MapLabelTests {
         #expect(MapLabelLayout.choose([better, old], shown: [old.label]) { r, _ in r.minX < 20 }.map(\.label.text) == ["Better"])
     }
 
+    /// A level crossing in the middle of a village must not hide its name.
+    @Test func aPlaceMovesOffAMarker() {
+        let village = candidate("Zvoleněves", .place, x: 100)            // y 0...18
+        let sign = CGRect(x: 110, y: -20, width: 40, height: 40)
+        let spots = [village.rect] + MapLabelLayout.aside(village.rect, of: [sign])
+        #expect(spots.map(\.minY) == [0, 25, -43])
+        func shown(besides other: CGRect? = nil) -> [CGFloat] {
+            let boxes = [sign] + (other.map { [$0] } ?? [])
+            return MapLabelLayout.choose(spots.map { .init(label: village.label, rect: $0) }, shown: []) { r, _ in
+                !boxes.contains { $0.intersects(r) }
+            }.map(\.rect.minY)
+        }
+        #expect(shown() == [25])                                                       // below, and only once
+        #expect(shown(besides: CGRect(x: 90, y: 30, width: 60, height: 9)) == [-43])   // no room there: above
+        #expect(MapLabelLayout.aside(village.rect, of: [sign.offsetBy(dx: 60, dy: 0)]).isEmpty)
+        // Two signs on one spot: clear of both.
+        #expect(MapLabelLayout.aside(village.rect, of: [sign, sign.offsetBy(dx: 0, dy: 10)]).map(\.minY) == [35, -43])
+    }
+
     @Test func onlyAFewNamesAtOnce() {
         let kinds: [MapLabel.Kind] = [.street, .place, .ref]
         let all = (0..<30).map { candidate("\($0)", kinds[$0 % 3], x: CGFloat($0) * 100) }
