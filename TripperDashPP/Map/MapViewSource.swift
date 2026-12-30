@@ -4214,7 +4214,9 @@ nonisolated extension MapFrame {
 
     /// The Road style's names and numbers, upright and constant-size on the
     /// finished map: off the route line, the puck, the turn card, the bottom
-    /// row and each other. Pills and markers are drawn later, over them.
+    /// row, cameras, road signs and each other. A place whose spot is under a
+    /// sign moves below or above it, the rest is left out. Pills and pins are
+    /// drawn later, over them.
     fileprivate func drawMapLabels(_ labels: [MapLabel], into ctx: CGContext,
                                    centerLat: Double, centerLon: Double,
                                    pxPerDegLon: Double, pxPerDegLat: Double,
@@ -4247,6 +4249,12 @@ nonisolated extension MapFrame {
         }
         near.sort { ($0.label.rank, $0.far) < ($1.label.rank, $1.far) }
 
+        let markers = (roadHazards.map { ($0.lat, $0.lon) }
+            + speedCameras.map { ($0.coordinate.latitude, $0.coordinate.longitude) }).compactMap { lat, lon -> CGRect? in
+            let at = flat(lat, lon)
+            return screenPoint(flatX: at.x, flatY: at.y).map(Self.markerBox)
+        }
+
         let known = scratch.shownLabels
         let best = near.filter { known.contains($0.label) } + near.filter { !known.contains($0.label) }.prefix(60)
         var lines: [MapLabel: CTLine] = [:]
@@ -4262,7 +4270,10 @@ nonisolated extension MapFrame {
             let w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) + (isRef ? 10 : 4)
             let h = size + (isRef ? 6 : 4)
             let rect = CGRect(x: (p.x - w / 2).rounded(), y: (p.y - h / 2).rounded(), width: w, height: h)
-            candidates.append(MapLabelLayout.Candidate(label: label, rect: rect))
+            // The first of them with room wins: `choose` takes a text once.
+            for r in [rect] + (label.kind == .place ? MapLabelLayout.aside(rect, of: markers) : []) {
+                candidates.append(MapLabelLayout.Candidate(label: label, rect: r))
+            }
         }
 
         // The route line where it is on the glass.
@@ -4284,6 +4295,8 @@ nonisolated extension MapFrame {
             let span = Self.visibleSpan(minY: r.minY, maxY: r.maxY)
             guard r.minY >= top, r.maxY <= bottom, span.contains(r.minX), span.contains(r.maxX),
                   !r.intersects(puckBox) else { return false }
+            let clear = shown ? rect : rect.insetBy(dx: -MapLabelLayout.markerGap, dy: -MapLabelLayout.markerGap)
+            guard !markers.contains(where: { $0.intersects(clear) }) else { return false }
             let card = Self.navCardCenter
             let dx = min(max(card.x, r.minX), r.maxX) - card.x
             let dy = min(max(card.y, r.minY), r.maxY) - card.y
@@ -4327,6 +4340,12 @@ nonisolated extension MapFrame {
     }
 
     // MARK: Speed cameras
+
+    /// The room a camera or road sign centred at `p` takes: the triangle
+    /// reaches 23 px up, the discs and square signs 17 px down.
+    private static func markerBox(at p: CGPoint) -> CGRect {
+        CGRect(x: p.x - 20, y: p.y - 23, width: 40, height: 40)
+    }
 
     /// Plot each speed camera at its projected screen position. Re-applies
     /// the SAME composite transform the tile/polyline path uses (forward
