@@ -355,6 +355,21 @@ private struct DashDisplaySettings: View {
             }
 
             Section {
+                Picker("Circle on the map", selection: Binding(
+                    get: { status.dashNavSettings.freeRideCircle },
+                    set: { status.dashNavSettings.freeRideCircle = $0 }
+                )) {
+                    ForEach(DashNavSettings.FreeRideCircle.allCases) { c in
+                        Text(c.label).tag(c)
+                    }
+                }
+            } header: {
+                Text("Free ride")
+            } footer: {
+                Text("Odometer shows how far you've ridden, Altitude your height above sea level. The dash passes the joystick on only while it shows the circle: with Off, you can't zoom the map in a free ride.")
+            }
+
+            Section {
                 Toggle(isOn: Binding(
                     get: { status.dashNavSettings.callStateEnabled },
                     set: { status.dashNavSettings.callStateEnabled = $0 }
@@ -791,6 +806,8 @@ struct WhatsNewView: View {
          "Place a frame over the part of the screen the dash should show, separately for the iPhone held upright and sideways."),
         ("map", "The map comes back by itself",
          "Lock the iPhone, stop sharing or return to TripperDash++ and the dash shows the map again."),
+        ("plus.magnifyingglass", "Zoom in a free ride",
+         "Left and right on the joystick now zoom the map in a free ride too. The circle on the dash shows how far you've ridden, or your altitude: Settings → Dash display."),
     ]
 
     var body: some View {

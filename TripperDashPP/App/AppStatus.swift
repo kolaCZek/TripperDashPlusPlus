@@ -594,6 +594,7 @@ final class AppStatus {
                 mapSource: mapViewSource,
                 settings: dashNavSettings,
                 location: locationService,
+                rideStats: rideStats,
                 voice: voiceNavigator,
                 demo: demoDashModel,
                 liveActivity: liveAct
@@ -764,6 +765,7 @@ final class AppStatus {
             mapSource: mapViewSource,
             settings: dashNavSettings,
             location: locationService,
+            rideStats: rideStats,
             voice: voiceNavigator,
             liveActivity: liveAct
         )
@@ -1007,7 +1009,7 @@ final class AppStatus {
     /// projection the whole time (no `sendNavStop`/`sendProjectionOff`, no
     /// encoder restart), so the display never blinks between "arrived" and the
     /// live free-ride map. The already-running `ActiveNavLoop` drops into its
-    /// free-ride branch (route-card keep-alive only, no active-nav packet)
+    /// free-ride branch (route-card keep-alive, number in the turn circle)
     /// automatically once `activeNavigator.isNavigating`
     /// goes false (via `stop()` in `finishArrival`). No-op if the stream isn't
     /// up or we're already free-riding.

@@ -687,24 +687,18 @@ final class BikeLink {
         try? await s.send(pkt)
     }
 
-    /// DIAG (#358), not for main: which nav data makes the dash send the map's
-    /// joystick codes in a free ride. With a hidden bubble and zero distances
-    /// it sent none. From the least on the dash to all that a navigation sends;
-    /// no ETA before variant 4, as the dash keeps the last one it got.
-    static let freeRideVariants = 6
-    func sendFreeRideVariant(_ variant: Int) async {
-        let hidden = K1GPacket.noSecondaryManeuver, empty: UInt8 = 0x2B, straight: UInt8 = 0x09
-        let hasEta = variant >= 4
-        if variant == 6, !demoMode, state == .connected, let s = socket {
-            try? await s.send(K1GPacket.makeRouteCard(title: "Free ride", projectionOn: true, seq: seq.consume()))
-        }
+    /// Free ride, ~1 Hz: the rider's choice of number in the dash's turn
+    /// circle (`DashNavSettings.freeRideCircle`). The dash passes the map's
+    /// joystick codes (zoom) on only while it shows that circle, whatever is
+    /// in it (#358: tried on a dash; none with the glyph hidden, all with it
+    /// shown). No ETA: there is none to show.
+    func sendFreeRideCircle(ridden: Double, altitude: Double?, settings: DashNavSettings) async {
+        guard let c = settings.freeRideCircleContent(ridden: ridden, altitude: altitude) else { return }
         await sendActiveNav(
-            primaryManeuver: [hidden, empty, straight, hidden, straight, straight][variant - 1],
-            primaryDistanceMeters: 500, primaryUnit: 0x30,
-            totalDistanceMeters: 50, totalDistanceUnit: 0x10,   // 5.0 km
-            useCommaDecimal: false, decimalFmtOn: true, roadName: "Free ride",
-            eta: hasEta ? Date().addingTimeInterval(600) : nil, is24Hour: true,
-            remainingSeconds: hasEta ? 600 : nil
+            primaryManeuver: c.glyph, primaryDistanceMeters: c.value, primaryUnit: c.unit,
+            totalDistanceMeters: c.value, totalDistanceUnit: c.unit,
+            useCommaDecimal: settings.useCommaDecimal, decimalFmtOn: true,
+            roadName: c.text, eta: nil, is24Hour: settings.is24Hour, remainingSeconds: nil
         )
     }
 

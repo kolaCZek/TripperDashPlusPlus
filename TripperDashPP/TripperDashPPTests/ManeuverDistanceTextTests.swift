@@ -177,3 +177,45 @@ struct ManeuverKeywordTests {
         }
     }
 }
+
+/// The number in the dash's circle in a free ride (`freeRideCircle`).
+@MainActor
+struct FreeRideCircleTests {
+    private func settings(_ circle: DashNavSettings.FreeRideCircle?, imperial: Bool = false) -> DashNavSettings {
+        let suite = "FreeRideCircleTests-\(UUID().uuidString)"
+        let s = DashNavSettings(defaults: UserDefaults(suiteName: suite)!)
+        s.units = imperial ? .imperial : .metric
+        if let circle { s.freeRideCircle = circle }
+        UserDefaults().removePersistentDomain(forName: suite)
+        return s
+    }
+
+    @Test func theOdometerIsTheDefault() throws {
+        let c = try #require(settings(nil).freeRideCircleContent(ridden: 12_440, altitude: 300))
+        #expect(c.glyph == 0x40 && c.text == "Ride distance" && c.value == 124 && c.unit == 0x10)   // 12.4 km
+        let start = try #require(settings(nil).freeRideCircleContent(ridden: 0, altitude: nil))
+        #expect(start.value == 0 && start.unit == 0x30)
+    }
+
+    /// Never in km: "1.2 km" would read as a distance.
+    @Test func altitudeIsInWholeMetresOrFeet() throws {
+        let m = try #require(settings(.altitude).freeRideCircleContent(ridden: 0, altitude: 3_978.6))
+        #expect(m.glyph == 0x3B && m.text == "Altitude" && m.value == 3_970 && m.unit == 0x30)
+        let ft = try #require(settings(.altitude, imperial: true).freeRideCircleContent(ridden: 0, altitude: 1_000))
+        #expect(ft.value == 3_280 && ft.unit == 0x50)
+        #expect(settings(.altitude).freeRideCircleContent(ridden: 0, altitude: -12)?.value == 0)
+        #expect(settings(.altitude).freeRideCircleContent(ridden: 0, altitude: nil) == nil)
+    }
+
+    @Test func offSendsNoCircle() {
+        #expect(settings(.off).freeRideCircleContent(ridden: 5_000, altitude: 300) == nil)
+    }
+
+    @Test func theChoiceIsKept() throws {
+        let suite = "FreeRideCircleTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        DashNavSettings(defaults: defaults).freeRideCircle = .altitude
+        #expect(DashNavSettings(defaults: defaults).freeRideCircle == .altitude)
+    }
+}

@@ -129,7 +129,27 @@ final class DashNavSettings {
         }
     }
 
+    /// What the dash's turn circle shows in a free ride. The dash passes the
+    /// joystick on (zoom) only while it shows the circle, so `off` = no zoom.
+    enum FreeRideCircle: String, Codable, CaseIterable, Identifiable {
+        case odometer
+        case altitude
+        case off
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .odometer: return "Odometer"
+            case .altitude: return "Altitude"
+            case .off:      return "Off"
+            }
+        }
+    }
+
     // MARK: - State
+
+    var freeRideCircle: FreeRideCircle = .odometer {
+        didSet { persist() }
+    }
 
     var units: UnitSystem = UnitSystem.deviceDefault {
         didSet { persist() }
@@ -556,6 +576,26 @@ final class DashNavSettings {
         return UInt16(clamped)
     }
 
+    /// The free-ride circle as it goes on the wire: a glyph, the text under
+    /// the circle, the number in it. nil = no circle (off, or no altitude yet).
+    func freeRideCircleContent(ridden: Double, altitude: Double?)
+        -> (glyph: UInt8, text: String, value: UInt16, unit: UInt8)? {
+        switch freeRideCircle {
+        case .off:
+            return nil
+        case .odometer:
+            let unit = primaryUnitWireByte(forMeters: ridden)
+            return (K1GPacket.pinWithTrail, "Ride distance", distanceWireValue(meters: ridden, unitByte: unit), unit)
+        case .altitude:
+            guard let altitude else { return nil }
+            // Always whole metres / feet, never km; in tens, as GPS wobbles.
+            // Below sea level reads 0: the wire has no minus.
+            let unit: UInt8 = units == .metric ? 0x30 : 0x50
+            let value = distanceWireValue(meters: altitude, unitByte: unit)
+            return (K1GPacket.arrowUp, "Altitude", (value / 10) * 10, unit)
+        }
+    }
+
     var useCommaDecimal: Bool { decimalSeparator == .comma }
     var is24Hour: Bool { clockFormat == .h24 }
 
@@ -600,6 +640,7 @@ final class DashNavSettings {
         var progressBarEnabled: Bool?
         var bottomRow: BottomRow?
         var mapProvider: MapProvider?
+        var freeRideCircle: FreeRideCircle?
     }
 
     /// Store the settings live in; tests pass their own suite.
@@ -640,6 +681,7 @@ final class DashNavSettings {
         self.trafficRerouteSavingSeconds = p.trafficRerouteSavingSeconds ?? 300
         self.bottomRow = BottomRow.resolve(p.bottomRow, legacyProgressBar: p.progressBarEnabled)
         self.mapProvider = p.mapProvider ?? .apple
+        self.freeRideCircle = p.freeRideCircle ?? .odometer
     }
 
     private func persist() {
@@ -671,7 +713,8 @@ final class DashNavSettings {
             // Still written so a downgrade to 1.0.5 keeps the bar choice.
             progressBarEnabled: bottomRow == .progress,
             bottomRow: bottomRow,
-            mapProvider: mapProvider
+            mapProvider: mapProvider,
+            freeRideCircle: freeRideCircle
         )
         if let raw = try? JSONEncoder().encode(p) {
             defaults.set(raw, forKey: Self.storeKey)

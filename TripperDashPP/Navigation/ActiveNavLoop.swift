@@ -22,10 +22,10 @@
 //
 //  Lifecycle is tied to streaming, not to having a route: when the
 //  rider isn't navigating but we're still streaming the map (e.g.
-//  free ride), the loop sends the route-card keep-alive and an
-//  active-nav packet (DIAG: `sendFreeRideVariant`),
-//  refreshes the speed-limit sign config and speaks the speed-limit
-//  warning; the RTP streamer's per-frame
+//  free ride), the loop sends the route-card keep-alive and the number
+//  in the turn circle (`sendFreeRideCircle`), refreshes the
+//  speed-limit sign config and speaks the speed-limit warning; the RTP
+//  streamer's per-frame
 //  `sendProjectionFrame` keeps the dash's projection latch open.
 //
 //  All actor isolation: @MainActor. `ActiveNavigator` and `BikeLink`
@@ -51,14 +51,13 @@ final class ActiveNavLoop {
     /// coordinate, not the heading, so the loop reads the fix directly.
     private weak var location: LocationService?
     private let settings: DashNavSettings
+    /// The distance in the dash's circle in a free ride: the one the phone shows.
+    private weak var rideStats: RideStatsService?
 
     /// Tracks the previous tick's "next waypoint" label presence so the
     /// diagnostic only logs on a nil↔non-nil transition (feat/nav-polish
     /// investigation into the label vanishing mid-leg). `nil` = no tick yet.
     private var lastRoadNameWasNil: Bool?
-    /// DIAG (#358): when this free ride began, and the variant last logged.
-    private var freeRideSince: TimeInterval?
-    private var freeRideVariant = 0
     /// Maneuver token of the step the last packet showed a look-ahead
     /// for (drives its hysteresis); nil = none shown, or nav (re)started.
     private var lookaheadShownFor: Int?
@@ -130,6 +129,7 @@ final class ActiveNavLoop {
         mapSource: MapViewSource,
         settings: DashNavSettings,
         location: LocationService? = nil,
+        rideStats: RideStatsService? = nil,
         voice: VoiceNavigator? = nil,
         demo: DemoDashModel? = nil,
         liveActivity: LiveActivityController? = nil
@@ -139,6 +139,7 @@ final class ActiveNavLoop {
         self.mapSource = mapSource
         self.settings = settings
         self.location = location
+        self.rideStats = rideStats
         self.voice = voice
         self.demo = demo
         self.liveActivity = liveActivity
@@ -185,7 +186,6 @@ final class ActiveNavLoop {
         mapSource?.setSpeedSection(nil)
         sunsetPill = nil
         speedLimitWarner = SpeedLimitWarner()
-        (freeRideSince, freeRideVariant) = (nil, 0)
     }
 
     // MARK: - Speed cameras
@@ -273,21 +273,15 @@ final class ActiveNavLoop {
                 imperial: settings.units == .imperial
             )
             emitSpeedLimitVoice()
-            // DIAG (#358): the next variant every 20 s, its number on the map.
-            let now = ProcessInfo.processInfo.systemUptime
-            let since = freeRideSince ?? now
-            freeRideSince = since
-            let variant = Int((now - since) / 20) % BikeLink.freeRideVariants + 1
-            if variant != freeRideVariant {
-                freeRideVariant = variant
-                log.info("DIAG free ride variant \(variant)")
+            // Not over a shared screen: it would cover the other app, and
+            // the joystick doesn't zoom there.
+            if let rideStats, mapSource?.screenShare?.state != .on {
+                // Last: a navigation can start during the await.
+                await bikeLink.sendFreeRideCircle(ridden: rideStats.stats.distanceMeters,
+                                                  altitude: location?.lastFix?.altitude, settings: settings)
             }
-            mapSource?.showNotice(DashNotice(text: "TEST \(variant)", level: .info, duration: 3))
-            await bikeLink.sendFreeRideVariant(variant)   // last: a navigation can start during the await
             return
         }
-
-        (freeRideSince, freeRideVariant) = (nil, 0)
 
         // Snapshot — keep this synchronous so the values are consistent
         // across the wire packet and the overlay.

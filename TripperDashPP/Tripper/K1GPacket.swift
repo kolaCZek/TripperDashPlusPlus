@@ -421,7 +421,7 @@ extension K1GPacket {
     ///    placeholders for OPTIONAL fields stuck permanently — because
     ///    `sendActiveNav` wrote the secondary-maneuver group (now always
     ///    sent), ETA and remaining-time ONLY when it had real values for
-    ///    them, and in free-ride never runs at all. Reported as a stuck roundabout
+    ///    them, and in free-ride never ran at all. Reported as a stuck roundabout
     ///    sub-icon (template's `05 03` = 0x34) and a stuck ETA 03:03.
     ///
     /// The rule that came out of it: this packet may only carry TLVs that
@@ -469,12 +469,12 @@ extension K1GPacket {
             // Field reports (8/2026) traced a stuck roundabout sub-icon and
             // a stuck "ETA 03:03" to exactly this. `sendActiveNav` only
             // emits ETA when there IS an ETA and remaining-time when it has
-            // one — and in free-ride it is never called at all. So any placeholder the template writes into one
+            // one — and in free-ride never sends them. So any placeholder the template writes into one
             // of those optional fields is latched on the dash forever.
             //
             // Omitted, with the reason each is unfixable-by-overwrite:
             //   05 03 / 05 05 / 05 07  secondary maneuver + distance + unit
-            //                          — free ride never calls
+            //                          — free ride didn't call
             //                          `sendActiveNav`; template's 0x34
             //                          is the roundabout the rider saw.
             //   05 08 / 05 54          ETA + ETA format — written only when
@@ -492,8 +492,8 @@ extension K1GPacket {
             // That glyph is `05 02`'s template value 0x3C below. The comment
             // here used to claim these fields were "inert in free-ride" —
             // which contradicts the paragraph above stating `sendActiveNav`
-            // is never called in free-ride at all. Both cannot hold: nothing
-            // overwrites them, so the dash latches the placeholder exactly
+            // was never called in free-ride at all. Both could not hold: nothing
+            // overwrote them, so the dash latches the placeholder exactly
             // like it latched the roundabout icon and the "ETA 03:03". It
             // cleared itself eventually only because the 1 Hz keep-alive
             // card carries no HUD fields, so the dash drops the bubble a few
@@ -817,6 +817,11 @@ extension K1GPacket {
     static func tlvSecondaryManeuver(code: UInt8) -> K1GSegment {
         K1GSegment(type: .navInfo, sub: 0x03, payload: Data([code]))
     }
+
+    /// A map pin with a dotted trail: the ride's distance in a free ride.
+    static let pinWithTrail: UInt8 = 0x40
+    /// The tall arrow up: the altitude in a free ride (no mountain on the dash).
+    static let arrowUp: UInt8 = 0x3B
 
     /// Hidden glyph: clears a look-ahead the dash still shows.
     static let noSecondaryManeuver: UInt8 = 0xFF
