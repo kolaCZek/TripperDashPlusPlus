@@ -139,6 +139,11 @@ If this saves your sanity on a long ride, you can throw a coffee my way:
 
 This project is **source-available under the [PolyForm Noncommercial License](LICENSE)**: read it, build it for your own bike, fork it, send PRs. What you *can't* do is sell it or ship a commercial clone (e.g. a paid App Store copy). The official TripperDash++ on the App Store stays with the original author. Sponsorship buys me time to fix bugs and test on more models, not exclusive features.
 
+## Credits
+
+- **Martin Kolací** ([@kolaCZek](https://github.com/kolaCZek)), author
+- **Hermína**, AI co-developer 🐑
+
 ## License
 
 **[PolyForm Noncommercial 1.0.0](LICENSE)** © 2026 Martin Kolací
