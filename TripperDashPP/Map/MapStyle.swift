@@ -12,8 +12,8 @@
 //  that's `MapStyleSettings.mode`, which can additionally be `.auto`
 //  (sun elevation). `MapStyleResolver` turns a mode + GPS + time into
 //  one of these concrete styles; `MapStyleSettings.look` picks the look.
-//  OpenTopoMap is the one look with its own tiles, the rest of this
-//  header is about the others.
+//  Road and OpenTopoMap have their own tiles, the rest of this header is
+//  about the others.
 //
 //  Why ONE provider (OSM Carto) + a runtime recolour, not two providers:
 //  Light and Dark are the SAME raster cartography — plain OSM Carto. The
@@ -45,9 +45,11 @@
 import CoreGraphics
 import Foundation
 
-/// Settings → Map → Map style. The first three are the same OSM Carto tiles,
-/// recoloured on the phone; OpenTopoMap is another tile server.
+/// Settings → Map → Map style. Road (the default) is drawn on the phone from
+/// vector tiles (`VectorMapPainter`), OpenTopoMap is another tile server, the
+/// rest are the same OSM Carto tiles, recoloured on the phone.
 nonisolated enum MapLook: String, Sendable, CaseIterable, Identifiable {
+    case road
     case standard
     case highContrast
     case muted
@@ -55,21 +57,30 @@ nonisolated enum MapLook: String, Sendable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Road when none was chosen, or one this version doesn't know.
+    init(saved: String?) { self = saved.flatMap(MapLook.init(rawValue:)) ?? .road }
+
+    /// Not the standard map's server: when it is down, the standard map
+    /// stands in (`AppStatus.checkMapServer`).
+    var hasOwnServer: Bool { self == .road || self == .openTopoMap }
+
     var label: String {
         switch self {
         case .standard:     return "Standard"
         case .highContrast: return "High contrast"
         case .muted:        return "Muted"
         case .openTopoMap:  return "OpenTopoMap"
+        case .road:         return "Road"
         }
     }
 
     var note: String {
         switch self {
-        case .standard:     return "The usual map."
+        case .standard:     return "The OpenStreetMap look, with houses and paths."
         case .highContrast: return "Roads stand out more. Brighter at night."
         case .muted:        return "Soft colours, so your route stands out."
         case .openTopoMap:  return "Hills and contour lines. Best outside towns."
+        case .road:         return "Drawn for the dash: wide roads, names always upright."
         }
     }
 
@@ -102,15 +113,28 @@ nonisolated struct MapStyle: Hashable, Sendable {
     /// the assembled composite, so every OSM Carto style and both palettes
     /// share ONE fetch and ONE cached PNG per (z, x, y). MUST be stable and
     /// filesystem-safe.
-    var tileCacheNamespace: String { look == .openTopoMap ? "opentopomap" : "osm" }
+    var tileCacheNamespace: String {
+        switch look {
+        case .openTopoMap: return "opentopomap"
+        case .road:        return "shortbread"
+        default:           return "osm"
+        }
+    }
+
+    /// Zoom of the tile that holds what a z = `zoom` tile shows.
+    func sourceZoom(for zoom: Int) -> Int {
+        look == .road ? min(zoom, VectorMapPainter.maxSourceZoom) : zoom
+    }
 
     /// Tile provider URL template. `{s}` (optional) is a subdomain shard,
     /// `{z}`/`{x}`/`{y}` the slippy-map address. Substituted in
-    /// `OSMTileFetcher`. Both are keyless.
+    /// `OSMTileFetcher`. All are keyless.
     var tileURLTemplate: String {
-        look == .openTopoMap
-            ? "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
-            : "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        switch look {
+        case .openTopoMap: return "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
+        case .road:        return "https://vector.openstreetmap.org/shortbread_v1/{z}/{x}/{y}.mvt"
+        default:           return "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        }
     }
 
     /// Shards for the `{s}` placeholder. OSM Carto has none.
@@ -130,6 +154,7 @@ nonisolated struct MapStyle: Hashable, Sendable {
         case (.muted, .dark):         return .mutedDark
         case (.openTopoMap, .light):  return nil
         case (.openTopoMap, .dark):   return .topoDark
+        case (.road, _):              return nil   // drawn in its final colours
         }
     }
 
@@ -152,12 +177,13 @@ nonisolated struct MapStyle: Hashable, Sendable {
     // both palettes and stay hard-coded at their draw sites.
 
     /// Land fill painted behind missing tiles INSIDE a composite bitmap,
-    /// before any colour transform. Always the OSM Carto land colour
-    /// (~#F2EFE9) regardless of style: for Dark it is inverted by
+    /// before any colour transform. For all but Road the OSM Carto land colour
+    /// (~#F2EFE9) by day and at night: for Dark it is inverted by
     /// `colorTransform` to a near-black that matches the recoloured tiles,
     /// so network drop-outs blend in instead of glaring. Palette-
     /// independent precisely because it is a PRE-transform colour.
     var landFill: CGColor {
+        if look == .road { return VectorMapPainter.land(palette) }
         // OSM Carto land / populated-area fill. The dark palette inverts
         // this to ~#120F09 via the composite recolour.
         return CGColor(red: 242.0/255, green: 239.0/255, blue: 233.0/255, alpha: 1.0)

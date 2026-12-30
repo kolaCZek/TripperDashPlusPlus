@@ -52,7 +52,6 @@ tile-cache + CGContext path is background-safe without it.)
 ## Build prerequisites
 
 None beyond Xcode 26 + a paid Apple Developer Program membership (the Hotspot Configuration entitlement for the in-app Wi-Fi auto-join can't be signed by a free Personal Team). The map uses the
-OSM Carto raster basemap (one keyless tile source; the dark palette is a
-runtime recolour of the same tile, no second download; no third-party
-SDK, no API token, no Secrets file); routing and search use Apple MapKit,
+OpenStreetMap vector tiles, or the raster tiles of another map style (keyless;
+no third-party SDK, no API token, no Secrets file); routing and search use Apple MapKit,
 which is built into iOS. Just open the project and Run on a real device.

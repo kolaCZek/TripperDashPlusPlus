@@ -390,7 +390,7 @@ struct TileFetchQueueTests {
     }
 }
 
-/// OpenTopoMap down: the standard map takes over (`AppStatus.checkTopo`).
+/// OpenTopoMap down: the standard map takes over (`AppStatus.checkMapServer`).
 struct TopoOutageTests {
 
     private let bormio = CLLocationCoordinate2D(latitude: 46.4665, longitude: 10.3745)
@@ -403,7 +403,7 @@ struct TopoOutageTests {
         let topoServer = FakeTileServer(), osmServer = FakeTileServer()
         let topo = fetcher(topoServer), osm = fetcher(osmServer)
         func down(was: Bool) async -> Bool {
-            await OSMTileFetcher.topoIsDown(was: was, near: bormio, topo: topo, standard: osm)
+            await OSMTileFetcher.ownServerIsDown(.openTopoMap, was: was, near: bormio, own: topo, standard: osm, onDisk: { _, _, _, _ in false })
         }
         let up = await down(was: false)
         #expect(!up)
@@ -426,7 +426,7 @@ struct TopoOutageTests {
     @Test func signalComingBackBetweenTheTwoIsNoOutage() async {
         let topoServer = FakeTileServer()
         await topoServer.fail(next: 1)
-        let down = await OSMTileFetcher.topoIsDown(was: false, near: bormio, topo: fetcher(topoServer),
+        let down = await OSMTileFetcher.ownServerIsDown(.openTopoMap, was: false, near: bormio, own: fetcher(topoServer),
                                                    standard: fetcher(FakeTileServer()))
         #expect(!down)
     }
@@ -448,7 +448,7 @@ struct TopoOutageTests {
         let topoServer = FakeTileServer()
         await topoServer.serveWebPage()
         let topo = fetcher(topoServer)
-        let down = await OSMTileFetcher.topoIsDown(was: false, near: bormio, topo: topo, standard: fetcher(FakeTileServer()))
+        let down = await OSMTileFetcher.ownServerIsDown(.openTopoMap, was: false, near: bormio, own: topo, standard: fetcher(FakeTileServer()))
         #expect(down)
         let want = TileWant(window: TileBakeWindow(behind: 500, ahead: 10_000))
         let tile = try? await topo.fetch(style: .light, z: 15, x: 1, y: 1, want: want)
@@ -472,9 +472,9 @@ struct TopoOutageTests {
         #expect(!two && three && !served)
     }
 
-    @Test func onlyOpenTopoMapHasItsOwnTiles() {
+    @Test func recolouredLooksShareTheStandardTiles() {
         let topo = MapStyle(palette: .dark, look: .openTopoMap)
-        for look in MapLook.allCases where look != .openTopoMap {
+        for look in [MapLook.standard, .highContrast, .muted] {
             for palette in [MapStyle.Palette.light, .dark] {
                 let style = MapStyle(palette: palette, look: look)
                 #expect(style.tileCacheNamespace == "osm")

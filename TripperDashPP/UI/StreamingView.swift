@@ -349,7 +349,7 @@ private struct MapStylePage: View {
             Section {
                 ForEach(MapLook.allCases) { row($0) }
             } footer: {
-                Text("Left by day, right at night: Appearance decides which one you see. If the OpenTopoMap server is down, the dash shows the standard map.")
+                Text("Left by day, right at night: Appearance decides which one you see. If the server of Road or OpenTopoMap is down, the dash shows the standard map.")
             }
             Section { MapCredits(look: .openTopoMap) }   // its picture is above
         }
@@ -371,7 +371,7 @@ private struct MapStylePage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(look.label).font(.headline)
                         Text(look.note).font(.subheadline).foregroundStyle(.secondary)
-                        if look == .openTopoMap, chosen, status.topoDown {
+                        if chosen, status.mapServerDown {
                             Text("The server doesn't answer now, so the dash shows the standard map.")
                                 .font(.subheadline)
                                 .foregroundStyle(.orange)
@@ -909,6 +909,8 @@ struct WhatsNewView: View {
         "And happy Pongal, Uttarayan, Lohri and Magh Bihu. Wishing you and your family prosperity, and many safe rides in the new season.")
 
     private let news: [Item] = [
+        ("road.lanes", "A map drawn for your dash",
+         "Wide roads, road numbers, and names that stay upright whichever way you ride. Settings → Map → Map style has the old map and three more looks, one with hills and contour lines."),
         ("map", "Google Maps",
          "With TripperDash++ Pro, pick Google under Maps in Settings: search, routes, turn-by-turn and the maps in the app come from Google Maps. The dash map stays OpenStreetMap."),
         ("motorcycle", "Motorcycle routes",
