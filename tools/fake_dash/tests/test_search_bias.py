@@ -4,6 +4,7 @@ Without a GPS fix the completer used a 600 km box around the centre of the
 Czech Republic, so a rider in India got suggestions near Prague (#267).
 """
 import pathlib
+import re
 
 SRC = (pathlib.Path(__file__).resolve().parents[3]
        / "TripperDashPP/Navigation/LocalSearchService.swift").read_text(encoding="utf-8")
@@ -33,7 +34,7 @@ def test_osm_search_respects_photon_fair_use():
     assert body.index("osmTask?.cancel()") < body.index("guard text.count >= 3")
     assert "Task.sleep(for: .milliseconds(500))" in body
     assert body.index("Task.sleep(") < body.index("URLSession.shared.data(")
-    assert 'forHTTPHeaderField: "User-Agent"' in body
+    assert 'setValue(appUserAgent, forHTTPHeaderField: "User-Agent")' in body
     # Position rounded to ~1 km, as the privacy policy says.
     assert '"%.2f"' in body and '"%.3f"' not in body
     # Clearing the field also drops the OSM rows.
@@ -53,3 +54,9 @@ def test_osm_rows_use_the_list_crash_guards():
     assert 'Text("© OpenStreetMap contributors")' in sec
     assert "search.osmOnly" in sec
     assert '.onDisappear { search.query = "" }' in SHEET
+
+
+def test_no_request_has_a_hard_coded_app_version():
+    app = pathlib.Path(__file__).resolve().parents[3] / "TripperDashPP"
+    hits = [p.name for p in app.rglob("*.swift") if re.search(r"TripperDashPP/\d", p.read_text(encoding="utf-8"))]
+    assert not hits, hits

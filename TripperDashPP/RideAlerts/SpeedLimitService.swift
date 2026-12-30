@@ -336,7 +336,7 @@ actor SpeedLimitService {
         cfg.allowsCellularAccess = true
         cfg.waitsForConnectivity = true
         cfg.httpAdditionalHeaders = [
-            "User-Agent": "TripperDashPP/1.0 (https://github.com/kolaCZek/TripperDashPlusPlus)"
+            "User-Agent": appUserAgent
         ]
         // NB: `URLSessionConfiguration.makeSession()` is a `private`
         // extension scoped to SpeedCameraService.swift, so it's not
