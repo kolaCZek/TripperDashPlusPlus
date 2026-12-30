@@ -284,11 +284,14 @@ nonisolated enum VectorMapPainter {
     /// Halfway between two colours.
     static func mix(_ a: Int, _ b: Int) -> Int {
         var out = 0
-        for shift in [16, 8, 0] { out |= (((a >> shift) & 0xFF) + ((b >> shift) & 0xFF)) / 2 << shift }
+        for shift in [16, 8, 0] { out |= ((((a >> shift) & 0xFF) + ((b >> shift) & 0xFF)) / 2) << shift }
         return out
     }
 
-    private static func rgb(_ hex: Int) -> CGColor {
+    /// `CGColor(red:green:blue:)` is Generic RGB, so a bitmap gets it a little
+    /// lighter than the hex says. The colours were judged like that on the dash
+    /// picture.
+    static func rgb(_ hex: Int) -> CGColor {
         CGColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                 blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
