@@ -116,8 +116,15 @@ actor OSMTileFetcher {
     /// over when it is down (`topoIsDown`).
     static let openTopoMap = OSMTileFetcher(maxRetries: 0)
 
+    /// The vector tiles of the Road style, another server than the standard map's.
+    static let shortbread = OSMTileFetcher(maxRetries: 0)
+
     nonisolated static func serving(_ style: MapStyle) -> OSMTileFetcher {
-        style.look == .openTopoMap ? openTopoMap : shared
+        switch style.look {
+        case .openTopoMap: return openTopoMap
+        case .road:        return shortbread
+        default:           return shared
+        }
     }
 
     typealias Loader = @Sendable (URL) async throws -> (Data, URLResponse)
@@ -314,7 +321,10 @@ actor OSMTileFetcher {
     }
 
     /// A web page served with a 200 (a parked domain) is not a tile.
-    private nonisolated static func isPNG(_ data: Data) -> Bool { data.starts(with: [0x89, 0x50, 0x4E, 0x47]) }
+    private nonisolated static func isTile(_ data: Data, _ style: MapStyle) -> Bool {
+        // A vector tile starts with a layer, or has none.
+        style.look == .road ? data.isEmpty || data.first == 0x1A : data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+    }
 
     /// Whether the server gives out this tile right now: one request, past
     /// the queue and not from the RAM cache.
@@ -323,7 +333,7 @@ actor OSMTileFetcher {
         let url = tileURL(style: style, z: z, x: x, y: y)
         if loader == nil { session.configuration.urlCache?.removeCachedResponse(for: URLRequest(url: url)) }
         guard let (data, response) = try? await load(url),
-              (response as? HTTPURLResponse)?.statusCode == 200, Self.isPNG(data) else { return false }
+              (response as? HTTPURLResponse)?.statusCode == 200, Self.isTile(data, style) else { return false }
         failedInARow = 0
         offline = false
         return true
@@ -380,7 +390,7 @@ actor OSMTileFetcher {
                 let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) }.map { TimeInterval($0) }
                 switch http.statusCode {
                 case 200:
-                    guard Self.isPNG(data) else { throw OSMTileFetchError.http(status: 200) }
+                    guard Self.isTile(data, style) else { throw OSMTileFetchError.http(status: 200) }
                     log.debug("OSM fetch OK \(key, privacy: .public) (\(data.count, privacy: .public) B, attempt \(attempt, privacy: .public))")
                     served += 1
                     erroredKey = nil

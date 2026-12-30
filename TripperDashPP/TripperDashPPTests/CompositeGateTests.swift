@@ -474,7 +474,7 @@ struct TopoOutageTests {
 
     @Test func onlyOpenTopoMapHasItsOwnTiles() {
         let topo = MapStyle(palette: .dark, look: .openTopoMap)
-        for look in MapLook.allCases where look != .openTopoMap {
+        for look in [MapLook.standard, .highContrast, .muted] {
             for palette in [MapStyle.Palette.light, .dark] {
                 let style = MapStyle(palette: palette, look: look)
                 #expect(style.tileCacheNamespace == "osm")

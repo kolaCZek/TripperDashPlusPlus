@@ -1,0 +1,232 @@
+//
+//  VectorMapPainter.swift
+//  TripperDashPP
+//
+//  The "Road" map style: OpenStreetMap's Shortbread vector tiles drawn for a
+//  small round dash. Core Graphics on the CPU, so it works while the phone is
+//  locked (iOS allows no GPU work then).
+//  https://shortbread-tiles.org/schema/1.0/
+//
+
+import CoreGraphics
+import Foundation
+
+/// One source tile as ready paths, in 1/4096 of the tile, y down.
+/// `@unchecked Sendable`: immutable, and so is a CGPath.
+nonisolated final class VectorTilePaths: @unchecked Sendable {
+    nonisolated enum Area: CaseIterable { case town, grass, wood, water, ice }
+
+    /// Drawn in this order, the big roads on top.
+    nonisolated enum Line: String, CaseIterable {
+        case stream, river, rail
+        case track, service, pedestrian, living_street, residential, unclassified
+        case tertiary, secondary, primary, trunk, motorway
+
+        var isRoad: Bool { self != .stream && self != .river && self != .rail }
+    }
+
+    static let units: CGFloat = 4096
+    static let layers: Set<String> = ["ocean", "land", "water_polygons", "water_lines", "streets"]
+
+    let areas: [Area: [CGPath]]
+    let lines: [Line: [CGPath]]
+
+    init?(_ data: Data) {
+        guard let tile = VectorTile(data, layers: Self.layers) else { return nil }
+        var areas: [Area: [CGPath]] = [:]
+        for name in ["ocean", "land", "water_polygons"] {
+            guard let layer = tile.layers[name] else { continue }
+            for f in layer.features where f.type == 3 {
+                guard let area = Self.area(layer: name, kind: f.tags["kind"] ?? "") else { continue }
+                let path = CGMutablePath()
+                Self.add(f, extent: layer.extent, to: path)
+                areas[area, default: []].append(path)
+            }
+        }
+        // Several short paths: Core Graphics slows down on one huge one.
+        var lines: [Line: [CGPath]] = [:], open: [Line: (path: CGMutablePath, points: Int)] = [:]
+        for name in ["water_lines", "streets"] {
+            guard let layer = tile.layers[name] else { continue }
+            for f in layer.features where f.type == 2 {
+                guard let line = Self.line(layer: name, tags: f.tags) else { continue }
+                var chunk = open[line] ?? (CGMutablePath(), 0)
+                Self.add(f, extent: layer.extent, to: chunk.path)
+                chunk.points += f.parts.reduce(0) { $0 + $1.count }
+                if chunk.points > 200 {
+                    lines[line, default: []].append(chunk.path)
+                    open[line] = nil
+                } else {
+                    open[line] = chunk
+                }
+            }
+        }
+        for (line, chunk) in open { lines[line, default: []].append(chunk.path) }
+        self.areas = areas
+        self.lines = lines
+    }
+
+    private static func area(layer: String, kind: String) -> Area? {
+        if layer == "ocean" { return .water }
+        if layer == "water_polygons" { return kind == "glacier" ? .ice : .water }
+        switch kind {
+        case "forest": return .wood
+        case "residential", "commercial", "industrial", "retail": return .town
+        case "grass", "grassland", "meadow", "park", "orchard", "scrub", "heath",
+             "village_green", "vineyard", "golf_course", "recreation_ground": return .grass
+        default: return nil
+        }
+    }
+
+    private static func line(layer: String, tags: [String: String]) -> Line? {
+        let kind = tags["kind"] ?? ""
+        if layer == "water_lines" {
+            guard tags["tunnel"] != "true" else { return nil }
+            return kind == "river" || kind == "canal" ? .river : .stream
+        }
+        if kind == "rail" { return tags["service"] == nil && tags["tunnel"] != "true" ? .rail : nil }
+        guard let line = Line(rawValue: kind), line.isRoad else { return nil }
+        return line
+    }
+
+    private static func add(_ f: VectorTile.Feature, extent: Int, to path: CGMutablePath) {
+        let k = units / CGFloat(extent)
+        for part in f.parts where part.count > 1 {
+            path.addLines(between: part.map { CGPoint(x: CGFloat($0.x) * k, y: CGFloat($0.y) * k) })
+            if f.type == 3 { path.closeSubpath() }
+        }
+    }
+
+    // MARK: - Cache
+
+    nonisolated(unsafe) private static let cache: NSCache<NSString, VectorTilePaths> = {   // thread-safe
+        let cache = NSCache<NSString, VectorTilePaths>()
+        cache.countLimit = 32
+        return cache
+    }()
+
+    /// Parsed once: one source tile is part of many composites.
+    static func cached(z: Int, x: Int, y: Int, data: Data) -> VectorTilePaths? {
+        let key = "\(z)/\(x)/\(y)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let paths = VectorTilePaths(data) else { return nil }
+        cache.setObject(paths, forKey: key)
+        return paths
+    }
+}
+
+nonisolated enum VectorMapPainter {
+    /// Shortbread stops at z=14, which has everything the closer zooms need.
+    static let maxSourceZoom = 14
+
+    static func land(_ palette: MapStyle.Palette) -> CGColor {
+        palette == .dark ? rgb(0x14171C) : rgb(0xF4F1EA)
+    }
+
+    /// Draw `tiles` into a y-down context, each into its `rect` (whole
+    /// pixels). `zoom` is the one the bitmap is made for.
+    static func draw(_ tiles: [(rect: CGRect, paths: VectorTilePaths)], zoom: Int,
+                     palette: MapStyle.Palette, into ctx: CGContext) {
+        let canvas = ctx.boundingBoxOfClipPath
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        /// The tiles have a margin around them: clip it off.
+        func each(_ body: (VectorTilePaths, _ scale: CGFloat, _ visible: CGRect) -> Void) {
+            for (rect, paths) in tiles where rect.intersects(canvas) {
+                let scale = rect.width / VectorTilePaths.units
+                ctx.saveGState()
+                ctx.clip(to: rect)
+                ctx.translateBy(x: rect.minX, y: rect.minY)
+                ctx.scaleBy(x: scale, y: scale)
+                body(paths, scale, ctx.boundingBoxOfClipPath)
+                ctx.restoreGState()
+            }
+        }
+        func stroke(_ line: VectorTilePaths.Line, _ color: CGColor, width: CGFloat) {
+            each { paths, scale, visible in
+                ctx.setStrokeColor(color)
+                ctx.setLineWidth(width / scale)
+                let near = visible.insetBy(dx: -width / scale, dy: -width / scale)
+                for path in paths.lines[line] ?? [] where path.boundingBoxOfPath.intersects(near) {
+                    ctx.addPath(path)
+                    ctx.strokePath()
+                }
+            }
+        }
+
+        for area in VectorTilePaths.Area.allCases {
+            each { paths, _, visible in
+                ctx.setFillColor(color(of: area, palette))
+                for path in paths.areas[area] ?? [] where path.boundingBoxOfPath.intersects(visible) {
+                    ctx.addPath(path)
+                    ctx.fillPath()
+                }
+            }
+        }
+        let shown = VectorTilePaths.Line.allCases.compactMap { line in
+            width(of: line, zoom: zoom).map { (line: line, width: $0) }
+        }
+        for (line, width) in shown where !line.isRoad { stroke(line, color(of: line, palette), width: width) }
+        // All outlines first, so that crossings stay open.
+        let casing = palette == .dark ? rgb(0x05070A) : rgb(0x8A8478)
+        for (line, width) in shown where line.isRoad && line != .track { stroke(line, casing, width: width + (zoom >= 15 ? 4 : 2)) }
+        for (line, width) in shown where line.isRoad { stroke(line, color(of: line, palette), width: width) }
+    }
+
+    /// In pixels of the bitmap; nil = not at this zoom.
+    static func width(of line: VectorTilePaths.Line, zoom: Int) -> CGFloat? {
+        let close: CGFloat
+        switch line {
+        case .motorway: close = 20
+        case .trunk: close = 18
+        case .primary: close = 17
+        case .secondary: close = 15
+        case .tertiary: close = 13
+        case .unclassified: close = 10
+        case .residential: close = 9
+        case .living_street: close = 8
+        case .river: close = 7
+        case .service, .pedestrian: close = 5
+        case .stream: close = 3.5
+        case .rail, .track: close = 3
+        }
+        if zoom >= 16 { return close }
+        if zoom == 15 { return line == .pedestrian ? nil : max(1.5, close * 0.65) }
+        switch line {
+        case .motorway, .trunk, .primary, .secondary, .tertiary, .river, .rail: return max(1, close * 0.32)
+        case .unclassified: return 2
+        default: return nil
+        }
+    }
+
+    private static func color(of area: VectorTilePaths.Area, _ palette: MapStyle.Palette) -> CGColor {
+        let dark = palette == .dark
+        switch area {
+        case .town: return rgb(dark ? 0x1D2128 : 0xE6E1D8)
+        case .grass: return rgb(dark ? 0x182019 : 0xE0EBCB)
+        case .wood: return rgb(dark ? 0x16241B : 0xCBDFB6)
+        case .water: return rgb(dark ? 0x1D4B6E : 0x8FC3E8)
+        case .ice: return rgb(dark ? 0x2A3440 : 0xFFFFFF)
+        }
+    }
+
+    private static func color(of line: VectorTilePaths.Line, _ palette: MapStyle.Palette) -> CGColor {
+        let dark = palette == .dark
+        switch line {
+        case .stream, .river: return rgb(dark ? 0x1D4B6E : 0x8FC3E8)
+        case .rail: return rgb(dark ? 0x4A4F57 : 0x9A9A9A)
+        case .track: return rgb(dark ? 0x6B5C45 : 0xA98F6B)
+        case .motorway: return rgb(dark ? 0xE07A3C : 0xE8743B)
+        case .trunk: return rgb(dark ? 0xD98C3A : 0xF09A3E)
+        case .primary: return rgb(dark ? 0xD9A12F : 0xF7B733)
+        case .secondary: return rgb(dark ? 0xC9B458 : 0xFFE066)
+        case .tertiary: return rgb(dark ? 0xA9B0BA : 0xFFFFFF)
+        case .service, .pedestrian, .living_street, .residential, .unclassified: return rgb(dark ? 0x69717D : 0xFFFFFF)
+        }
+    }
+
+    private static func rgb(_ hex: Int) -> CGColor {
+        CGColor(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+}

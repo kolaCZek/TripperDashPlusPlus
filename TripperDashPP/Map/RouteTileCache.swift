@@ -96,6 +96,8 @@ nonisolated struct TileXY: Hashable, Sendable {
     let y: Int
 }
 
+nonisolated private let compositeLog = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "Composite")
+
 /// A stitched composite's bitmap handed from the off-main `stitch` to the
 /// cache. `@unchecked Sendable`: a CGImage is immutable.
 nonisolated final class CompositeImage: @unchecked Sendable {
@@ -1552,12 +1554,15 @@ final class RouteTileCache {
         // throw, so the slot is always released.
         let aroundRider = want.offset == nil
         await CompositeGate.shared.acquire(urgent: aroundRider)
+        let clock = ContinuousClock(), start = clock.now
         let tile = stitch(
             center: center, zoom: z, gridSide: gridSide, style: style,
             tlx: tlx, tly: tly, fx: fx, fy: fy,
             tiles: tilesData, missing: missing, png: !aroundRider
         )
         await CompositeGate.shared.release()
+        let ms = Int((clock.now - start) / Duration.milliseconds(1))
+        compositeLog.info("Composite \(style.name, privacy: .public) z\(z, privacy: .public): \(ms, privacy: .public) ms, \(missing.count, privacy: .public) tiles missing")
         return tile
     }
 
@@ -1565,11 +1570,29 @@ final class RouteTileCache {
     /// any error (network, 429, no longer wanted): the composite draws with
     /// that tile's area land-filled — degraded UX is better than a black
     /// screen — and is repaired later.
-    nonisolated private static func tileData(style: MapStyle, z: Int, x: Int, y: Int, want: TileWant) async -> Data? {
+    nonisolated private static func tileData(style: MapStyle, z shownZoom: Int, x shownX: Int, y shownY: Int, want: TileWant) async -> Data? {
+        let z = style.sourceZoom(for: shownZoom)
+        let x = shownX >> (shownZoom - z), y = shownY >> (shownZoom - z)
         if let cached = await TileDiskCache.shared.read(style: style, z: z, x: x, y: y) { return cached }
         guard let data = try? await OSMTileFetcher.serving(style).fetch(style: style, z: z, x: x, y: y, want: want) else { return nil }
         await TileDiskCache.shared.write(style: style, z: z, x: x, y: y, pngData: data)
         return data
+    }
+
+    /// The Road style's tiles: one source tile covers several shown ones.
+    nonisolated private static func drawVector(_ tiles: [(tx: Int, ty: Int, data: Data?)], zoom: Int, style: MapStyle,
+                                               tlx: Int, tly: Int, offsetX: Double, offsetY: Double, into ctx: CGContext) {
+        let z = style.sourceZoom(for: zoom), shift = zoom - z
+        let side = Double(WebMercator.tilePixels << shift)
+        var sources: [TileXY: Data] = [:]
+        for t in tiles { if let data = t.data { sources[TileXY(x: (tlx + t.tx) >> shift, y: (tly + t.ty) >> shift)] = data } }
+        let ready: [(rect: CGRect, paths: VectorTilePaths)] = sources.compactMap { at, data in
+            guard let paths = VectorTilePaths.cached(z: z, x: at.x, y: at.y, data: data) else { return nil }
+            return (CGRect(x: offsetX + Double((at.x << shift) - tlx) * Double(WebMercator.tilePixels),
+                           y: offsetY + Double((at.y << shift) - tly) * Double(WebMercator.tilePixels),
+                           width: side, height: side), paths)
+        }
+        VectorMapPainter.draw(ready, zoom: zoom, palette: style.palette, into: ctx)
     }
 
     /// CPU half of `composite`: paint the fetched tiles into one bitmap,
@@ -1646,7 +1669,11 @@ final class RouteTileCache {
         // Whole-pixel offsets (above): a plain copy, no resampling.
         ctx.interpolationQuality = .none
 
-        for entry in tilesData {
+        if style.look == .road {
+            drawVector(tilesData, zoom: z, style: style, tlx: tlx, tly: tly,
+                       offsetX: paintOffsetX, offsetY: paintOffsetY, into: ctx)
+        }
+        for entry in tilesData where style.look != .road {
             guard let data = entry.data else { continue }
             // Decoded-tile cache first: neighbouring composites share
             // most of their source tiles, so most lookups are hits.
@@ -1696,7 +1723,7 @@ final class RouteTileCache {
         // wash out in the dash's 4:2:0 H.264); before the invert it would
         // brighten the dark map 1.5× (glare at night).
         style.colorTransform?.applyInPlace(to: ctx)
-        TileColorTransform.sharpenInPlace(ctx)
+        if style.look != .road { TileColorTransform.sharpenInPlace(ctx) }
 
         guard let outImage = ctx.makeImage() else { return nil }
         let image = CompositeImage(outImage)
