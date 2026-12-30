@@ -72,5 +72,9 @@ def test_a_fine_tile_with_holes_does_not_cover_a_whole_base_tile():
     frame = decl_body(VIEW, "private func drawTileCacheFrame(")
     i = frame.index("if activeLayer == .fine, drawCache === cache, let fine = picked?.0, !fine.missing.isEmpty,")
     assert "whole.0.missing.isEmpty {" in frame[i:i + 400] and "picked = whole" in frame[i:i + 500]
+    # The hint stays the fine layer's own, or the two would alternate.
+    hint = frame.index("let layerHint = picked?.1 ?? 0")
+    assert frame.index("var picked = cache.nearestTile(") < hint < frame.index("picked = base.nearestTile(")
+    assert "lastTileHintIndex = layerHint" in frame[i:]
     layer = decl_body(VIEW, "private func positionLayerTile(")
     assert "activeLayer != .fine || tile.missing.isEmpty || routeTileCache?.holes(near: rider) != 0" in layer

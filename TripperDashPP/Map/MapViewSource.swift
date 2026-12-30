@@ -2045,6 +2045,10 @@ nonisolated extension MapFrame {
         if activeLayer != layerBefore { lastTileHintIndex = 0 }
         var drawCache = cache
         var picked = cache.nearestTile(to: fix.coordinate, hintIndex: lastTileHintIndex)
+        // This layer's own index, also when the base is drawn below: starting
+        // over from 0 could pick another tile each frame and flash between
+        // the two layers.
+        let layerHint = picked?.1 ?? 0
         // Coarse / fine bake no wing rows, so a rider more than ~1.5 km off
         // the route misses there (`nearestTile`) — retry base, whose
         // wings cover off-route. Full scan: the hint indexes the sibling.
@@ -2068,7 +2072,7 @@ nonisolated extension MapFrame {
             return
         }
         // A base index is no hint for the active sibling layer.
-        lastTileHintIndex = drawCache === cache ? idx : 0
+        lastTileHintIndex = layerHint
 
         // ── HARD INVARIANT: the drawn tile must actually contain the rider ──
         //
@@ -2128,7 +2132,7 @@ nonisolated extension MapFrame {
             return
         }
         // The zoom asks for z=16 / z=13 but no route tile of that layer is
-        // here (the fine layer is not rebuilt after a reroute or leg change,
+        // here, or a z=16 one with holes (the fine layer is not rebuilt after a reroute or leg change,
         // a layer is still baking, or it missed): the tile around the
         // rider, the route's own tiles under it in 3D.
         if drawCache === routeTileCache, let (layerTile, layerImage) = positionLayerTile(rider: fix.coordinate) {
