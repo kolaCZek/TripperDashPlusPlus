@@ -1402,11 +1402,12 @@ final class AppStatus {
     /// the Auto picker.
     private(set) var effectiveMapStyle: MapStyle = .light
 
-    /// OpenTopoMap is chosen but down: the standard map is drawn until it is
-    /// back. The rider's choice stays.
-    private(set) var topoDown = false
-    @ObservationIgnored private var topoCheck: Task<Void, Never>?
-    @ObservationIgnored private var nextTopoCheck = Date.distantPast
+    /// The chosen look's own server is down, or without signal only the
+    /// OSM map is on the phone here: that one is drawn until the look's
+    /// own map can be had again. The rider's choice stays.
+    private(set) var mapServerDown = false
+    @ObservationIgnored private var mapServerCheck: Task<Void, Never>?
+    @ObservationIgnored private var nextMapServerCheck = Date.distantPast
 
     /// When the palette was last checked against the sun (once a minute) and
     /// last changed (the resolver's dwell lock, so Auto can't strobe).
@@ -3446,7 +3447,7 @@ final class AppStatus {
     /// we drive `MapViewSource.setMapStyle`, which holds the old tile
     /// cache visible until the new one can replace it.
     private func maybeUpdateMapStyle(_ fix: Fix) {
-        checkTopo(near: fix.coordinate)
+        checkMapServer(near: fix.coordinate)
         let now = Date()
         guard styleClock.isDue(now) else { return }
         let next = MapStyleResolver.resolve(
@@ -3479,44 +3480,47 @@ final class AppStatus {
         styleClock.evaluated(switched: next != effectiveMapStyle, hadFix: coord != nil, now: Date())
         effectiveMapStyle = next
         applyMapStyle()
-        if let coord { checkTopo(near: coord, atOnce: true) }
+        if let coord { checkMapServer(near: coord, atOnce: true) }
     }
 
     /// Hand the palette and the look to the renderer.
     private func applyMapStyle() {
         let look = mapStyleSettings.look
         mapViewSource.setMapStyle(MapStyle(palette: effectiveMapStyle.palette,
-                                           look: look == .openTopoMap && topoDown ? .standard : look))
+                                           look: look.hasOwnServer && mapServerDown ? .osm : look))
     }
 
     /// Settings → Map → Map style. Persists and applies at once.
     func setMapLook(_ look: MapLook) {
         guard look != mapStyleSettings.look else { return }
         mapStyleSettings.look = look
-        topoDown = false
+        mapServerDown = false
         applyMapStyle()
-        if let coord = locationService.lastFix?.coordinate { checkTopo(near: coord, atOnce: true) }
+        if let coord = locationService.lastFix?.coordinate { checkMapServer(near: coord, atOnce: true) }
     }
 
-    /// With OpenTopoMap chosen: the standard map when its server is down, and
-    /// back once it answers. Called per GPS fix; asks the servers only when
+    /// Rider and Terrain: the OSM map when their server is down (or
+    /// without signal, `ownServerIsDown`), and back once it answers. Called per GPS fix; asks the servers only when
     /// tiles keep failing, every 5 minutes while down, and `atOnce` at a
     /// ride start or when the rider picks it.
-    private func checkTopo(near coord: CLLocationCoordinate2D, atOnce: Bool = false) {
-        guard mapStyleSettings.look == .openTopoMap, topoCheck == nil,
-              atOnce || Date() >= nextTopoCheck else { return }
-        nextTopoCheck = Date().addingTimeInterval(5)
-        topoCheck = Task {
-            defer { topoCheck = nil }
-            if !atOnce, !topoDown {
-                guard await OSMTileFetcher.openTopoMap.isFailing else { return }
+    private func checkMapServer(near coord: CLLocationCoordinate2D, atOnce: Bool = false) {
+        let look = mapStyleSettings.look
+        guard look.hasOwnServer, mapServerCheck == nil,
+              atOnce || Date() >= nextMapServerCheck else { return }
+        nextMapServerCheck = Date().addingTimeInterval(5)
+        mapServerCheck = Task {
+            defer { mapServerCheck = nil }
+            let own = OSMTileFetcher.serving(MapStyle(palette: .light, look: look))
+            if !atOnce, !mapServerDown {
+                guard await own.isFailing else { return }
             }
-            let down = await OSMTileFetcher.topoIsDown(was: topoDown, near: coord,
-                                                       topo: .openTopoMap, standard: .shared)
-            if down { nextTopoCheck = Date().addingTimeInterval(300) }
-            guard down != topoDown, mapStyleSettings.look == .openTopoMap else { return }
-            topoDown = down
-            mapStyleLog.info("OpenTopoMap \(down ? "is down, standard map instead" : "is back", privacy: .public)")
+            let down = await OSMTileFetcher.ownServerIsDown(look, was: mapServerDown, near: coord,
+                                                            own: own, osm: .shared)
+            guard mapStyleSettings.look == look else { return }
+            if down { nextMapServerCheck = Date().addingTimeInterval(300) }
+            guard down != mapServerDown else { return }
+            mapServerDown = down
+            mapStyleLog.info("\(look.label, privacy: .public) map: \(down ? "OSM map instead" : "own map again", privacy: .public)")
             applyMapStyle()
         }
     }

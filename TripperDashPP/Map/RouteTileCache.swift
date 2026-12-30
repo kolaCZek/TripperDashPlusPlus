@@ -88,6 +88,9 @@ nonisolated struct RouteTile: Sendable {
     /// Empty = complete; otherwise `extend` / `ensurePositionFallback` bake
     /// the composite again once one of them can be had.
     let missing: [TileXY]
+    /// Names on this map, drawn over the frame (`MapFrame.drawMapLabels`).
+    /// Only the Rider style has them: the other tiles come with theirs.
+    var labels: [MapLabel] = []
 }
 
 /// Slippy-map address of a source tile (the zoom is the composite's).
@@ -95,6 +98,8 @@ nonisolated struct TileXY: Hashable, Sendable {
     let x: Int
     let y: Int
 }
+
+nonisolated private let compositeLog = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "Composite")
 
 /// A stitched composite's bitmap handed from the off-main `stitch` to the
 /// cache. `@unchecked Sendable`: a CGImage is immutable.
@@ -1497,8 +1502,9 @@ final class RouteTileCache {
         guard want.rank != nil else { return nil }
         if !repairing.isEmpty {
             let came = await withTaskGroup(of: Bool.self) { group in
-                for t in repairing {
-                    group.addTask { await RouteTileCache.tileData(style: style, z: z, x: t.x, y: t.y, want: want) != nil }
+                let shift = z - style.sourceZoom(for: z)
+                for t in Set(repairing.map({ sourceTile(x: $0.x, y: $0.y, shift: shift) })) {
+                    group.addTask { await RouteTileCache.tileData(style: style, z: z - shift, x: t.x, y: t.y, want: want) != nil }
                 }
                 return await group.reduce(false) { $0 || $1 }
             }
@@ -1520,24 +1526,18 @@ final class RouteTileCache {
         // Fetch all gridSide² (25 at gridSide=5) tiles in parallel. Each call
         // hits TileDiskCache first then OSMTileFetcher; misses are
         // rare on a re-bake of familiar territory.
-        let tilesData: [(tx: Int, ty: Int, data: Data?)] = await withTaskGroup(
-            of: (Int, Int, Data?).self
-        ) { group in
-            for ty in 0..<gridSide {
-                for tx in 0..<gridSide {
-                    let absX = tlx + tx
-                    let absY = tly + ty
-                    group.addTask {
-                        (tx, ty, await RouteTileCache.tileData(style: style, z: z, x: absX, y: absY, want: want))
-                    }
-                }
+        // One source tile may cover several shown ones (Rider): asked for once.
+        let shift = z - style.sourceZoom(for: z)
+        let shownTiles = (0..<gridSide * gridSide).map { (tx: $0 % gridSide, ty: $0 / gridSide) }
+        let sources = Set(shownTiles.map { sourceTile(x: tlx + $0.tx, y: tly + $0.ty, shift: shift) })
+        let fetched: [TileXY: Data] = await withTaskGroup(of: (TileXY, Data?).self) { group in
+            for t in sources {
+                group.addTask { (t, await RouteTileCache.tileData(style: style, z: z - shift, x: t.x, y: t.y, want: want)) }
             }
-            var collected: [(Int, Int, Data?)] = []
-            collected.reserveCapacity(gridSide * gridSide)
-            for await result in group {
-                collected.append(result)
-            }
-            return collected
+            return await group.reduce(into: [:]) { $0[$1.0] = $1.1 }
+        }
+        let tilesData = shownTiles.map {
+            (tx: $0.tx, ty: $0.ty, data: fetched[sourceTile(x: tlx + $0.tx, y: tly + $0.ty, shift: shift)])
         }
 
         // Bail if we didn't get a single tile — composite would be
@@ -1552,12 +1552,15 @@ final class RouteTileCache {
         // throw, so the slot is always released.
         let aroundRider = want.offset == nil
         await CompositeGate.shared.acquire(urgent: aroundRider)
+        let clock = ContinuousClock(), start = clock.now
         let tile = stitch(
             center: center, zoom: z, gridSide: gridSide, style: style,
             tlx: tlx, tly: tly, fx: fx, fy: fy,
             tiles: tilesData, missing: missing, png: !aroundRider
         )
         await CompositeGate.shared.release()
+        let ms = Int((clock.now - start) / Duration.milliseconds(1))
+        compositeLog.info("Composite \(style.name, privacy: .public) z\(z, privacy: .public): \(ms, privacy: .public) ms, \(missing.count, privacy: .public) tiles missing")
         return tile
     }
 
@@ -1570,6 +1573,36 @@ final class RouteTileCache {
         guard let data = try? await OSMTileFetcher.serving(style).fetch(style: style, z: z, x: x, y: y, want: want) else { return nil }
         await TileDiskCache.shared.write(style: style, z: z, x: x, y: y, pngData: data)
         return data
+    }
+
+    /// The source tile, `shift` zooms out, that holds this shown one.
+    nonisolated static func sourceTile(x: Int, y: Int, shift: Int) -> TileXY { TileXY(x: x >> shift, y: y >> shift) }
+
+    /// Where that source tile lands on a bitmap whose shown tile
+    /// (`tlx`, `tly`) is at `offset`.
+    nonisolated static func sourceRect(_ t: TileXY, shift: Int, tlx: Int, tly: Int, offset: CGPoint) -> CGRect {
+        let side = WebMercator.tilePixels
+        return CGRect(x: offset.x + CGFloat(((t.x << shift) - tlx) * side), y: offset.y + CGFloat(((t.y << shift) - tly) * side),
+                      width: CGFloat(side << shift), height: CGFloat(side << shift))
+    }
+
+    /// The Rider style's tiles, and the names on them.
+    nonisolated private static func drawVector(_ tiles: [(tx: Int, ty: Int, data: Data?)], zoom: Int, style: MapStyle,
+                                               tlx: Int, tly: Int, offsetX: Double, offsetY: Double, into ctx: CGContext) -> [MapLabel] {
+        let z = style.sourceZoom(for: zoom), shift = zoom - z
+        var sources: [TileXY: Data] = [:]
+        for t in tiles { if let data = t.data { sources[sourceTile(x: tlx + t.tx, y: tly + t.ty, shift: shift)] = data } }
+        let ready: [(rect: CGRect, paths: VectorTilePaths)] = sources.compactMap { at, data in
+            guard let paths = VectorTilePaths.cached(z: z, x: at.x, y: at.y, data: data) else { return nil }
+            return (sourceRect(at, shift: shift, tlx: tlx, tly: tly, offset: CGPoint(x: offsetX, y: offsetY)), paths)
+        }
+        VectorMapPainter.draw(ready, zoom: zoom, palette: style.palette, into: ctx)
+        let shown = Set(tiles.map { TileXY(x: tlx + $0.tx, y: tly + $0.ty) })
+        return ready.flatMap(\.paths.labels).filter { label in
+            guard zoom >= 16 || label.kind != .street else { return false }
+            let at = WebMercator.tile(for: label.coordinate, zoom: zoom)
+            return shown.contains(TileXY(x: Int(floor(at.x)), y: Int(floor(at.y))))
+        }
     }
 
     /// CPU half of `composite`: paint the fetched tiles into one bitmap,
@@ -1646,7 +1679,12 @@ final class RouteTileCache {
         // Whole-pixel offsets (above): a plain copy, no resampling.
         ctx.interpolationQuality = .none
 
-        for entry in tilesData {
+        var labels: [MapLabel] = []
+        if style.look == .rider {
+            labels = drawVector(tilesData, zoom: z, style: style, tlx: tlx, tly: tly,
+                       offsetX: paintOffsetX, offsetY: paintOffsetY, into: ctx)
+        }
+        for entry in tilesData where style.look != .rider {
             guard let data = entry.data else { continue }
             // Decoded-tile cache first: neighbouring composites share
             // most of their source tiles, so most lookups are hits.
@@ -1696,7 +1734,7 @@ final class RouteTileCache {
         // wash out in the dash's 4:2:0 H.264); before the invert it would
         // brighten the dark map 1.5× (glare at night).
         style.colorTransform?.applyInPlace(to: ctx)
-        TileColorTransform.sharpenInPlace(ctx)
+        if style.look != .rider { TileColorTransform.sharpenInPlace(ctx) }
 
         guard let outImage = ctx.makeImage() else { return nil }
         let image = CompositeImage(outImage)
@@ -1705,7 +1743,7 @@ final class RouteTileCache {
             return (RouteTile(center: center, jpeg: Data(),
                               pixelSize: CGSize(width: bitmapSize, height: bitmapSize),
                               centerPixel: centerPixel, pxPerDegLon: pxPerDegLon,
-                              pxPerDegLat: pxPerDegLat, osmZoom: z, missing: missing), image)
+                              pxPerDegLat: pxPerDegLat, osmZoom: z, missing: missing, labels: labels), image)
         }
 
         // PNG encode (lossless; OSM Carto's palette compresses well — a
@@ -1727,7 +1765,8 @@ final class RouteTileCache {
             pxPerDegLon: pxPerDegLon,
             pxPerDegLat: pxPerDegLat,
             osmZoom: z,
-            missing: missing
+            missing: missing,
+            labels: labels
         ), image)
     }
 }

@@ -112,12 +112,20 @@ actor OSMTileFetcher {
 
     static let shared = OSMTileFetcher()
     /// OpenTopoMap's own: its queue, pauses and outages must not hold up the
-    /// standard map. No retries: a small server, and the standard map takes
-    /// over when it is down (`topoIsDown`).
+    /// OSM map. No retries: a small server, and the OSM map takes
+    /// over when it is down (`ownServerIsDown`).
     static let openTopoMap = OSMTileFetcher(maxRetries: 0)
 
+    /// The vector tiles of the Rider style, another server than the OSM map's.
+    /// One retry: a single hiccup must not switch the default map to it.
+    static let shortbread = OSMTileFetcher(maxRetries: 1)
+
     nonisolated static func serving(_ style: MapStyle) -> OSMTileFetcher {
-        style.look == .openTopoMap ? openTopoMap : shared
+        switch style.look {
+        case .rider:   return shortbread
+        case .osm:     return shared
+        case .terrain: return openTopoMap
+        }
     }
 
     typealias Loader = @Sendable (URL) async throws -> (Data, URLResponse)
@@ -134,10 +142,10 @@ actor OSMTileFetcher {
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "OSMTileFetcher")
 
     // Tile provider URL is no longer a single constant — it comes from
-    // the `MapStyle` passed into `fetch` (`MapStyle.tileURLTemplate`). Every
-    // style but OpenTopoMap uses the SAME OSM Carto source, recoloured at
-    // composite time. One instance per provider (`serving`), the same
-    // rate-limit / retry / dedupe machinery for both.
+    // the `MapStyle` passed into `fetch` (`MapStyle.tileURLTemplate`). Both
+    // palettes of the OSM look use the SAME source, recoloured at composite
+    // time. One instance per provider (`serving`), the same
+    // rate-limit / retry / dedupe machinery for all.
 
     /// Cap concurrent fetches. OSM policy is "no heavy use" — 4 in
     /// flight is conservative for a navigation app and matches the
@@ -176,7 +184,7 @@ actor OSMTileFetcher {
     private var erroredKey: String?
 
     /// Tiles that failed since the last one served. One bad tile is not an
-    /// outage, three in a row may be (`topoIsDown` finds out).
+    /// outage, three in a row may be (`ownServerIsDown` finds out).
     private var failedInARow = 0
     var isFailing: Bool { isBlocked || failedInARow >= 3 }
 
@@ -200,7 +208,7 @@ actor OSMTileFetcher {
         )
         config.httpAdditionalHeaders = [
             "User-Agent": appUserAgent,
-            "Accept": "image/png,image/*;q=0.8"
+            "Accept": "image/png,application/vnd.mapbox-vector-tile,image/*;q=0.8"
         ]
         // Allow tile fetches over cellular — this IS a motorbike nav app.
         config.allowsCellularAccess = true
@@ -314,7 +322,10 @@ actor OSMTileFetcher {
     }
 
     /// A web page served with a 200 (a parked domain) is not a tile.
-    private nonisolated static func isPNG(_ data: Data) -> Bool { data.starts(with: [0x89, 0x50, 0x4E, 0x47]) }
+    private nonisolated static func isTile(_ data: Data, _ style: MapStyle) -> Bool {
+        // A vector tile we can't read would stay on the disk as a hole.
+        style.look == .rider ? VectorTile(data, layers: VectorTilePaths.layers) != nil : data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+    }
 
     /// Whether the server gives out this tile right now: one request, past
     /// the queue and not from the RAM cache.
@@ -323,26 +334,39 @@ actor OSMTileFetcher {
         let url = tileURL(style: style, z: z, x: x, y: y)
         if loader == nil { session.configuration.urlCache?.removeCachedResponse(for: URLRequest(url: url)) }
         guard let (data, response) = try? await load(url),
-              (response as? HTTPURLResponse)?.statusCode == 200, Self.isPNG(data) else { return false }
+              (response as? HTTPURLResponse)?.statusCode == 200, Self.isTile(data, style) else { return false }
         failedInARow = 0
         offline = false
         return true
     }
 
-    /// Whether the standard map should stand in for OpenTopoMap around
-    /// `coord`: it gives no tile while the standard server does. With
-    /// neither there is no signal, which says nothing about OpenTopoMap, and
-    /// its tiles on the disk are the better map: stays as it `was`. Asked
+    /// Named, because Xcode warns about the `await` in a closure used as a default argument.
+    @Sendable private nonisolated static func isOnDisk(_ style: MapStyle, z: Int, x: Int, y: Int) async -> Bool {
+        await TileDiskCache.shared.read(style: style, z: z, x: x, y: y) != nil
+    }
+
+    /// Whether the OSM map should stand in for `look` around `coord`:
+    /// its `own` server gives no tile while the OSM one does. With
+    /// neither there is no signal, which says nothing about the server: stays
+    /// as it `was`, unless only one of the two maps is on the disk here. Asked
     /// again at the end: the signal may have come back between the two.
-    nonisolated static func topoIsDown(was: Bool, near coord: CLLocationCoordinate2D,
-                                       topo: OSMTileFetcher, standard: OSMTileFetcher) async -> Bool {
-        let z = 15
+    nonisolated static func ownServerIsDown(_ look: MapLook, was: Bool, near coord: CLLocationCoordinate2D,
+                                            own: OSMTileFetcher, osm: OSMTileFetcher,
+                                            onDisk: @Sendable (MapStyle, Int, Int, Int) async -> Bool = OSMTileFetcher.isOnDisk) async -> Bool {
+        let z = VectorMapPainter.maxSourceZoom       // every server has it
         let tile = WebMercator.tile(for: coord, zoom: z)
         let x = Int(floor(tile.x)), y = Int(floor(tile.y))
-        let style = MapStyle(palette: .light, look: .openTopoMap)
-        if await topo.answers(style: style, z: z, x: x, y: y) { return false }
-        guard await standard.answers(style: .light, z: z, x: x, y: y) else { return was }
-        return await !topo.answers(style: style, z: z, x: x, y: y)
+        let style = MapStyle(palette: .light, look: look)
+        if await own.answers(style: style, z: z, x: x, y: y) { return false }
+        guard await osm.answers(style: .light, z: z, x: x, y: y) else {
+            let shown = 15, near = WebMercator.tile(for: coord, zoom: shown)
+            let nx = Int(floor(near.x)), ny = Int(floor(near.y))
+            let source = style.sourceZoom(for: shown), shift = shown - source
+            let ownThere = await onDisk(style, source, nx >> shift, ny >> shift)
+            let osmThere = await onDisk(.light, shown, nx, ny)
+            return ownThere == osmThere ? was : osmThere
+        }
+        return await !own.answers(style: style, z: z, x: x, y: y)
     }
 
     /// Wrap a single fetch with the concurrency-gate dance + retry
@@ -380,7 +404,7 @@ actor OSMTileFetcher {
                 let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) }.map { TimeInterval($0) }
                 switch http.statusCode {
                 case 200:
-                    guard Self.isPNG(data) else { throw OSMTileFetchError.http(status: 200) }
+                    guard Self.isTile(data, style) else { throw OSMTileFetchError.http(status: 200) }
                     log.debug("OSM fetch OK \(key, privacy: .public) (\(data.count, privacy: .public) B, attempt \(attempt, privacy: .public))")
                     served += 1
                     erroredKey = nil

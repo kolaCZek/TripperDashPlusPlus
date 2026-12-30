@@ -12,8 +12,8 @@
 //  that's `MapStyleSettings.mode`, which can additionally be `.auto`
 //  (sun elevation). `MapStyleResolver` turns a mode + GPS + time into
 //  one of these concrete styles; `MapStyleSettings.look` picks the look.
-//  OpenTopoMap is the one look with its own tiles, the rest of this
-//  header is about the others.
+//  Rider and Terrain have their own tiles, the rest of this header is about
+//  the OSM look.
 //
 //  Why ONE provider (OSM Carto) + a runtime recolour, not two providers:
 //  Light and Dark are the SAME raster cartography — plain OSM Carto. The
@@ -45,31 +45,36 @@
 import CoreGraphics
 import Foundation
 
-/// Settings → Map → Map style. The first three are the same OSM Carto tiles,
-/// recoloured on the phone; OpenTopoMap is another tile server.
+/// Settings → Map → Map style. Rider (the default) is drawn on the phone from
+/// vector tiles (`VectorMapPainter`), OSM is the OSM Carto tiles, Terrain is
+/// OpenTopoMap, another tile server.
 nonisolated enum MapLook: String, Sendable, CaseIterable, Identifiable {
-    case standard
-    case highContrast
-    case muted
-    case openTopoMap
+    case rider
+    case osm
+    case terrain
 
     var id: String { rawValue }
 
+    /// Rider when none was chosen, or one this version doesn't know.
+    init(saved: String?) { self = saved.flatMap(MapLook.init(rawValue:)) ?? .rider }
+
+    /// Not the OSM map's server: when it is down, the OSM map stands in
+    /// (`AppStatus.checkMapServer`).
+    var hasOwnServer: Bool { self != .osm }
+
     var label: String {
         switch self {
-        case .standard:     return "Standard"
-        case .highContrast: return "High contrast"
-        case .muted:        return "Muted"
-        case .openTopoMap:  return "OpenTopoMap"
+        case .rider:   return "Rider"
+        case .osm:     return "OSM"
+        case .terrain: return "Terrain"
         }
     }
 
     var note: String {
         switch self {
-        case .standard:     return "The usual map."
-        case .highContrast: return "Roads stand out more. Brighter at night."
-        case .muted:        return "Soft colours, so your route stands out."
-        case .openTopoMap:  return "Hills and contour lines. Best outside towns."
+        case .rider:   return "Drawn for the dash: wide roads, names always upright."
+        case .osm:     return "The OpenStreetMap look, with houses and paths."
+        case .terrain: return "Hills and contour lines. Best outside towns."
         }
     }
 
@@ -85,7 +90,7 @@ nonisolated struct MapStyle: Hashable, Sendable {
     nonisolated enum Palette: Sendable { case light, dark }
 
     var palette: Palette
-    var look: MapLook = .standard
+    var look: MapLook = .osm
 
     static let light = MapStyle(palette: .light)
     static let dark = MapStyle(palette: .dark)
@@ -99,22 +104,35 @@ nonisolated struct MapStyle: Hashable, Sendable {
     /// `DecodedTileCache` keys.
     ///
     /// One per tile PROVIDER, not per style: the recolour happens later, on
-    /// the assembled composite, so every OSM Carto style and both palettes
-    /// share ONE fetch and ONE cached PNG per (z, x, y). MUST be stable and
+    /// the assembled composite, so both palettes of the OSM look share ONE
+    /// fetch and ONE cached PNG per (z, x, y). MUST be stable and
     /// filesystem-safe.
-    var tileCacheNamespace: String { look == .openTopoMap ? "opentopomap" : "osm" }
+    var tileCacheNamespace: String {
+        switch look {
+        case .rider:   return "shortbread"
+        case .osm:     return "osm"
+        case .terrain: return "opentopomap"
+        }
+    }
+
+    /// Zoom of the tile that holds what a z = `zoom` tile shows.
+    func sourceZoom(for zoom: Int) -> Int {
+        look == .rider ? min(zoom, VectorMapPainter.maxSourceZoom) : zoom
+    }
 
     /// Tile provider URL template. `{s}` (optional) is a subdomain shard,
     /// `{z}`/`{x}`/`{y}` the slippy-map address. Substituted in
-    /// `OSMTileFetcher`. Both are keyless.
+    /// `OSMTileFetcher`. All are keyless.
     var tileURLTemplate: String {
-        look == .openTopoMap
-            ? "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
-            : "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        switch look {
+        case .terrain: return "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
+        case .rider:   return "https://vector.openstreetmap.org/shortbread_v1/{z}/{x}/{y}.mvt"
+        case .osm:     return "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        }
     }
 
     /// Shards for the `{s}` placeholder. OSM Carto has none.
-    var subdomains: [String] { look == .openTopoMap ? ["a", "b", "c"] : [] }
+    var subdomains: [String] { look == .terrain ? ["a", "b", "c"] : [] }
 
     /// Recolour applied to the assembled composite bitmap after the tiles
     /// are drawn; nil = as served (OpenTopoMap by day has contrast enough).
@@ -122,14 +140,11 @@ nonisolated struct MapStyle: Hashable, Sendable {
     /// locked; see `TileColorTransform`.
     var colorTransform: TileColorTransform? {
         switch (look, palette) {
-        case (.standard, .light):     return .contrast
-        case (.standard, .dark):      return .darkInvert
-        case (.highContrast, .light): return .highContrast
-        case (.highContrast, .dark):  return .highContrastDark
-        case (.muted, .light):        return .muted
-        case (.muted, .dark):         return .mutedDark
-        case (.openTopoMap, .light):  return nil
-        case (.openTopoMap, .dark):   return .topoDark
+        case (.osm, .light):     return .contrast
+        case (.osm, .dark):      return .darkInvert
+        case (.terrain, .light): return nil
+        case (.terrain, .dark):  return .topoDark
+        case (.rider, _):        return nil   // drawn in its final colours
         }
     }
 
@@ -152,12 +167,13 @@ nonisolated struct MapStyle: Hashable, Sendable {
     // both palettes and stay hard-coded at their draw sites.
 
     /// Land fill painted behind missing tiles INSIDE a composite bitmap,
-    /// before any colour transform. Always the OSM Carto land colour
-    /// (~#F2EFE9) regardless of style: for Dark it is inverted by
+    /// before any colour transform. For all but Rider the OSM Carto land colour
+    /// (~#F2EFE9) by day and at night: for Dark it is inverted by
     /// `colorTransform` to a near-black that matches the recoloured tiles,
     /// so network drop-outs blend in instead of glaring. Palette-
     /// independent precisely because it is a PRE-transform colour.
     var landFill: CGColor {
+        if look == .rider { return VectorMapPainter.land(palette) }
         // OSM Carto land / populated-area fill. The dark palette inverts
         // this to ~#120F09 via the composite recolour.
         return CGColor(red: 242.0/255, green: 239.0/255, blue: 233.0/255, alpha: 1.0)

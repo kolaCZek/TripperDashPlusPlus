@@ -18,7 +18,8 @@
 //       `clearAll()` remove them).
 //
 //    3. **Browseable** — `Caches/RouteTiles/osm/15/8800/5512.png` is a
-//       real PNG you can open in Preview. Debugging is delightful.
+//       real PNG you can open in Preview. (`shortbread/` holds vector tiles
+//       under the same extension.)
 //
 //  Layout:
 //      Caches/RouteTiles/<namespace>/<z>/<x>/<y>.png
@@ -92,7 +93,7 @@ actor TileDiskCache {
     func read(style: MapStyle, z: Int, x: Int, y: Int) -> Data? {
         let url = url(style: style, z: z, x: x, y: y, in: baseDir)
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
-              !data.isEmpty else {
+              !data.isEmpty || style.look == .rider else {   // a vector tile may have nothing in it
             return nil
         }
         // Bump mtime to mark "recently used". Best-effort.

@@ -7,6 +7,9 @@ TileColorTransform.swift, so run it again after changing one:
 
     python3 tools/map-style-previews.py
 
+Not the Rider style: the app draws that one itself (VectorMapPainter.swift), so
+its picture is made by hand.
+
 Needs numpy and Pillow. Tiles are kept in ~/.cache/tripperdash-previews.
 Map data (c) OpenStreetMap contributors, SRTM; map style (c) OpenTopoMap
 (CC-BY-SA).
@@ -52,10 +55,8 @@ def swift_matrix(name):
 
 # MapStyle.colorTransform: look -> tiles, day, night.
 LOOKS = {
-    "standard": ("osm", swift_matrix("contrast"), swift_matrix("darkInvert")),
-    "highContrast": ("osm", swift_matrix("highContrast"), swift_matrix("highContrastDark")),
-    "muted": ("osm", swift_matrix("muted"), swift_matrix("mutedDark")),
-    "openTopoMap": ("topo", (np.eye(3), np.zeros(3)), swift_matrix("topoDark")),
+    "osm": ("osm", swift_matrix("contrast"), swift_matrix("darkInvert")),
+    "terrain": ("topo", (np.eye(3), np.zeros(3)), swift_matrix("topoDark")),
 }
 
 

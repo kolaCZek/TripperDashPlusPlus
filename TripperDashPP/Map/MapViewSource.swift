@@ -1629,6 +1629,10 @@ nonisolated final class RenderScratch: @unchecked Sendable {
     var groundContext: CGContext?
     /// Reused blur scratch for the sky band (`DashPerspective.applySky`).
     var skyScratch: [UInt8] = []
+    /// Names on the last frame (`drawMapLabels`).
+    var shownLabels: Set<MapLabel> = []
+    /// Those of them moved off a sign.
+    var movedLabels: Set<MapLabel> = []
 }
 
 /// One dash frame: a copy of everything the draw code reads, taken on the
@@ -2417,6 +2421,12 @@ nonisolated extension MapFrame {
         if activeGround != nil {
             compositePerspective(into: ctx, tiles: [tile] + underlays.map { $0.0 }, rider: riderCoord)
         }
+
+        // Names and road numbers, under every marker and pill.
+        drawMapLabels(tile.labels, into: ctx,
+                      centerLat: centerLat, centerLon: centerLon,
+                      pxPerDegLon: pxPerDegLon, pxPerDegLat: pxPerDegLat,
+                      zoom: drawZoom)
 
         // Speed-camera POI markers — geo-anchored (they move/rotate WITH
         // the map as the rider travels) but drawn upright + constant-size
@@ -4230,7 +4240,147 @@ nonisolated extension MapFrame {
         ctx.restoreGState()
     }
 
+    // MARK: Map names
+
+    private static func labelFontSize(_ kind: MapLabel.Kind) -> CGFloat { kind == .place ? 18 : 14 }
+
+    /// The Rider style's names and numbers, upright and constant-size on the
+    /// finished map: off the route line, the puck, the turn card, the bottom
+    /// row, cameras, road signs and each other. A place whose spot is under a
+    /// sign moves below or above it, the rest is left out. Pills and pins are
+    /// drawn later, over them.
+    fileprivate func drawMapLabels(_ labels: [MapLabel], into ctx: CGContext,
+                                   centerLat: Double, centerLon: Double,
+                                   pxPerDegLon: Double, pxPerDegLat: Double,
+                                   zoom: CGFloat) {
+        guard !labels.isEmpty else {
+            scratch.shownLabels = []
+            scratch.movedLabels = []
+            return
+        }
+        let theta = -lastHeading * .pi / 180.0
+        let cosT = cos(theta), sinT = sin(theta)
+        let z = Double(zoom)
+        func flat(_ lat: Double, _ lon: Double) -> CGPoint {
+            let zx = (lon - centerLon) * pxPerDegLon * z
+            let zy = -(lat - centerLat) * pxPerDegLat * z   // Y-DOWN
+            return CGPoint(x: zx * cosT - zy * sinT, y: zx * sinT + zy * cosT)
+        }
+
+        let puck = puckCenter
+        let top = CGFloat(framePerspective?.skyBand ?? 0)
+        let bottom = frameSize.height - Self.progressBarZoneHeight
+        // The ground on the glass, round the puck: from the sky down.
+        let horizon = framePerspective?.row(Double(top)).flatY ?? -Double(puck.y)
+        let ground = CGRect(x: -400, y: horizon, width: 800, height: 100 - horizon)
+        var near: [(label: MapLabel, at: CGPoint, far: CGFloat)] = []
+        for label in labels {
+            let at = flat(label.latitude, label.longitude)
+            guard ground.contains(at), let p = screenPoint(flatX: at.x, flatY: at.y),
+                  p.y > top, p.y < bottom, p.x > 0, p.x < frameSize.width else { continue }
+            near.append((label, p, hypot(p.x - puck.x, p.y - puck.y)))
+        }
+        near.sort { ($0.label.rank, $0.far) < ($1.label.rank, $1.far) }
+
+        let markers = (roadHazards.map { ($0.lat, $0.lon) }
+            + speedCameras.map { ($0.coordinate.latitude, $0.coordinate.longitude) }).compactMap { lat, lon -> CGRect? in
+            let at = flat(lat, lon)
+            return screenPoint(flatX: at.x, flatY: at.y).map(Self.markerBox)
+        }
+
+        let known = scratch.shownLabels
+        let best = near.filter { known.contains($0.label) } + near.filter { !known.contains($0.label) }.prefix(60)
+        var lines: [MapLabel: CTLine] = [:]
+        var ownSpot: [MapLabel: CGRect] = [:]
+        var candidates: [MapLabelLayout.Candidate] = []
+        for (label, p, _) in best {
+            let size = Self.labelFontSize(label.kind), isRef = label.kind == .ref
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: size, weight: .bold),
+                NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
+            ]
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: label.text, attributes: attrs))
+            lines[label] = line
+            let w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) + (isRef ? 10 : 4)
+            let h = size + (isRef ? 6 : 4)
+            let rect = CGRect(x: (p.x - w / 2).rounded(), y: (p.y - h / 2).rounded(), width: w, height: h)
+            ownSpot[label] = rect
+            let spots = label.kind == .place
+                ? MapLabelLayout.spots(rect, markers: markers, moved: scratch.movedLabels.contains(label)) : [rect]
+            candidates += spots.map { MapLabelLayout.Candidate(label: label, rect: $0) }
+        }
+
+        // The route line where it is on the glass.
+        var route: [(CGPoint, CGPoint)] = []
+        var last: CGPoint?
+        for c in routeDrawCoords {
+            let p = flat(c.latitude, c.longitude)
+            // Clipped before the camera: a straight road has points far apart.
+            if let last, let part = MapLabelLayout.clip(last, p, to: ground),
+               let a = screenPoint(flatX: part.0.x, flatY: part.0.y),
+               let b = screenPoint(flatX: part.1.x, flatY: part.1.y) { route.append((a, b)) }
+            last = p
+        }
+        let puckBox = puckRect
+        let chosen = MapLabelLayout.choose(candidates, shown: known) { rect, shown in
+            // Half the route line with its casing is 5.5 px.
+            let gap: CGFloat = shown ? 6 : 10
+            let r = rect.insetBy(dx: -gap, dy: -gap)
+            let span = Self.visibleSpan(minY: r.minY, maxY: r.maxY)
+            guard r.minY >= top, r.maxY <= bottom, span.contains(r.minX), span.contains(r.maxX),
+                  !r.intersects(puckBox) else { return false }
+            let clear = shown ? rect : rect.insetBy(dx: -MapLabelLayout.markerGap, dy: -MapLabelLayout.markerGap)
+            guard !markers.contains(where: { $0.intersects(clear) }) else { return false }
+            let card = Self.navCardCenter
+            let dx = min(max(card.x, r.minX), r.maxX) - card.x
+            let dy = min(max(card.y, r.minY), r.maxY) - card.y
+            guard hypot(dx, dy) > Self.navCardRadius else { return false }
+            return !route.contains { MapLabelLayout.clip($0.0, $0.1, to: r) != nil }
+        }
+        scratch.shownLabels = Set(chosen.map(\.label))
+        scratch.movedLabels = Set(chosen.filter { $0.rect != ownSpot[$0.label] }.map(\.label))
+
+        let dark = currentStyle.palette == .dark
+        let ink = CGColor(gray: dark ? 0.95 : 0.1, alpha: 1), halo = CGColor(gray: dark ? 0.05 : 1, alpha: 1)
+        let white = CGColor(gray: 1, alpha: 1)
+        for c in chosen {
+            guard let line = lines[c.label] else { continue }
+            let size = Self.labelFontSize(c.label.kind), isRef = c.label.kind == .ref
+            ctx.saveGState()
+            if isRef {
+                ctx.addPath(CGPath(roundedRect: c.rect, cornerWidth: 4, cornerHeight: 4, transform: nil))
+                ctx.setFillColor(CGColor(red: 0.12, green: 0.37, blue: 0.75, alpha: 1))
+                ctx.setStrokeColor(white)
+                ctx.setLineWidth(1.5)
+                ctx.drawPath(using: .fillStroke)
+            }
+            // Flip locally, as in `drawEtaBubble`. Capitals are ~0.7 em tall.
+            ctx.textMatrix = .identity
+            ctx.translateBy(x: c.rect.minX + (isRef ? 5 : 2), y: c.rect.midY + size * 0.35)
+            ctx.scaleBy(x: 1, y: -1)
+            if !isRef {
+                ctx.setTextDrawingMode(.stroke)
+                ctx.setStrokeColor(halo)
+                ctx.setLineWidth(4)
+                ctx.setLineJoin(.round)
+                ctx.textPosition = .zero
+                CTLineDraw(line, ctx)
+            }
+            ctx.setTextDrawingMode(.fill)
+            ctx.setFillColor(isRef ? white : ink)
+            ctx.textPosition = .zero
+            CTLineDraw(line, ctx)
+            ctx.restoreGState()
+        }
+    }
+
     // MARK: Speed cameras
+
+    /// The room a camera or road sign centred at `p` takes: the triangle
+    /// reaches 23 px up, the discs and square signs 17 px down.
+    private static func markerBox(at p: CGPoint) -> CGRect {
+        CGRect(x: p.x - 20, y: p.y - 23, width: 40, height: 40)
+    }
 
     /// Plot each speed camera at its projected screen position. Re-applies
     /// the SAME composite transform the tile/polyline path uses (forward

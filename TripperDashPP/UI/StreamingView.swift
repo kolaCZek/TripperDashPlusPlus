@@ -331,7 +331,7 @@ private struct MapCredits: View {
         Link("Map data © OpenStreetMap contributors",
              destination: URL(string: "https://www.openstreetmap.org/copyright")!)
             .font(.caption)
-        if look == .openTopoMap {
+        if look == .terrain {
             Link("Map style © OpenTopoMap (CC-BY-SA), elevation data SRTM",
                  destination: URL(string: "https://opentopomap.org/about")!)
                 .font(.caption)
@@ -348,9 +348,9 @@ private struct MapStylePage: View {
             Section {
                 ForEach(MapLook.allCases) { row($0) }
             } footer: {
-                Text("Left by day, right at night: Appearance decides which one you see. If the OpenTopoMap server is down, the dash shows the standard map.")
+                Text("Left by day, right at night: Appearance decides which one you see. If the server of Rider or Terrain is down, the dash shows the OSM map.")
             }
-            Section { MapCredits(look: .openTopoMap) }   // its picture is above
+            Section { MapCredits(look: .terrain) }   // its picture is above
         }
         .navigationTitle("Map style")
     }
@@ -370,8 +370,8 @@ private struct MapStylePage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(look.label).font(.headline)
                         Text(look.note).font(.subheadline).foregroundStyle(.secondary)
-                        if look == .openTopoMap, chosen, status.topoDown {
-                            Text("The server doesn't answer now, so the dash shows the standard map.")
+                        if chosen, status.mapServerDown {
+                            Text("The server doesn't answer now, so the dash shows the OSM map.")
                                 .font(.subheadline)
                                 .foregroundStyle(.orange)
                         }
@@ -872,8 +872,6 @@ struct WhatsNewView: View {
          "With iOS 27 or later: tap the new icon at the top of the main screen, before or during a free ride. Place the frame over the part the dash should show, choose Share Entire Screen and open the app. Our own navigation doesn't run with it. The iPhone has to stay unlocked with its screen on."),
         ("plus.magnifyingglass", "Zoom in a free ride",
          "Left and right on the joystick now zoom the map in a free ride too. The circle on the dash shows how far you've ridden, or your altitude: Settings → Dash display."),
-        ("map", "Pick your map style",
-         "High contrast, Muted, or OpenTopoMap with hills and contour lines. See what each one looks like in Settings → Map → Map style."),
     ]
 
     var body: some View {
