@@ -687,18 +687,24 @@ final class BikeLink {
         try? await s.send(pkt)
     }
 
-    /// Free ride, ~1 Hz: active-nav data with the bubble hidden. In ride logs
-    /// the dash sent the map's joystick codes (zoom) all through a
-    /// navigation, but in a free ride, where it got no active-nav data, only
-    /// for the first seconds after one (#358).
-    /// ponytail: that this keeps the codes coming, and that the dash shows
-    /// neither a distance nor an old ETA with it, is for a real dash to confirm.
-    func sendNoManeuver() async {
+    /// DIAG (#358), not for main: which nav data makes the dash send the map's
+    /// joystick codes in a free ride. With a hidden bubble and zero distances
+    /// it sent none. From the least on the dash to all that a navigation sends;
+    /// no ETA before variant 4, as the dash keeps the last one it got.
+    static let freeRideVariants = 6
+    func sendFreeRideVariant(_ variant: Int) async {
+        let hidden = K1GPacket.noSecondaryManeuver, empty: UInt8 = 0x2B, straight: UInt8 = 0x09
+        let hasEta = variant >= 4
+        if variant == 6, !demoMode, state == .connected, let s = socket {
+            try? await s.send(K1GPacket.makeRouteCard(title: "Free ride", projectionOn: true, seq: seq.consume()))
+        }
         await sendActiveNav(
-            primaryManeuver: K1GPacket.noSecondaryManeuver, primaryDistanceMeters: 0, primaryUnit: 0x30,
-            totalDistanceMeters: 0, totalDistanceUnit: 0x30, useCommaDecimal: false, decimalFmtOn: false,
-            roadName: "Free ride",   // over the last navigation's "12 min to …"
-            eta: nil, is24Hour: true, remainingSeconds: nil
+            primaryManeuver: [hidden, empty, straight, hidden, straight, straight][variant - 1],
+            primaryDistanceMeters: 500, primaryUnit: 0x30,
+            totalDistanceMeters: 50, totalDistanceUnit: 0x10,   // 5.0 km
+            useCommaDecimal: false, decimalFmtOn: true, roadName: "Free ride",
+            eta: hasEta ? Date().addingTimeInterval(600) : nil, is24Hour: true,
+            remainingSeconds: hasEta ? 600 : nil
         )
     }
 

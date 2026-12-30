@@ -23,7 +23,7 @@
 //  Lifecycle is tied to streaming, not to having a route: when the
 //  rider isn't navigating but we're still streaming the map (e.g.
 //  free ride), the loop sends the route-card keep-alive and an
-//  active-nav packet with the maneuver hidden (`sendNoManeuver`),
+//  active-nav packet (DIAG: `sendFreeRideVariant`),
 //  refreshes the speed-limit sign config and speaks the speed-limit
 //  warning; the RTP streamer's per-frame
 //  `sendProjectionFrame` keeps the dash's projection latch open.
@@ -56,6 +56,9 @@ final class ActiveNavLoop {
     /// diagnostic only logs on a nil↔non-nil transition (feat/nav-polish
     /// investigation into the label vanishing mid-leg). `nil` = no tick yet.
     private var lastRoadNameWasNil: Bool?
+    /// DIAG (#358): when this free ride began, and the variant last logged.
+    private var freeRideSince: TimeInterval?
+    private var freeRideVariant = 0
     /// Maneuver token of the step the last packet showed a look-ahead
     /// for (drives its hysteresis); nil = none shown, or nav (re)started.
     private var lookaheadShownFor: Int?
@@ -182,6 +185,7 @@ final class ActiveNavLoop {
         mapSource?.setSpeedSection(nil)
         sunsetPill = nil
         speedLimitWarner = SpeedLimitWarner()
+        (freeRideSince, freeRideVariant) = (nil, 0)
     }
 
     // MARK: - Speed cameras
@@ -269,9 +273,21 @@ final class ActiveNavLoop {
                 imperial: settings.units == .imperial
             )
             emitSpeedLimitVoice()
-            await bikeLink.sendNoManeuver()   // last: a navigation can start during the await
+            // DIAG (#358): the next variant every 20 s, its number on the map.
+            let now = ProcessInfo.processInfo.systemUptime
+            let since = freeRideSince ?? now
+            freeRideSince = since
+            let variant = Int((now - since) / 20) % BikeLink.freeRideVariants + 1
+            if variant != freeRideVariant {
+                freeRideVariant = variant
+                log.info("DIAG free ride variant \(variant)")
+            }
+            mapSource?.showNotice(DashNotice(text: "TEST \(variant)", level: .info, duration: 3))
+            await bikeLink.sendFreeRideVariant(variant)   // last: a navigation can start during the await
             return
         }
+
+        (freeRideSince, freeRideVariant) = (nil, 0)
 
         // Snapshot — keep this synchronous so the values are consistent
         // across the wire packet and the overlay.
