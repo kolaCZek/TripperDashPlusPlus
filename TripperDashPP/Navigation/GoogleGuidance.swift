@@ -309,7 +309,8 @@ final class GoogleGuidance: NSObject, GMSNavigatorListener, GMSRoadSnappedLocati
     nonisolated func navigator(_ navigator: GMSNavigator, didArriveAt waypoint: GMSNavigationWaypoint) {
         MainActor.assumeIsolated {
             guard !self.isPaused else { return }
-            self.log.info("arrived at \(waypoint.title, privacy: .public)")
+            // Not its title: the SDK's is the coordinates, often the rider's home.
+            self.log.info("arrived")
             self.session?.locationSimulator?.stopSimulation()
             Task { await self.navigator?.googleArrived() }
         }
