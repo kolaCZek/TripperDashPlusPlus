@@ -41,6 +41,8 @@ import os.log
 nonisolated struct Fix: Sendable, Equatable {
     let coordinate: CLLocationCoordinate2D
     let altitude: CLLocationDistance
+    /// False = `altitude` is no measurement (often 0).
+    let hasAltitude: Bool
     let horizontalAccuracy: CLLocationAccuracy
     let speed: CLLocationSpeed         // m/s, -1 if unknown
     let course: CLLocationDirection    // degrees, -1 if unknown
@@ -49,6 +51,7 @@ nonisolated struct Fix: Sendable, Equatable {
     init(_ loc: CLLocation) {
         coordinate = loc.coordinate
         altitude = loc.altitude
+        hasAltitude = loc.verticalAccuracy > 0
         horizontalAccuracy = loc.horizontalAccuracy
         speed = loc.speed
         course = loc.course
@@ -75,12 +78,14 @@ nonisolated struct Fix: Sendable, Equatable {
     /// `RiderGlide` position while carrying the real fix's speed/course.
     init(coordinate: CLLocationCoordinate2D,
          altitude: CLLocationDistance,
+         hasAltitude: Bool = true,
          horizontalAccuracy: CLLocationAccuracy,
          speed: CLLocationSpeed,
          course: CLLocationDirection,
          timestamp: Date) {
         self.coordinate = coordinate
         self.altitude = altitude
+        self.hasAltitude = hasAltitude
         self.horizontalAccuracy = horizontalAccuracy
         self.speed = speed
         self.course = course
@@ -93,6 +98,7 @@ nonisolated struct Fix: Sendable, Equatable {
         lhs.coordinate.latitude == rhs.coordinate.latitude &&
         lhs.coordinate.longitude == rhs.coordinate.longitude &&
         lhs.altitude == rhs.altitude &&
+        lhs.hasAltitude == rhs.hasAltitude &&
         lhs.horizontalAccuracy == rhs.horizontalAccuracy &&
         lhs.speed == rhs.speed &&
         lhs.course == rhs.course &&

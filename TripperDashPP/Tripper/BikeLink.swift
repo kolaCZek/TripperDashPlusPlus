@@ -453,7 +453,7 @@ final class BikeLink {
     /// Phone → bike: `0x007E` route card, announcing a destination BEFORE
     /// `sendNavStart()`'s START_NAV. See `K1GPacket.makeRouteCard`'s doc for
     /// why this exists — TL;DR: the dash refuses to allocate its
-    /// nav-decoder surface without it, and `ActiveNavLoop` only reaches
+    /// nav-decoder surface without it, and `ActiveNavLoop` only reached
     /// for a route-shaped packet (`sendActiveNav`) while actually
     /// navigating, which silently starved free-ride of ANY destination
     /// announcement. Sends `K1G.routeCardBurstCount` copies with
@@ -642,7 +642,8 @@ final class BikeLink {
     }
 
     /// Push one active-navigation packet to the dash. Called ~1 Hz from
-    /// `ActiveNavLoop` while the rider is following a route. Bundles
+    /// `ActiveNavLoop` while the rider is following a route, and in a free
+    /// ride by `sendFreeRideCircle`. Bundles
     /// maneuver code + distance + ETA + remaining time + road name into
     /// a single K1G envelope so the dash bubble updates atomically.
     ///
@@ -685,6 +686,21 @@ final class BikeLink {
             remainingSeconds: remainingSeconds
         )
         try? await s.send(pkt)
+    }
+
+    /// Free ride, ~1 Hz: the rider's choice of number in the dash's turn
+    /// circle (`DashNavSettings.freeRideCircle`). The dash passes the map's
+    /// joystick codes (zoom) on only while it shows that circle, whatever is
+    /// in it (#358: tried on a dash; none with the glyph hidden, all with it
+    /// shown). No ETA: there is none to show.
+    func sendFreeRideCircle(ridden: Double, altitude: Double?, settings: DashNavSettings) async {
+        guard let c = settings.freeRideCircleContent(ridden: ridden, altitude: altitude) else { return }
+        await sendActiveNav(
+            primaryManeuver: c.glyph, primaryDistanceMeters: c.value, primaryUnit: c.unit,
+            totalDistanceMeters: c.value, totalDistanceUnit: c.unit,
+            useCommaDecimal: settings.useCommaDecimal, decimalFmtOn: true,
+            roadName: c.text, eta: nil, is24Hour: settings.is24Hour, remainingSeconds: nil
+        )
     }
 
     // MARK: - Call-state notification

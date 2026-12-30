@@ -594,6 +594,7 @@ final class AppStatus {
                 mapSource: mapViewSource,
                 settings: dashNavSettings,
                 location: locationService,
+                rideStats: rideStats,
                 voice: voiceNavigator,
                 demo: demoDashModel,
                 liveActivity: liveAct
@@ -660,7 +661,7 @@ final class AppStatus {
         // landing on the dash's "Press the cast button on RE App!" idle
         // screen even after the nav-start-ordering and post-z2-warmup
         // fixes below, because THIS packet was never sent for free-ride at
-        // all — `ActiveNavLoop.tick()` only sends anything route-shaped
+        // all — `ActiveNavLoop.tick()` then only sent anything route-shaped
         // (`sendActiveNav`) while `nav.isNavigating`, so free-ride (by
         // design, no route) announced no destination whatsoever. Use the
         // ride's final stop (`ActiveNavigator.rideTitle`) when navigating;
@@ -764,6 +765,7 @@ final class AppStatus {
             mapSource: mapViewSource,
             settings: dashNavSettings,
             location: locationService,
+            rideStats: rideStats,
             voice: voiceNavigator,
             liveActivity: liveAct
         )
@@ -915,9 +917,9 @@ final class AppStatus {
     /// geometry.
     ///
     /// `ActiveNavLoop` already handles the "streaming but not navigating"
-    /// case: with `activeNavigator.isNavigating == false` it sends only the
-    /// 1 Hz route-card keep-alive (no active-nav packet, so no bogus turn
-    /// arrow) and clears the map overlays; the projection latch stays open
+    /// case: with `activeNavigator.isNavigating == false` it sends the
+    /// 1 Hz route-card keep-alive and the number in the dash's turn circle
+    /// (`sendFreeRideCircle`), and clears the map overlays; the projection latch stays open
     /// through the RTP streamer's per-frame `PROJ_FRAME`.
     ///
     /// No-op if not connected, already streaming, or already free-riding.
@@ -1007,7 +1009,7 @@ final class AppStatus {
     /// projection the whole time (no `sendNavStop`/`sendProjectionOff`, no
     /// encoder restart), so the display never blinks between "arrived" and the
     /// live free-ride map. The already-running `ActiveNavLoop` drops into its
-    /// free-ride branch (route-card keep-alive only, no active-nav packet)
+    /// free-ride branch (route-card keep-alive, number in the turn circle)
     /// automatically once `activeNavigator.isNavigating`
     /// goes false (via `stop()` in `finishArrival`). No-op if the stream isn't
     /// up or we're already free-riding.
