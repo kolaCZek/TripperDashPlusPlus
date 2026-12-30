@@ -65,7 +65,7 @@ make fake-dash-down       # stop
 
 **The harness is the plumbing regression net for everything in `TripperDashPP/Tripper/` and `TripperDashPP/Stream/`.** It is intentionally permissive — it will accept packets the real dash rejects. **It is NOT authority on the wire format.** Byte-level protocol correctness is verified against `better-dash` (see the `royal-enfield-tripper-dash` skill's `scripts/verify_initial_burst.py` workflow). When adding Swift code that touches the wire format, add a matching Python test that drives `fake_dash`, but also byte-compare against the better-dash reference.
 
-**CI:** the fake_dash Python tests + a Docker image build (`.github/workflows/fake_dash.yml`) on PRs and pushes to `main` that touch `tools/` or `TripperDashPP/` (the suite includes Swift-source drift guards), and an `xcodebuild test` of the app + Swift unit-test target on a macOS runner (`.github/workflows/ios-build.yml`) on PRs that are not drafts and on pushes to `main`, `release/**` and tags, except website-, docs- and Markdown-only ones. **Drafts get no macOS build** (its check reads "skipped", which is not a pass): open a PR as a draft, review and field-test it there, then mark it ready and merge once that build is green. To compile a draft earlier: `gh workflow run ios-build.yml --ref <branch>`. `.github/workflows/stale.yml` runs daily: an issue with no activity for 14 days gets a `stale` label and is closed 7 days later (PRs are left alone).
+**CI:** the fake_dash Python tests (`.github/workflows/fake_dash.yml`) on PRs and pushes to `main` that touch `tools/` or `TripperDashPP/` (the suite includes Swift-source drift guards), and an `xcodebuild test` of the app + Swift unit-test target on a macOS runner (`.github/workflows/ios-build.yml`) on PRs that are not drafts and on pushes to `main`, `release/**` and tags, except website-, docs- and Markdown-only ones. **Drafts get no macOS build** (its check reads "skipped", which is not a pass): open a PR as a draft, review and field-test it there, then mark it ready and merge once that build is green. To compile a draft earlier: `gh workflow run ios-build.yml --ref <branch>`. `.github/workflows/stale.yml` runs daily: an issue with no activity for 14 days gets a `stale` label and is closed 7 days later (PRs are left alone). The simulator's Docker image is built only when `tools/fake_dash/` changes (`fake_dash_docker.yml`).
 
 ## K1G control plane (`TripperDashPP/Tripper/`)
 
@@ -153,7 +153,7 @@ tools/
 └── gen_appicon.py       # renders the 1024×1024 App Store icon (SVG → PNG)
 docs/             # maneuver-glyph catalog, saved-routes / GPX notes, dash visible area, App Store listing + review notes
 website/          # source of tripperdash.kolaczek.cz (static site/, image sources in src/, deploy.sh) — see website/README.md
-.github/          # CI workflows (fake_dash.yml, ios-build.yml, stale.yml), issue + PR templates
+.github/          # CI workflows (fake_dash.yml, fake_dash_docker.yml, ios-build.yml, stale.yml), issue + PR templates
 ```
 
 ## Secrets

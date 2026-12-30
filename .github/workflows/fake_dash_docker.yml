@@ -1,0 +1,33 @@
+name: fake_dash image
+
+# Checks that the simulator's image still builds; it isn't pushed anywhere.
+# Apart from the tests (fake_dash.yml), which also run for app changes: the
+# image holds nothing from the app.
+
+on:
+  push:
+    branches: [main]
+    paths: &image
+      - "tools/fake_dash/**"
+      - ".github/workflows/fake_dash_docker.yml"
+  pull_request:
+    paths: *image
+
+jobs:
+  docker-build:
+    name: docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build fake_dash image
+        uses: docker/build-push-action@v7
+        with:
+          context: tools/fake_dash
+          push: false
+          tags: tripperdashpp/fake_dash:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
