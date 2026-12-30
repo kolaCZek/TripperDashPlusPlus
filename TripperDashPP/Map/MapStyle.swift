@@ -167,7 +167,7 @@ nonisolated struct MapStyle: Hashable, Sendable {
     // both palettes and stay hard-coded at their draw sites.
 
     /// Land fill painted behind missing tiles INSIDE a composite bitmap,
-    /// before any colour transform. for all but Rider the OSM Carto land colour
+    /// before any colour transform. For all but Rider the OSM Carto land colour
     /// (~#F2EFE9) by day and at night: for Dark it is inverted by
     /// `colorTransform` to a near-black that matches the recoloured tiles,
     /// so network drop-outs blend in instead of glaring. Palette-
