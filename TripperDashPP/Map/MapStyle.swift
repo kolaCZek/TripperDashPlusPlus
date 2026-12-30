@@ -11,7 +11,9 @@
 //  and paints (`.light` / `.dark`). It is NOT the user's preference —
 //  that's `MapStyleSettings.mode`, which can additionally be `.auto`
 //  (sun elevation). `MapStyleResolver` turns a mode + GPS + time into
-//  one of these concrete styles.
+//  one of these concrete styles; `MapStyleSettings.look` picks the look.
+//  OpenTopoMap is the one look with its own tiles, the rest of this
+//  header is about the others.
 //
 //  Why ONE provider (OSM Carto) + a runtime recolour, not two providers:
 //  Light and Dark are the SAME raster cartography — plain OSM Carto. The
@@ -43,65 +45,91 @@
 import CoreGraphics
 import Foundation
 
-/// A concrete rendered map palette. The tile pipeline (fetcher, disk
-/// cache, composite) is parameterised on this. Each case is bound to a
-/// provider URL, an optional composite-time colour transform, and a set
-/// of style-aware chrome colours.
-nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable {
-    case light
-    case dark
+/// Settings → Map → Map style. The first three are the same OSM Carto tiles,
+/// recoloured on the phone; OpenTopoMap is another tile server.
+nonisolated enum MapLook: String, Codable, Sendable, CaseIterable, Identifiable {
+    case standard
+    case highContrast
+    case muted
+    case openTopoMap
 
     var id: String { rawValue }
 
-    /// On-disk cache namespace — the FIRST directory component in
-    /// `TileDiskCache` (`Caches/RouteTiles/<namespace>/<z>/<x>/<y>.png`)
-    /// and the prefix of `OSMTileFetcher`'s in-flight dedupe key.
-    ///
-    /// Both palettes return the SAME namespace (`"osm"`) on purpose: they
-    /// fetch the identical raw OSM tile and the dark recolour happens
-    /// later, on the assembled composite, not on the cached tile. Sharing
-    /// the namespace means a light and a dark request for the same
-    /// (z, x, y) collapse onto ONE fetch and ONE cached PNG — the whole
-    /// efficiency win of the runtime-recolour approach. MUST be stable
-    /// and filesystem-safe. Change it only when the underlying tile
-    /// PROVIDER changes (so stale tiles from the old provider don't get
-    /// read as the new one).
-    var tileCacheNamespace: String { "osm" }
-
-    /// Tile provider URL template. `{s}` (optional) is a subdomain shard,
-    /// `{z}`/`{x}`/`{y}` the slippy-map address. Substituted in
-    /// `OSMTileFetcher`. Both palettes use the SAME source — OSM Carto —
-    /// because Dark is synthesised from it (see `colorTransform`), not
-    /// fetched separately.
-    var tileURLTemplate: String {
-        // OSM Carto standard raster, keyless XYZ. No `{s}` shard (the
-        // canonical host is a single `tile.openstreetmap.org`). Same URL
-        // for both palettes: the bytes are palette-independent.
-        return "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-    }
-
-    /// Subdomain shards for the `{s}` placeholder. OSM Carto's canonical
-    /// endpoint has no shard hostnames, so this is empty for both styles
-    /// and the fetcher leaves `{s}` unsubstituted (there is none in the
-    /// template).
-    var subdomains: [String] {
+    var label: String {
         switch self {
-        case .light: return []
-        case .dark:  return []
+        case .standard:     return "Standard"
+        case .highContrast: return "High contrast"
+        case .muted:        return "Muted"
+        case .openTopoMap:  return "OpenTopoMap"
         }
     }
 
-    /// Optional recolour applied to the assembled composite bitmap after
-    /// the tiles are drawn. `nil` for Light (the raw OSM tiles with
-    /// `TileColorTransform.contrast` applied instead). `.darkInvert` for
-    /// Dark (invert + 180° hue-rotate, so the light map becomes a legible
-    /// dark one without flipping hues — water stays blue, parks green).
+    var note: String {
+        switch self {
+        case .standard:     return "The usual map."
+        case .highContrast: return "Roads stand out more. Brighter at night."
+        case .muted:        return "Soft colours, so your route stands out."
+        case .openTopoMap:  return "Hills and contour lines. Best outside towns."
+        }
+    }
+
+    /// Picture in the asset catalog (`tools/map-style-previews.py`).
+    var previewImage: String { "MapStyle-\(rawValue)" }
+}
+
+/// A concrete rendered map style: the palette (light / dark) of a `MapLook`.
+/// The tile pipeline (fetcher, disk cache, composite) is parameterised on
+/// this. Each one is bound to a provider URL, an optional composite-time
+/// colour transform, and a set of palette-aware chrome colours.
+nonisolated struct MapStyle: Hashable, Sendable {
+    nonisolated enum Palette: Sendable { case light, dark }
+
+    var palette: Palette
+    var look: MapLook = .standard
+
+    static let light = MapStyle(palette: .light)
+    static let dark = MapStyle(palette: .dark)
+
+    /// For the log.
+    var name: String { "\(look.rawValue) \(palette)" }
+
+    /// On-disk cache namespace: the FIRST directory component in
+    /// `TileDiskCache` (`Caches/RouteTiles/<namespace>/<z>/<x>/<y>.png`)
+    /// and the prefix of the `OSMTileFetcher` in-flight and
+    /// `DecodedTileCache` keys.
+    ///
+    /// One per tile PROVIDER, not per style: the recolour happens later, on
+    /// the assembled composite, so every OSM Carto style and both palettes
+    /// share ONE fetch and ONE cached PNG per (z, x, y). MUST be stable and
+    /// filesystem-safe.
+    var tileCacheNamespace: String { look == .openTopoMap ? "opentopomap" : "osm" }
+
+    /// Tile provider URL template. `{s}` (optional) is a subdomain shard,
+    /// `{z}`/`{x}`/`{y}` the slippy-map address. Substituted in
+    /// `OSMTileFetcher`. Both are keyless.
+    var tileURLTemplate: String {
+        look == .openTopoMap
+            ? "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
+            : "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    }
+
+    /// Shards for the `{s}` placeholder. OSM Carto has none.
+    var subdomains: [String] { look == .openTopoMap ? ["a", "b", "c"] : [] }
+
+    /// Recolour applied to the assembled composite bitmap after the tiles
+    /// are drawn; nil = as served (OpenTopoMap by day has contrast enough).
     /// Runs on the CPU via Accelerate so it works while the phone is
     /// locked; see `TileColorTransform`.
     var colorTransform: TileColorTransform? {
-        switch self {
-        case .light: return nil
-        case .dark:  return .darkInvert
+        switch (look, palette) {
+        case (.standard, .light):     return .contrast
+        case (.standard, .dark):      return .darkInvert
+        case (.highContrast, .light): return .highContrast
+        case (.highContrast, .dark):  return .highContrastDark
+        case (.muted, .light):        return .muted
+        case (.muted, .dark):         return .mutedDark
+        case (.openTopoMap, .light):  return nil
+        case (.openTopoMap, .dark):   return .topoDark
         }
     }
 
@@ -140,7 +168,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     /// composite so it is NOT recoloured — explicit per palette.
     /// Near-black both ways; dark style nudges it a touch cooler/darker.
     var voidColor: CGColor {
-        switch self {
+        switch palette {
         case .light: return CGColor(red: 0.10, green: 0.10, blue: 0.10, alpha: 1.0)
         case .dark:  return CGColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1.0)
         }
@@ -151,7 +179,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     /// recoloured — explicit per palette. Light = pale OSM stone (matches
     /// the land fill's visible tone), dark = slate.
     var vectorBackground: CGColor {
-        switch self {
+        switch palette {
         case .light: return CGColor(red: 0.90, green: 0.90, blue: 0.89, alpha: 1.0)
         case .dark:  return CGColor(red: 0.10, green: 0.12, blue: 0.16, alpha: 1.0)
         }
@@ -160,7 +188,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     /// Sky of the tilted (3D) map, RGB 0–255: overhead, then at the
     /// horizon. Day is a clear blue; night stays dark so it doesn't glare.
     var skyColors: (top: SIMD3<Double>, horizon: SIMD3<Double>) {
-        switch self {
+        switch palette {
         case .light: return (SIMD3(52, 120, 214), SIMD3(170, 205, 240))
         case .dark:  return (SIMD3(6, 10, 24), SIMD3(26, 38, 64))
         }
@@ -173,7 +201,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     /// Fill colour of the navigation route polyline. Bright blue on both
     /// palettes — legible over light OSM stone and over the dark recolour.
     var routeLineColor: CGColor {
-        switch self {
+        switch palette {
         case .light: return CGColor(red: 0.0, green: 0.48, blue: 1.0, alpha: 0.90)
         case .dark:  return CGColor(red: 0.0, green: 0.62, blue: 1.0, alpha: 0.95)
         }
@@ -183,7 +211,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     /// no routing). Purple, never the navigation blue, so the rider can't
     /// mistake it for road navigation; the Follow track button uses it too.
     var trackLineColor: CGColor {
-        switch self {
+        switch palette {
         case .light: return CGColor(red: 0.58, green: 0.20, blue: 0.92, alpha: 0.90)
         case .dark:  return CGColor(red: 0.78, green: 0.52, blue: 1.0, alpha: 0.95)
         }
@@ -194,7 +222,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     /// on Dark — the classic "map app" route casing convention, flipped
     /// for night legibility (rider feedback 2026-08).
     var routeCasingColor: CGColor {
-        switch self {
+        switch palette {
         case .light: return CGColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 0.55)
         case .dark:  return CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.70)
         }
@@ -206,7 +234,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
 
     /// Ring round the via-stop pin: white on Light, black on Dark.
     var waypointRingColor: CGColor {
-        switch self {
+        switch palette {
         case .light: return CGColor(red: 1, green: 1, blue: 1, alpha: 1)
         case .dark:  return CGColor(red: 0, green: 0, blue: 0, alpha: 1)
         }
@@ -218,7 +246,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     /// alternative-line grey and clearly recessive vs the blue ahead.
     /// Slightly lighter on Dark for legibility over the recolour.
     var traveledLineColor: CGColor {
-        switch self {
+        switch palette {
         case .light: return CGColor(red: 0.55, green: 0.55, blue: 0.57, alpha: 0.85)
         case .dark:  return CGColor(red: 0.50, green: 0.52, blue: 0.55, alpha: 0.85)
         }
@@ -228,7 +256,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     /// drawn thin + grey so it's visibly secondary to the blue active
     /// route. Slightly lighter on Dark for legibility over the recolour.
     var alternativeLineColor: CGColor {
-        switch self {
+        switch palette {
         case .light: return CGColor(red: 0.45, green: 0.47, blue: 0.50, alpha: 0.85)
         case .dark:  return CGColor(red: 0.62, green: 0.65, blue: 0.70, alpha: 0.85)
         }
@@ -238,7 +266,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
     /// route ("+5 min" / "similar"). Dark pill on Light, light pill on
     /// Dark.
     var alternativeBubbleFill: CGColor {
-        switch self {
+        switch palette {
         case .light: return CGColor(red: 0.16, green: 0.17, blue: 0.19, alpha: 0.88)
         case .dark:  return CGColor(red: 0.92, green: 0.93, blue: 0.95, alpha: 0.90)
         }
@@ -246,7 +274,7 @@ nonisolated enum MapStyle: String, Codable, Sendable, CaseIterable, Identifiable
 
     /// Ink of the ETA-delta bubble text — inverse of its fill.
     var alternativeBubbleInk: CGColor {
-        switch self {
+        switch palette {
         case .light: return CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
         case .dark:  return CGColor(red: 0.10, green: 0.11, blue: 0.13, alpha: 1.0)
         }

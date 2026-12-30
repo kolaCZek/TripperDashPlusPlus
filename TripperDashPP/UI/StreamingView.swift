@@ -281,6 +281,11 @@ private struct MapSettings: View {
             }
 
             Section {
+                NavigationLink {
+                    MapStylePage()
+                } label: {
+                    LabeledContent("Map style", value: status.mapStyleSettings.look.label)
+                }
                 Picker("Appearance", selection: Binding(
                     get: { status.mapStyleSettings.mode },
                     set: { status.setMapStyleMode($0) }
@@ -310,14 +315,77 @@ private struct MapSettings: View {
                 Text("Auto follows local sunrise and sunset from your GPS position. 3D tilts the map towards the road ahead and flattens it when you zoom out. Route progress shows the compass in free ride.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Link("Map data © OpenStreetMap contributors",
-                     destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-                    .font(.caption)
+                MapCredits(look: status.mapStyleSettings.look)
             }
 
             MapCacheSection()
         }
         .navigationTitle("Map")
+    }
+}
+
+private struct MapCredits: View {
+    let look: MapLook
+
+    var body: some View {
+        Link("Map data © OpenStreetMap contributors",
+             destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+            .font(.caption)
+        if look == .openTopoMap {
+            Link("Map style © OpenTopoMap (CC-BY-SA), elevation data SRTM",
+                 destination: URL(string: "https://opentopomap.org/about")!)
+                .font(.caption)
+        }
+    }
+}
+
+/// Settings → Map → Map style: each look by day (left) and at night (right).
+private struct MapStylePage: View {
+    @Environment(AppStatus.self) private var status
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(MapLook.allCases) { row($0) }
+            } footer: {
+                Text("Left by day, right at night: Appearance decides which one you see. If the OpenTopoMap server is down, the dash shows the standard map.")
+            }
+            Section { MapCredits(look: .openTopoMap) }   // its picture is above
+        }
+        .navigationTitle("Map style")
+    }
+
+    private func row(_ look: MapLook) -> some View {
+        let chosen = status.mapStyleSettings.look == look
+        return Button {
+            status.setMapLook(look)
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(look.previewImage)
+                    .resizable()
+                    .scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(look.label).font(.headline)
+                        Text(look.note).font(.subheadline).foregroundStyle(.secondary)
+                        if look == .openTopoMap, chosen, status.topoDown {
+                            Text("The server doesn't answer now, so the dash shows the standard map.")
+                                .font(.subheadline)
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    Spacer()
+                    if chosen {
+                        Image(systemName: "checkmark").foregroundStyle(.tint).accessibilityHidden(true)
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 
@@ -804,6 +872,8 @@ struct WhatsNewView: View {
          "With iOS 27 or later: tap the new icon at the top of the main screen, before or during a free ride. Place the frame over the part the dash should show, choose Share Entire Screen and open the app. Our own navigation doesn't run with it. The iPhone has to stay unlocked with its screen on."),
         ("plus.magnifyingglass", "Zoom in a free ride",
          "Left and right on the joystick now zoom the map in a free ride too. The circle on the dash shows how far you've ridden, or your altitude: Settings → Dash display."),
+        ("map", "Pick your map style",
+         "High contrast, Muted, or OpenTopoMap with hills and contour lines. See what each one looks like in Settings → Map → Map style."),
     ]
 
     var body: some View {

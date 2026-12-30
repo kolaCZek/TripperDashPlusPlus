@@ -105,10 +105,10 @@ nonisolated final class CompositeImage: @unchecked Sendable {
 
 /// Decoded 256² source tiles shared by every composite build, so the
 /// overlapping composites of one corridor (each z=15 tile sits in ~8 of
-/// them) decode it once instead of once per composite. Keyed by (z, x, y)
-/// only: raw tiles are palette-independent — the dark recolour runs on the
-/// whole stitched bitmap afterwards (`composite` → `stitch`), and both
-/// palettes share one disk namespace (`MapStyle.tileCacheNamespace`).
+/// them) decode it once instead of once per composite. Keyed by the
+/// tile provider (`MapStyle.tileCacheNamespace`) and (z, x, y): raw tiles are
+/// style-independent, the recolour runs on the whole stitched bitmap
+/// afterwards (`composite` → `stitch`).
 /// NSCache is thread-safe; the composites that use it run off the main
 /// actor, several at a time.
 nonisolated final class DecodedTileCache: @unchecked Sendable {
@@ -124,12 +124,12 @@ nonisolated final class DecodedTileCache: @unchecked Sendable {
         cache.totalCostLimit = Self.maxTiles * WebMercator.tilePixels * WebMercator.tilePixels * 4
     }
 
-    func image(z: Int, x: Int, y: Int) -> CGImage? {
-        cache.object(forKey: Self.key(z: z, x: x, y: y))
+    func image(style: MapStyle, z: Int, x: Int, y: Int) -> CGImage? {
+        cache.object(forKey: Self.key(style: style, z: z, x: x, y: y))
     }
 
-    func insert(_ image: CGImage, z: Int, x: Int, y: Int) {
-        cache.setObject(image, forKey: Self.key(z: z, x: x, y: y), cost: image.bytesPerRow * image.height)
+    func insert(_ image: CGImage, style: MapStyle, z: Int, x: Int, y: Int) {
+        cache.setObject(image, forKey: Self.key(style: style, z: z, x: x, y: y), cost: image.bytesPerRow * image.height)
     }
 
     /// Decode PNG bytes now (not lazily at draw time), so the cached
@@ -140,8 +140,8 @@ nonisolated final class DecodedTileCache: @unchecked Sendable {
         return CGImageSourceCreateImageAtIndex(src, 0, options)
     }
 
-    private static func key(z: Int, x: Int, y: Int) -> NSString {
-        "\(z)/\(x)/\(y)" as NSString
+    private static func key(style: MapStyle, z: Int, x: Int, y: Int) -> NSString {
+        "\(style.tileCacheNamespace)/\(z)/\(x)/\(y)" as NSString
     }
 }
 
@@ -926,7 +926,7 @@ final class RouteTileCache {
         lastRiderRouteOffset = snapped
         let backEdge = max(0, snapped - Self.rollingTrailMeters)
         let frontEdge = snapped + bakeAheadMeters
-        log.info("Around-rider bake: \(self.style.tileCacheNamespace, privacy: .public), rider @ \(Int(snapped), privacy: .public) m, window \(Int(backEdge), privacy: .public)…\(Int(frontEdge), privacy: .public) m")
+        log.info("Around-rider bake: \(self.style.name, privacy: .public), rider @ \(Int(snapped), privacy: .public) m, window \(Int(backEdge), privacy: .public)…\(Int(frontEdge), privacy: .public) m")
 
         let initialIndices = anchorIndices(withinOffsetRange: backEdge...frontEdge)
         await bakeAnchors(at: initialIndices, progress: progress)
@@ -1553,7 +1553,7 @@ final class RouteTileCache {
     /// screen — and is repaired later.
     nonisolated private static func tileData(style: MapStyle, z: Int, x: Int, y: Int, want: TileWant) async -> Data? {
         if let cached = await TileDiskCache.shared.read(style: style, z: z, x: x, y: y) { return cached }
-        guard let data = try? await OSMTileFetcher.shared.fetch(style: style, z: z, x: x, y: y, want: want) else { return nil }
+        guard let data = try? await OSMTileFetcher.serving(style).fetch(style: style, z: z, x: x, y: y, want: want) else { return nil }
         await TileDiskCache.shared.write(style: style, z: z, x: x, y: y, pngData: data)
         return data
     }
@@ -1639,11 +1639,11 @@ final class RouteTileCache {
             let absX = tlx + entry.tx
             let absY = tly + entry.ty
             let cgImg: CGImage
-            if let hit = DecodedTileCache.shared.image(z: z, x: absX, y: absY) {
+            if let hit = DecodedTileCache.shared.image(style: style, z: z, x: absX, y: absY) {
                 cgImg = hit
             } else {
                 guard let decoded = DecodedTileCache.decode(data) else { continue }
-                DecodedTileCache.shared.insert(decoded, z: z, x: absX, y: absY)
+                DecodedTileCache.shared.insert(decoded, style: style, z: z, x: absX, y: absY)
                 cgImg = decoded
             }
             let x = paintOffsetX + Double(entry.tx * WebMercator.tilePixels)
@@ -1681,7 +1681,7 @@ final class RouteTileCache {
         // gets the contrast lift instead (white roads on near-white land
         // wash out in the dash's 4:2:0 H.264); before the invert it would
         // brighten the dark map 1.5× (glare at night).
-        (style.colorTransform ?? TileColorTransform.contrast).applyInPlace(to: ctx)
+        style.colorTransform?.applyInPlace(to: ctx)
         TileColorTransform.sharpenInPlace(ctx)
 
         guard let outImage = ctx.makeImage() else { return nil }

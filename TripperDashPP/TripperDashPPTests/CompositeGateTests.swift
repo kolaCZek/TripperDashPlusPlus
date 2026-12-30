@@ -116,6 +116,7 @@ private actor FakeTileServer {
     private var status = 200
     private var retryAfter: String?
     private var down = false
+    private var body = Data([0x89, 0x50, 0x4E, 0x47])   // enough of a PNG
 
     init(holding: Bool = false) { self.holding = holding }
 
@@ -131,8 +132,10 @@ private actor FakeTileServer {
         if down { throw URLError(.notConnectedToInternet) }
         var headers: [String: String] = [:]
         if let retryAfter { headers["Retry-After"] = retryAfter }
-        return (Data([1]), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!)
+        return (body, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!)
     }
+
+    func serveWebPage() { body = Data("<html>".utf8) }
 
     func hold() { holding = true }
 
@@ -379,5 +382,80 @@ struct TileFetchQueueTests {
         let partRepaired = RouteTileCache.positionRetry(repairing: true, missing: 3, now: now)
         let failedRepair = RouteTileCache.positionRetry(repairing: true, missing: nil, now: now)
         #expect(noTile == pause && partRepaired == pause && failedRepair == pause)
+    }
+}
+
+/// OpenTopoMap down: the standard map takes over (`AppStatus.checkTopo`).
+struct TopoOutageTests {
+
+    private let bormio = CLLocationCoordinate2D(latitude: 46.4665, longitude: 10.3745)
+
+    private func fetcher(_ server: FakeTileServer) -> OSMTileFetcher {
+        OSMTileFetcher(maxRetries: 0, loader: { url in try await server.answer(url) })
+    }
+
+    @Test func standardTakesOverOnlyWhileItsServerAnswers() async {
+        let topoServer = FakeTileServer(), osmServer = FakeTileServer()
+        let topo = fetcher(topoServer), osm = fetcher(osmServer)
+        func down(was: Bool) async -> Bool {
+            await OSMTileFetcher.topoIsDown(was: was, near: bormio, topo: topo, standard: osm)
+        }
+        let up = await down(was: false)
+        #expect(!up)
+        let askedOSM = await osmServer.asked.count
+        #expect(askedOSM == 0)                       // nothing to compare with
+        await topoServer.set(status: 500)
+        let outage = await down(was: false)
+        #expect(outage)
+        // No signal: whatever is on the dash stays.
+        await topoServer.set(down: true)
+        await osmServer.set(down: true)
+        let keepsTopo = await down(was: false)
+        let keepsStandard = await down(was: true)
+        #expect(!keepsTopo && keepsStandard)
+        await topoServer.set()
+        let back = await down(was: true)
+        #expect(!back)
+    }
+
+    @Test func aWebPageIsNoTile() async {
+        let topoServer = FakeTileServer()
+        await topoServer.serveWebPage()
+        let topo = fetcher(topoServer)
+        let down = await OSMTileFetcher.topoIsDown(was: false, near: bormio, topo: topo, standard: fetcher(FakeTileServer()))
+        #expect(down)
+        let want = TileWant(window: TileBakeWindow(behind: 500, ahead: 10_000))
+        let tile = try? await topo.fetch(style: .light, z: 15, x: 1, y: 1, want: want)
+        #expect(tile == nil)
+    }
+
+    @Test func threeFailedTilesInARowAreSuspicious() async {
+        let server = FakeTileServer()
+        let topo = fetcher(server)
+        let want = TileWant(window: TileBakeWindow(behind: 500, ahead: 10_000))
+        func get(_ x: Int) async { _ = try? await topo.fetch(style: .light, z: 15, x: x, y: 1, want: want) }
+        await server.set(status: 404)
+        await get(1)
+        await get(2)
+        let two = await topo.isFailing
+        await get(3)
+        let three = await topo.isFailing
+        await server.set()
+        await get(4)
+        let served = await topo.isFailing
+        #expect(!two && three && !served)
+    }
+
+    @Test func onlyOpenTopoMapHasItsOwnTiles() {
+        let topo = MapStyle(palette: .dark, look: .openTopoMap)
+        for look in MapLook.allCases where look != .openTopoMap {
+            for palette in [MapStyle.Palette.light, .dark] {
+                let style = MapStyle(palette: palette, look: look)
+                #expect(style.tileCacheNamespace == "osm")
+                #expect(style.tileURLTemplate == MapStyle.light.tileURLTemplate)
+            }
+        }
+        #expect(topo.tileCacheNamespace != "osm")
+        #expect(topo.tileURLTemplate != MapStyle.light.tileURLTemplate)
     }
 }

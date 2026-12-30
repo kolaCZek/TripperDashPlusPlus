@@ -770,8 +770,8 @@ final class MapViewSource: NSObject, FrameSource {
         buildFineLayer(route: route, around: lastFix?.coordinate)
     }
 
-    /// Switch the map palette (manual Light/Dark toggle, or Auto at
-    /// dusk/dawn). Builds a FRESH style-bound `RouteTileCache`, bakes the
+    /// Switch the map style (manual Light/Dark toggle, Auto at
+    /// dusk/dawn, or another look). Builds a FRESH style-bound `RouteTileCache`, bakes the
     /// fast-start window around the rider's current position, then swaps
     /// it in — holding the OLD cache installed and visible until the new
     /// bake's first batch lands, so the dash never flashes to the vector
@@ -781,7 +781,7 @@ final class MapViewSource: NSObject, FrameSource {
         frameDirty = true
         guard style != currentStyle else { return }
         currentStyle = style
-        log.info("Map style → \(style.tileCacheNamespace, privacy: .public)")
+        log.info("Map style → \(style.name, privacy: .public)")
         restyleCurrentRoute()
     }
 
@@ -840,7 +840,7 @@ final class MapViewSource: NSObject, FrameSource {
         // most recent requested style only.
         guard style == currentStyle else { return }
         // Short window around the rider, like a reroute: every raw tile is
-        // already on disk, so this is pure CPU (stitch, recolour, PNG
+        // already on disk (unless another server's map was picked), so this is pure CPU (stitch, recolour, PNG
         // encode; off the main actor) — and with Auto it runs the moment the rider unlocks
         // the phone mid-ride. The rolling `extend(near:)` tops up the rest.
         let fresh = RouteTileCache(style: style,
@@ -850,6 +850,13 @@ final class MapViewSource: NSObject, FrameSource {
         // or a reroute that now owns the renderer (its own bake already
         // uses `currentStyle`).
         guard style == currentStyle, currentRoute === route, !fresh.isRetired else { return }
+        guard !fresh.tiles.isEmpty || routeTileCache?.tiles.isEmpty != false else {
+            // Another server's map, no signal and none of it on disk: the old
+            // one stays up. Again after a pause, as on a free ride.
+            try? await Task.sleep(for: .seconds(RouteTileCache.repairRetrySeconds))
+            if style == currentStyle, currentRoute === route, routeTileCache?.style != style { restyleCurrentRoute() }
+            return
+        }
         routeTileCache = fresh   // atomic swap; old cache was visible until now
         // Drop the old-palette sibling layers so they don't show a stale
         // palette after a Light/Dark switch. Fine is rebuilt in the new
@@ -861,7 +868,7 @@ final class MapViewSource: NSObject, FrameSource {
         lastTileHintIndex = 0
         lastTileExtendAt = nil
         lastPositionFallbackAt = nil
-        log.info("Style re-bake installed: \(style.tileCacheNamespace, privacy: .public), \(fresh.tiles.count, privacy: .public) tiles")
+        log.info("Style re-bake installed: \(style.name, privacy: .public), \(fresh.tiles.count, privacy: .public) tiles")
         buildFineLayer(route: route, around: coord)
     }
 
