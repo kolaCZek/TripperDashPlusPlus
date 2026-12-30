@@ -62,7 +62,7 @@ final class MapStyleSettings {
         var mode: Mode
         // Optional: blobs saved before the 3D toggle lack it (→ on).
         var perspective: Bool?
-        // A String: a look this version doesn't know (→ Road) must not
+        // A String: a look this version doesn't know (→ Rider) must not
         // take the other settings down with it.
         var look: String?
     }

@@ -1403,7 +1403,7 @@ final class AppStatus {
     private(set) var effectiveMapStyle: MapStyle = .light
 
     /// The chosen look's own server is down, or without signal only the
-    /// standard map is on the phone here: that one is drawn until the look's
+    /// OSM map is on the phone here: that one is drawn until the look's
     /// own map can be had again. The rider's choice stays.
     private(set) var mapServerDown = false
     @ObservationIgnored private var mapServerCheck: Task<Void, Never>?
@@ -3487,7 +3487,7 @@ final class AppStatus {
     private func applyMapStyle() {
         let look = mapStyleSettings.look
         mapViewSource.setMapStyle(MapStyle(palette: effectiveMapStyle.palette,
-                                           look: look.hasOwnServer && mapServerDown ? .standard : look))
+                                           look: look.hasOwnServer && mapServerDown ? .osm : look))
     }
 
     /// Settings → Map → Map style. Persists and applies at once.
@@ -3499,7 +3499,7 @@ final class AppStatus {
         if let coord = locationService.lastFix?.coordinate { checkMapServer(near: coord, atOnce: true) }
     }
 
-    /// Road and OpenTopoMap: the standard map when their server is down (or
+    /// Rider and Terrain: the OSM map when their server is down (or
     /// without signal, `ownServerIsDown`), and back once it answers. Called per GPS fix; asks the servers only when
     /// tiles keep failing, every 5 minutes while down, and `atOnce` at a
     /// ride start or when the rider picks it.
@@ -3515,12 +3515,12 @@ final class AppStatus {
                 guard await own.isFailing else { return }
             }
             let down = await OSMTileFetcher.ownServerIsDown(look, was: mapServerDown, near: coord,
-                                                            own: own, standard: .shared)
+                                                            own: own, osm: .shared)
             guard mapStyleSettings.look == look else { return }
             if down { nextMapServerCheck = Date().addingTimeInterval(300) }
             guard down != mapServerDown else { return }
             mapServerDown = down
-            mapStyleLog.info("\(look.label, privacy: .public) map: \(down ? "standard map instead" : "own map again", privacy: .public)")
+            mapStyleLog.info("\(look.label, privacy: .public) map: \(down ? "OSM map instead" : "own map again", privacy: .public)")
             applyMapStyle()
         }
     }

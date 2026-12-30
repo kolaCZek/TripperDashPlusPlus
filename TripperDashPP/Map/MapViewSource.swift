@@ -4244,7 +4244,7 @@ nonisolated extension MapFrame {
 
     private static func labelFontSize(_ kind: MapLabel.Kind) -> CGFloat { kind == .place ? 18 : 14 }
 
-    /// The Road style's names and numbers, upright and constant-size on the
+    /// The Rider style's names and numbers, upright and constant-size on the
     /// finished map: off the route line, the puck, the turn card, the bottom
     /// row, cameras, road signs and each other. A place whose spot is under a
     /// sign moves below or above it, the rest is left out. Pills and pins are

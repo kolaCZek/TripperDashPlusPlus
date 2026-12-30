@@ -2,7 +2,7 @@
 //  VectorMapPainter.swift
 //  TripperDashPP
 //
-//  The "Road" map style: OpenStreetMap's Shortbread vector tiles drawn for a
+//  The "Rider" map style: OpenStreetMap's Shortbread vector tiles drawn for a
 //  small round dash. Core Graphics on the CPU, so it works while the phone is
 //  locked (iOS allows no GPU work then).
 //  https://shortbread-tiles.org/schema/1.0/

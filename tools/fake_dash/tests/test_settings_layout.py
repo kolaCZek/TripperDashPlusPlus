@@ -76,14 +76,14 @@ def test_map_style_page():
     app = Path(__file__).resolve().parents[3] / "TripperDashPP"
     looks = decl_body((app / "Map" / "MapStyle.swift").read_text("utf-8"), "nonisolated enum MapLook")
     names = re.findall(r"^\s+case (\w+)$", looks, re.M)
-    assert len(names) == 5
+    assert len(names) == 3
     for look in names:
         assert (app / "Assets.xcassets" / f"MapStyle-{look}.imageset" / f"MapStyle-{look}.jpg").exists(), look
     credits = page("MapCredits")
     assert "openstreetmap.org/copyright" in credits and "opentopomap.org/about" in credits
-    # Down: the standard map is drawn, the rider's choice is kept.
+    # Down: the OSM map is drawn, the rider's choice is kept.
     status = strip_comments((app / "App" / "AppStatus.swift").read_text("utf-8"))
-    assert "look.hasOwnServer && mapServerDown ? .standard : look" in decl_body(status, "private func applyMapStyle()")
+    assert "look.hasOwnServer && mapServerDown ? .osm : look" in decl_body(status, "private func applyMapStyle()")
     assert "mapStyleSettings.look = " not in decl_body(status, "private func checkMapServer(")
 
 

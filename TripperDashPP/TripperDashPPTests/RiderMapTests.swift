@@ -1,8 +1,8 @@
 //
-//  RoadMapTests.swift
+//  RiderMapTests.swift
 //  TripperDashPPTests
 //
-//  The Road map style: reading vector tiles, drawing them, placing names.
+//  The Rider map style: reading vector tiles, drawing them, placing names.
 //
 
 import CoreGraphics
@@ -52,7 +52,7 @@ private enum MVT {
 }
 
 struct VectorTileTests {
-    private let road = MVT.layer("streets", extent: 2048, [
+    private let rider = MVT.layer("streets", extent: 2048, [
         (2, [("kind", "primary"), ("bridge", "true")], [(-10, 5), (100, 5), (100, 300)]),
     ])
 
@@ -224,15 +224,15 @@ struct MapLabelTests {
     }
 }
 
-struct RoadStyleTests {
-    private let road = MapStyle(palette: .dark, look: .road)
+struct RiderStyleTests {
+    private let rider = MapStyle(palette: .dark, look: .rider)
 
-    @Test func roadIsTheDefault() {
-        #expect(MapLook.allCases.first == .road)
-        #expect(MapLook(saved: nil) == .road)                  // settings from before 2.0
-        #expect(MapLook(saved: "fromTheFuture") == .road)
-        #expect(MapLook(saved: "muted") == .muted)
-        #expect(MapLook.allCases.filter(\.hasOwnServer) == [.road, .openTopoMap])
+    @Test func riderIsTheDefault() {
+        #expect(MapLook.allCases.map(\.label) == ["Rider", "OSM", "Terrain"])
+        #expect(MapLook(saved: nil) == .rider)                  // settings from before 2.0
+        #expect(MapLook(saved: "fromTheFuture") == .rider)
+        #expect(MapLook(saved: "terrain") == .terrain)
+        #expect(MapLook.allCases.filter(\.hasOwnServer) == [.rider, .terrain])
     }
 
     /// Shown z=16 tile (35333, 22161) lies in z=14 tile (8833, 5540).
@@ -249,36 +249,36 @@ struct RoadStyleTests {
     }
 
     /// No signal right after the update: the tiles from the version before
-    /// are better than an empty Road map.
+    /// are better than an empty Rider map.
     @Test func withoutSignalTheMapOnTheDiskWins() async {
         let place = CLLocationCoordinate2D(latitude: 50.23, longitude: 14.09)
         let dead = OSMTileFetcher(maxRetries: 0, loader: { _ in throw URLError(.notConnectedToInternet) })
-        func down(was: Bool, road: Bool, standard: Bool) async -> Bool {
-            await OSMTileFetcher.ownServerIsDown(.road, was: was, near: place, own: dead, standard: dead) { style, z, x, y in
-                style.look == .road ? road && (z, x, y) == (14, 8833, 5540) : standard && (z, x >> 1, y >> 1) == (15, 8833, 5540)
+        func down(was: Bool, rider: Bool, osm: Bool) async -> Bool {
+            await OSMTileFetcher.ownServerIsDown(.rider, was: was, near: place, own: dead, osm: dead) { style, z, x, y in
+                style.look == .rider ? rider && (z, x, y) == (14, 8833, 5540) : osm && (z, x >> 1, y >> 1) == (15, 8833, 5540)
             }
         }
-        let onlyStandard = await down(was: false, road: false, standard: true)
-        let both = await down(was: false, road: true, standard: true)
-        let none = await down(was: false, road: false, standard: false)
-        let stays = await down(was: true, road: true, standard: true)
-        let onlyRoad = await down(was: true, road: true, standard: false)
-        #expect(onlyStandard && !both && !none && stays && !onlyRoad)
+        let onlyOSM = await down(was: false, rider: false, osm: true)
+        let both = await down(was: false, rider: true, osm: true)
+        let none = await down(was: false, rider: false, osm: false)
+        let stays = await down(was: true, rider: true, osm: true)
+        let onlyRider = await down(was: true, rider: true, osm: false)
+        #expect(onlyOSM && !both && !none && stays && !onlyRider)
     }
 
     @Test func aTileTheAppCantReadIsNoTile() async {
         let broken = OSMTileFetcher(maxRetries: 0, loader: { url in
             (Data([0x1A, 0x7F]), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         })
-        let answers = await broken.answers(style: road, z: 14, x: 1, y: 1)
+        let answers = await broken.answers(style: rider, z: 14, x: 1, y: 1)
         #expect(!answers)
     }
 
-    @Test func roadHasItsOwnTiles() {
-        #expect(road.tileCacheNamespace == "shortbread")
-        #expect(OSMTileFetcher.serving(road) === OSMTileFetcher.shortbread)
-        #expect([13, 15, 16].map(road.sourceZoom(for:)) == [13, 14, 14])
+    @Test func riderHasItsOwnTiles() {
+        #expect(rider.tileCacheNamespace == "shortbread")
+        #expect(OSMTileFetcher.serving(rider) === OSMTileFetcher.shortbread)
+        #expect([13, 15, 16].map(rider.sourceZoom(for:)) == [13, 14, 14])
         #expect(MapStyle.light.sourceZoom(for: 16) == 16)
-        #expect(road.colorTransform == nil)
+        #expect(rider.colorTransform == nil)
     }
 }

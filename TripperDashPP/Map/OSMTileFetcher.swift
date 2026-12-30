@@ -112,19 +112,19 @@ actor OSMTileFetcher {
 
     static let shared = OSMTileFetcher()
     /// OpenTopoMap's own: its queue, pauses and outages must not hold up the
-    /// standard map. No retries: a small server, and the standard map takes
+    /// OSM map. No retries: a small server, and the OSM map takes
     /// over when it is down (`ownServerIsDown`).
     static let openTopoMap = OSMTileFetcher(maxRetries: 0)
 
-    /// The vector tiles of the Road style, another server than the standard map's.
-    /// One retry: a single hiccup must not switch the default map to Standard.
+    /// The vector tiles of the Rider style, another server than the OSM map's.
+    /// One retry: a single hiccup must not switch the default map to it.
     static let shortbread = OSMTileFetcher(maxRetries: 1)
 
     nonisolated static func serving(_ style: MapStyle) -> OSMTileFetcher {
         switch style.look {
-        case .openTopoMap: return openTopoMap
-        case .road:        return shortbread
-        default:           return shared
+        case .rider:   return shortbread
+        case .osm:     return shared
+        case .terrain: return openTopoMap
         }
     }
 
@@ -142,9 +142,9 @@ actor OSMTileFetcher {
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "OSMTileFetcher")
 
     // Tile provider URL is no longer a single constant — it comes from
-    // the `MapStyle` passed into `fetch` (`MapStyle.tileURLTemplate`). Every
-    // style but Road and OpenTopoMap uses the SAME OSM Carto source,
-    // recoloured at composite time. One instance per provider (`serving`), the same
+    // the `MapStyle` passed into `fetch` (`MapStyle.tileURLTemplate`). Both
+    // palettes of the OSM look use the SAME source, recoloured at composite
+    // time. One instance per provider (`serving`), the same
     // rate-limit / retry / dedupe machinery for all.
 
     /// Cap concurrent fetches. OSM policy is "no heavy use" — 4 in
@@ -324,7 +324,7 @@ actor OSMTileFetcher {
     /// A web page served with a 200 (a parked domain) is not a tile.
     private nonisolated static func isTile(_ data: Data, _ style: MapStyle) -> Bool {
         // A vector tile we can't read would stay on the disk as a hole.
-        style.look == .road ? VectorTile(data, layers: VectorTilePaths.layers) != nil : data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+        style.look == .rider ? VectorTile(data, layers: VectorTilePaths.layers) != nil : data.starts(with: [0x89, 0x50, 0x4E, 0x47])
     }
 
     /// Whether the server gives out this tile right now: one request, past
@@ -345,26 +345,26 @@ actor OSMTileFetcher {
         await TileDiskCache.shared.read(style: style, z: z, x: x, y: y) != nil
     }
 
-    /// Whether the standard map should stand in for `look` around `coord`:
-    /// its `own` server gives no tile while the standard one does. With
+    /// Whether the OSM map should stand in for `look` around `coord`:
+    /// its `own` server gives no tile while the OSM one does. With
     /// neither there is no signal, which says nothing about the server: stays
     /// as it `was`, unless only one of the two maps is on the disk here. Asked
     /// again at the end: the signal may have come back between the two.
     nonisolated static func ownServerIsDown(_ look: MapLook, was: Bool, near coord: CLLocationCoordinate2D,
-                                            own: OSMTileFetcher, standard: OSMTileFetcher,
+                                            own: OSMTileFetcher, osm: OSMTileFetcher,
                                             onDisk: @Sendable (MapStyle, Int, Int, Int) async -> Bool = OSMTileFetcher.isOnDisk) async -> Bool {
         let z = VectorMapPainter.maxSourceZoom       // every server has it
         let tile = WebMercator.tile(for: coord, zoom: z)
         let x = Int(floor(tile.x)), y = Int(floor(tile.y))
         let style = MapStyle(palette: .light, look: look)
         if await own.answers(style: style, z: z, x: x, y: y) { return false }
-        guard await standard.answers(style: .light, z: z, x: x, y: y) else {
+        guard await osm.answers(style: .light, z: z, x: x, y: y) else {
             let shown = 15, near = WebMercator.tile(for: coord, zoom: shown)
             let nx = Int(floor(near.x)), ny = Int(floor(near.y))
             let source = style.sourceZoom(for: shown), shift = shown - source
             let ownThere = await onDisk(style, source, nx >> shift, ny >> shift)
-            let standardThere = await onDisk(.light, shown, nx, ny)
-            return ownThere == standardThere ? was : standardThere
+            let osmThere = await onDisk(.light, shown, nx, ny)
+            return ownThere == osmThere ? was : osmThere
         }
         return await !own.answers(style: style, z: z, x: x, y: y)
     }

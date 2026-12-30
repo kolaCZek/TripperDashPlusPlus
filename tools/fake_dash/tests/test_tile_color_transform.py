@@ -282,37 +282,22 @@ class TestContrastLift(unittest.TestCase):
 
 class TestMapLooks(unittest.TestCase):
     """The other map styles' matrices do what their names say."""
-    LAND, ROAD, WATER = (0xF2, 0xEF, 0xE9), (255, 255, 255), (0xAA, 0xD3, 0xDF)
+    LAND = (0xF2, 0xEF, 0xE9)
 
     @staticmethod
     def run_on(name, rgb):
         matrix, divisor = parse_swift_matrix(name)
         return apply_matrix((*rgb, 255), matrix, divisor)
 
-    def gap(self, name):
-        return abs(self.run_on(name, self.ROAD)[1] - self.run_on(name, self.LAND)[1])
-
-    def colour(self, name):
-        rgb = self.run_on(name, self.WATER)[:3]
-        return max(rgb) - min(rgb)
-
     def test_opaque_and_greys_stay_grey(self):
-        for name in ("highContrast", "highContrastDark", "muted", "mutedDark", "topoDark"):
+        for name in ("contrast", "darkInvert", "topoDark"):
             for v in range(0, 256, 15):
                 r, g, b, a = self.run_on(name, (v, v, v))
                 self.assertEqual(a, 255, name)
                 self.assertLessEqual(max(r, g, b) - min(r, g, b), 2, (name, v))
 
-    def test_roads_stand_out_more_in_high_contrast(self):
-        self.assertGreater(self.gap("highContrast"), self.gap("contrast"))
-        self.assertGreater(self.gap("highContrastDark"), self.gap("darkInvert"))
-
-    def test_muted_has_less_colour(self):
-        self.assertLess(self.colour("muted"), self.colour("contrast") / 2)
-        self.assertLess(self.colour("mutedDark"), self.colour("darkInvert") / 2)
-
     def test_night_maps_stay_dark(self):
-        for name in ("highContrastDark", "mutedDark", "topoDark"):
+        for name in ("darkInvert", "topoDark"):
             self.assertLess(max(self.run_on(name, self.LAND)[:3]), 45, name)
 
 
