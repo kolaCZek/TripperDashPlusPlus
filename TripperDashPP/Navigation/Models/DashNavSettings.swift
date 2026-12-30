@@ -576,8 +576,8 @@ final class DashNavSettings {
         return UInt16(clamped)
     }
 
-    /// The free-ride circle as it goes on the wire: a glyph, the text under
-    /// the circle, the number in it. nil = no circle (off, or no altitude yet).
+    /// The free-ride circle as it goes on the wire: a glyph, the text line,
+    /// the number in the circle. nil = no circle (off, or no altitude yet).
     func freeRideCircleContent(ridden: Double, altitude: Double?)
         -> (glyph: UInt8, text: String, value: UInt16, unit: UInt8)? {
         switch freeRideCircle {
@@ -591,8 +591,8 @@ final class DashNavSettings {
             // Always whole metres / feet, never km; in tens, as GPS wobbles.
             // Below sea level reads 0: the wire has no minus.
             let unit: UInt8 = units == .metric ? 0x30 : 0x50
-            let value = distanceWireValue(meters: altitude, unitByte: unit)
-            return (K1GPacket.arrowUp, "Altitude", (value / 10) * 10, unit)
+            let tens = distanceWireValue(meters: altitude / 10, unitByte: unit)
+            return (K1GPacket.arrowUp, "Altitude", min(tens, 6_553) * 10, unit)   // UInt16
         }
     }
 

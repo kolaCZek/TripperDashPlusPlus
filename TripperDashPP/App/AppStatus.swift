@@ -917,9 +917,9 @@ final class AppStatus {
     /// geometry.
     ///
     /// `ActiveNavLoop` already handles the "streaming but not navigating"
-    /// case: with `activeNavigator.isNavigating == false` it sends only the
-    /// 1 Hz route-card keep-alive (no active-nav packet, so no bogus turn
-    /// arrow) and clears the map overlays; the projection latch stays open
+    /// case: with `activeNavigator.isNavigating == false` it sends the
+    /// 1 Hz route-card keep-alive and the number in the dash's turn circle
+    /// (`sendFreeRideCircle`), and clears the map overlays; the projection latch stays open
     /// through the RTP streamer's per-frame `PROJ_FRAME`.
     ///
     /// No-op if not connected, already streaming, or already free-riding.

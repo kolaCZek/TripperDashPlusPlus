@@ -36,7 +36,8 @@ Visible x range per row:
 
 ## Dash navigation card
 
-While navigating, the dash draws its own turn card over the stream:
+While navigating, and in a free ride unless its circle is off (Settings →
+Dash display), the dash draws its own turn card over the stream:
 **a disc, centre (79, 228), radius 68**, which covers x 11–147, y 160–296.
 The disc includes the card's gold outline. It holds the maneuver glyph and
 the distance only.

@@ -381,7 +381,7 @@ extension K1GPacket {
     /// reliably got stuck on the dash's "Press the cast button on RE App!"
     /// idle screen no matter how long `sendNavStart()`'s warmup waited,
     /// while navigation-with-a-route reconnects worked — because
-    /// `ActiveNavLoop.tick()` only calls `sendActiveNav` when
+    /// `ActiveNavLoop.tick()` then only called `sendActiveNav` when
     /// `nav.isNavigating`, so free-ride (by design, no route) never sent
     /// ANYTHING resembling a route card. `sendActiveNav`'s TLVs happened to
     /// be close enough to unblock the decoder surface as a side effect on
@@ -976,7 +976,7 @@ extension K1GPacket {
     }
 
     /// Phone → bike: active-navigation status packet, sent at ~1 Hz while
-    /// the rider is following a route. Mirrors
+    /// the rider is following a route, and in a free ride. Mirrors
     /// `better-dash` `build_active_nav_packet` but exposes more optional
     /// TLVs (ETA + remaining time + road name + ETA format) so the dash
     /// can render its full nav bubble.

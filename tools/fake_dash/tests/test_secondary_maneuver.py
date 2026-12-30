@@ -279,7 +279,11 @@ def test_free_ride_shows_a_number_in_a_visible_circle() -> None:
     loop = (app / "Navigation" / "ActiveNavLoop.swift").read_text(encoding="utf-8")
     free = loop[loop.index("guard nav.isNavigating else {"):]
     free = free[:free.index("            return\n")]
-    assert "if let rideStats, mapSource?.screenShare?.state != .on {" in free
+    assert "if let rideStats, mapSource?.screenShare?.state != .on," in free
+    # After an arrival the dash first gets time to drop the last ETA.
+    assert "- lastNavigatingAt >= Self.circleAfterNavigation {" in free
+    tick = loop[loop.index("private func tick() async {"):]
+    assert tick.index("guard nav.isNavigating else {") < tick.index("lastNavigatingAt = ProcessInfo.processInfo.systemUptime")
     assert "await bikeLink.sendFreeRideCircle(ridden: rideStats.stats.distanceMeters," in free
     # Both loops, on the bike and in demo mode, are given the ride.
     status = (app / "App" / "AppStatus.swift").read_text(encoding="utf-8")

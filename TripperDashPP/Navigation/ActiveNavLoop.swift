@@ -53,6 +53,11 @@ final class ActiveNavLoop {
     private let settings: DashNavSettings
     /// The distance in the dash's circle in a free ride: the one the phone shows.
     private weak var rideStats: RideStatsService?
+    /// After a navigation that ends in a free ride (arrival) the circle waits:
+    /// a free ride's packets have no ETA, so the dash would keep the last one.
+    /// ponytail: that the dash clears its card in this time is for a ride to confirm.
+    private static let circleAfterNavigation: TimeInterval = 10
+    private var lastNavigatingAt = -TimeInterval.infinity
 
     /// Tracks the previous tick's "next waypoint" label presence so the
     /// diagnostic only logs on a nil↔non-nil transition (feat/nav-polish
@@ -242,6 +247,8 @@ final class ActiveNavLoop {
         await bikeLink.sendRouteCardKeepalive(
             title: nav.rideTitle ?? "Free ride"
         )
+        // Stopped during the await: nothing more after the nav-stop.
+        guard !Task.isCancelled else { return }
 
         // Free-ride / no-route heartbeat: while streaming WITHOUT active
         // navigation (AppStatus.startFreeRide), there is no maneuver to
@@ -275,13 +282,17 @@ final class ActiveNavLoop {
             emitSpeedLimitVoice()
             // Not over a shared screen: it would cover the other app, and
             // the joystick doesn't zoom there.
-            if let rideStats, mapSource?.screenShare?.state != .on {
+            if let rideStats, mapSource?.screenShare?.state != .on,
+               ProcessInfo.processInfo.systemUptime - lastNavigatingAt >= Self.circleAfterNavigation {
+                let fix = location?.lastFix
                 // Last: a navigation can start during the await.
                 await bikeLink.sendFreeRideCircle(ridden: rideStats.stats.distanceMeters,
-                                                  altitude: location?.lastFix?.altitude, settings: settings)
+                                                  altitude: fix?.hasAltitude == true ? fix?.altitude : nil,
+                                                  settings: settings)
             }
             return
         }
+        lastNavigatingAt = ProcessInfo.processInfo.systemUptime
 
         // Snapshot — keep this synchronous so the values are consistent
         // across the wire packet and the overlay.
