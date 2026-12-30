@@ -37,6 +37,7 @@
 //  funnelled through one server — well within the policy's intent.
 //
 
+import CoreLocation
 import Foundation
 import OSLog
 
@@ -102,13 +103,22 @@ nonisolated struct TileWant: Sendable {
 actor OSMTileFetcher {
 
     static let shared = OSMTileFetcher()
+    /// OpenTopoMap's own: its queue, pauses and outages must not hold up the
+    /// standard map. No retries: a small server, and the standard map takes
+    /// over when it is down (`topoIsDown`).
+    static let openTopoMap = OSMTileFetcher(maxRetries: 0)
+
+    nonisolated static func serving(_ style: MapStyle) -> OSMTileFetcher {
+        style.look == .openTopoMap ? openTopoMap : shared
+    }
 
     typealias Loader = @Sendable (URL) async throws -> (Data, URLResponse)
     private let loader: Loader?
     private let now: @Sendable () -> Date
 
     /// The app uses `shared`; tests pass their own transport and clock.
-    init(loader: Loader? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
+    init(maxRetries: Int = 2, loader: Loader? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.maxRetries = maxRetries
         self.loader = loader
         self.now = now
     }
@@ -116,11 +126,10 @@ actor OSMTileFetcher {
     private let log = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "OSMTileFetcher")
 
     // Tile provider URL is no longer a single constant — it comes from
-    // the `MapStyle` passed into `fetch`. Both palettes use the SAME OSM
-    // Carto source (see `MapStyle.tileURLTemplate`); the dark palette is a
-    // composite-time recolour, not a separate download. The fetcher is
-    // style-agnostic: it substitutes `{s}/{z}/{x}/{y}` and applies the
-    // same rate-limit / retry / dedupe machinery regardless of palette.
+    // the `MapStyle` passed into `fetch` (`MapStyle.tileURLTemplate`). Every
+    // style but OpenTopoMap uses the SAME OSM Carto source, recoloured at
+    // composite time. One instance per provider (`serving`), the same
+    // rate-limit / retry / dedupe machinery for both.
 
     /// Mandatory under OSM tile policy. Without an identifiable
     /// User-Agent OSM.org bans the IP within minutes.
@@ -139,7 +148,7 @@ actor OSMTileFetcher {
 
     /// Max retry attempts on transient errors (5xx, network blip).
     /// On 429 (rate-limit) we don't retry — that's a "back off" signal.
-    private let maxRetries: Int = 2
+    private let maxRetries: Int
 
     /// No request before this. Set by `backOff`.
     private var blockedUntil: Date?
@@ -161,6 +170,11 @@ actor OSMTileFetcher {
     /// The tile that last ran out of attempts on server errors, until one is
     /// served: one bad tile is not a server that is down.
     private var erroredKey: String?
+
+    /// Tiles that failed since the last one served. One bad tile is not an
+    /// outage, three in a row may be (`topoIsDown` finds out).
+    private var failedInARow = 0
+    var isFailing: Bool { isBlocked || failedInARow >= 3 }
 
     /// Dedicated URLSession with a small in-RAM URLCache. It covers the
     /// short window where a tile was just fetched but TileDiskCache
@@ -250,7 +264,16 @@ actor OSMTileFetcher {
             // In the task, not in the caller: gone before anyone else can
             // join a fetch that already ended.
             defer { self.inFlightTasks[key] = nil; self.wants[key] = nil }
-            return try await self.fetchWithSlot(style: style, z: z, x: xWrapped, y: y, key: key)
+            do {
+                let data = try await self.fetchWithSlot(style: style, z: z, x: xWrapped, y: y, key: key)
+                self.failedInARow = 0
+                return data
+            } catch OSMTileFetchError.cancelled {
+                throw OSMTileFetchError.cancelled   // dropped, not failed
+            } catch {
+                self.failedInARow += 1
+                throw error
+            }
         }
         inFlightTasks[key] = task
         return try await task.value
@@ -266,13 +289,56 @@ actor OSMTileFetcher {
     /// Pick a deterministic subdomain shard for the `{s}` placeholder so
     /// the same (x, y) always resolves to the same host — keeps URLCache
     /// warm and spreads load across a provider's shard hosts. Returns nil
-    /// when the style's template has no `{s}` — which is the case for OSM
-    /// Carto (single canonical host, empty `subdomains`), so today this
-    /// always returns nil and `{s}` is left unsubstituted (there is none).
+    /// when the style's template has no `{s}`, as OSM Carto's (single
+    /// canonical host, empty `subdomains`).
     private func shard(forX x: Int, y: Int, subdomains: [String]) -> String? {
         guard !subdomains.isEmpty else { return nil }
         let idx = abs(x &+ y) % subdomains.count
         return subdomains[idx]
+    }
+
+    private func tileURL(style: MapStyle, z: Int, x: Int, y: Int) -> URL {
+        var template = style.tileURLTemplate
+        if let s = shard(forX: x, y: y, subdomains: style.subdomains) {
+            template = template.replacingOccurrences(of: "{s}", with: s)
+        }
+        return URL(string: template
+            .replacingOccurrences(of: "{z}", with: "\(z)")
+            .replacingOccurrences(of: "{x}", with: "\(x)")
+            .replacingOccurrences(of: "{y}", with: "\(y)")
+        )!
+    }
+
+    /// A web page served with a 200 (a parked domain) is not a tile.
+    private nonisolated static func isPNG(_ data: Data) -> Bool { data.starts(with: [0x89, 0x50, 0x4E, 0x47]) }
+
+    /// Whether the server gives out this tile right now: one request, past
+    /// the queue and not from the RAM cache.
+    func answers(style: MapStyle, z: Int, x: Int, y: Int) async -> Bool {
+        guard !isBlocked else { return false }
+        let url = tileURL(style: style, z: z, x: x, y: y)
+        if loader == nil { session.configuration.urlCache?.removeCachedResponse(for: URLRequest(url: url)) }
+        guard let (data, response) = try? await load(url),
+              (response as? HTTPURLResponse)?.statusCode == 200, Self.isPNG(data) else { return false }
+        failedInARow = 0
+        offline = false
+        return true
+    }
+
+    /// Whether the standard map should stand in for OpenTopoMap around
+    /// `coord`: it gives no tile while the standard server does. With
+    /// neither there is no signal, which says nothing about OpenTopoMap, and
+    /// its tiles on the disk are the better map: stays as it `was`. Asked
+    /// again at the end: the signal may have come back between the two.
+    nonisolated static func topoIsDown(was: Bool, near coord: CLLocationCoordinate2D,
+                                       topo: OSMTileFetcher, standard: OSMTileFetcher) async -> Bool {
+        let z = 15
+        let tile = WebMercator.tile(for: coord, zoom: z)
+        let x = Int(floor(tile.x)), y = Int(floor(tile.y))
+        let style = MapStyle(palette: .light, look: .openTopoMap)
+        if await topo.answers(style: style, z: z, x: x, y: y) { return false }
+        guard await standard.answers(style: .light, z: z, x: x, y: y) else { return was }
+        return await !topo.answers(style: style, z: z, x: x, y: y)
     }
 
     /// Wrap a single fetch with the concurrency-gate dance + retry
@@ -281,15 +347,7 @@ actor OSMTileFetcher {
         guard await waitForSlot(key: key) else { throw OSMTileFetchError.cancelled }
         defer { releaseSlot() }
 
-        var template = style.tileURLTemplate
-        if let s = shard(forX: x, y: y, subdomains: style.subdomains) {
-            template = template.replacingOccurrences(of: "{s}", with: s)
-        }
-        let url = URL(string: template
-            .replacingOccurrences(of: "{z}", with: "\(z)")
-            .replacingOccurrences(of: "{x}", with: "\(x)")
-            .replacingOccurrences(of: "{y}", with: "\(y)")
-        )!
+        let url = tileURL(style: style, z: z, x: x, y: y)
         #if DEBUG
         log.debug("Tile URL [\(style.tileCacheNamespace, privacy: .public)]: \(url.absoluteString, privacy: .public)")
         #endif
@@ -318,6 +376,7 @@ actor OSMTileFetcher {
                 let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) }.map { TimeInterval($0) }
                 switch http.statusCode {
                 case 200:
+                    guard Self.isPNG(data) else { throw OSMTileFetchError.http(status: 200) }
                     log.debug("OSM fetch OK \(key, privacy: .public) (\(data.count, privacy: .public) B, attempt \(attempt, privacy: .public))")
                     served += 1
                     erroredKey = nil

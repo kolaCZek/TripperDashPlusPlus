@@ -15,6 +15,7 @@ import UIKit
 
 private let shareLog = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "ShareIntake")
 private let connectLog = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "Connect")
+private let mapStyleLog = Logger(subsystem: "eu.kolaczek.tripperdashpp", category: "MapStyle")
 
 /// High-level connection lifecycle as seen by the UI. Mirrors the
 /// `BikeLink` state machine.
@@ -1396,10 +1397,16 @@ final class AppStatus {
     /// fix + clock onto `effectiveMapStyle`.
     let mapStyleSettings = MapStyleSettings()
 
-    /// The concrete palette currently driving the renderer. Mirrors
-    /// `mapViewSource.currentStyle`; kept here so the settings UI can show
-    /// "Currently: Dark" under the Auto picker.
+    /// The palette currently driving the renderer (`applyMapStyle` adds the
+    /// look); kept here so the settings UI can show "Currently: Dark" under
+    /// the Auto picker.
     private(set) var effectiveMapStyle: MapStyle = .light
+
+    /// OpenTopoMap is chosen but down: the standard map is drawn until it is
+    /// back. The rider's choice stays.
+    private(set) var topoDown = false
+    @ObservationIgnored private var topoCheck: Task<Void, Never>?
+    @ObservationIgnored private var nextTopoCheck = Date.distantPast
 
     /// When the palette was last checked against the sun (once a minute) and
     /// last changed (the resolver's dwell lock, so Auto can't strobe).
@@ -3437,8 +3444,9 @@ final class AppStatus {
     /// Throttled Auto-style re-evaluation. For manual modes the resolver
     /// is a pass-through (still cheap). When the effective palette changes
     /// we drive `MapViewSource.setMapStyle`, which holds the old tile
-    /// cache visible until the new palette finishes its first bake.
+    /// cache visible until the new one can replace it.
     private func maybeUpdateMapStyle(_ fix: Fix) {
+        checkTopo(near: fix.coordinate)
         let now = Date()
         guard styleClock.isDue(now) else { return }
         let next = MapStyleResolver.resolve(
@@ -3451,7 +3459,7 @@ final class AppStatus {
         styleClock.evaluated(switched: next != effectiveMapStyle, hadFix: true, now: now)
         guard next != effectiveMapStyle else { return }
         effectiveMapStyle = next
-        mapViewSource.setMapStyle(next)
+        applyMapStyle()
     }
 
     /// Resolve the effective palette right now (used at navigation start,
@@ -3470,7 +3478,47 @@ final class AppStatus {
         )
         styleClock.evaluated(switched: next != effectiveMapStyle, hadFix: coord != nil, now: Date())
         effectiveMapStyle = next
-        mapViewSource.setMapStyle(next)
+        applyMapStyle()
+        if let coord { checkTopo(near: coord, atOnce: true) }
+    }
+
+    /// Hand the palette and the look to the renderer.
+    private func applyMapStyle() {
+        let look = mapStyleSettings.look
+        mapViewSource.setMapStyle(MapStyle(palette: effectiveMapStyle.palette,
+                                           look: look == .openTopoMap && topoDown ? .standard : look))
+    }
+
+    /// Settings → Map → Map style. Persists and applies at once.
+    func setMapLook(_ look: MapLook) {
+        guard look != mapStyleSettings.look else { return }
+        mapStyleSettings.look = look
+        topoDown = false
+        applyMapStyle()
+        if let coord = locationService.lastFix?.coordinate { checkTopo(near: coord, atOnce: true) }
+    }
+
+    /// With OpenTopoMap chosen: the standard map when its server is down, and
+    /// back once it answers. Called per GPS fix; asks the servers only when
+    /// tiles keep failing, every 5 minutes while down, and `atOnce` at a
+    /// ride start or when the rider picks it.
+    private func checkTopo(near coord: CLLocationCoordinate2D, atOnce: Bool = false) {
+        guard mapStyleSettings.look == .openTopoMap, topoCheck == nil,
+              atOnce || Date() >= nextTopoCheck else { return }
+        nextTopoCheck = Date().addingTimeInterval(5)
+        topoCheck = Task {
+            defer { topoCheck = nil }
+            if !atOnce, !topoDown {
+                guard await OSMTileFetcher.openTopoMap.isFailing else { return }
+            }
+            let down = await OSMTileFetcher.topoIsDown(was: topoDown, near: coord,
+                                                       topo: .openTopoMap, standard: .shared)
+            if down { nextTopoCheck = Date().addingTimeInterval(300) }
+            guard down != topoDown, mapStyleSettings.look == .openTopoMap else { return }
+            topoDown = down
+            mapStyleLog.info("OpenTopoMap \(down ? "is down, standard map instead" : "is back", privacy: .public)")
+            applyMapStyle()
+        }
     }
 
     /// Apply a manual change of the appearance picker (Light/Dark/Auto).
@@ -3490,7 +3538,7 @@ final class AppStatus {
         styleClock.evaluated(switched: next != effectiveMapStyle, hadFix: coord != nil, now: Date())
         guard next != effectiveMapStyle else { return }
         effectiveMapStyle = next
-        mapViewSource.setMapStyle(next)
+        applyMapStyle()
     }
 
     /// Settings → Map → 3D map. Persists and applies from the next frame.
