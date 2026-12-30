@@ -189,7 +189,7 @@ struct MapLabelTests {
     @Test func aPlaceMovesOffAMarker() {
         let village = candidate("Zvoleněves", .place, x: 100)            // y 0...18
         let sign = CGRect(x: 110, y: -20, width: 40, height: 40)
-        let spots = [village.rect] + MapLabelLayout.aside(village.rect, of: [sign])
+        let spots = MapLabelLayout.spots(village.rect, markers: [sign], moved: false)
         #expect(spots.map(\.minY) == [0, 25, -43])
         func shown(besides other: CGRect? = nil) -> [CGFloat] {
             let boxes = [sign] + (other.map { [$0] } ?? [])
@@ -199,9 +199,12 @@ struct MapLabelTests {
         }
         #expect(shown() == [25])                                                       // below, and only once
         #expect(shown(besides: CGRect(x: 90, y: 30, width: 60, height: 9)) == [-43])   // no room there: above
-        #expect(MapLabelLayout.aside(village.rect, of: [sign.offsetBy(dx: 60, dy: 0)]).isEmpty)
+        // Moved once, it doesn't jump back while the sign is still there.
+        #expect(MapLabelLayout.spots(village.rect, markers: [sign], moved: true).map(\.minY) == [25, -43, 0])
+        let away = sign.offsetBy(dx: 60, dy: 0)
+        #expect(MapLabelLayout.spots(village.rect, markers: [away], moved: true) == [village.rect])
         // Two signs on one spot: clear of both.
-        #expect(MapLabelLayout.aside(village.rect, of: [sign, sign.offsetBy(dx: 0, dy: 10)]).map(\.minY) == [35, -43])
+        #expect(MapLabelLayout.spots(village.rect, markers: [sign, sign.offsetBy(dx: 0, dy: 10)], moved: false).map(\.minY) == [0, 35, -43])
     }
 
     @Test func onlyAFewNamesAtOnce() {
