@@ -1631,6 +1631,8 @@ nonisolated final class RenderScratch: @unchecked Sendable {
     var skyScratch: [UInt8] = []
     /// Names on the last frame (`drawMapLabels`).
     var shownLabels: Set<MapLabel> = []
+    /// Those of them moved off a sign.
+    var movedLabels: Set<MapLabel> = []
 }
 
 /// One dash frame: a copy of everything the draw code reads, taken on the
@@ -4253,6 +4255,7 @@ nonisolated extension MapFrame {
                                    zoom: CGFloat) {
         guard !labels.isEmpty else {
             scratch.shownLabels = []
+            scratch.movedLabels = []
             return
         }
         let theta = -lastHeading * .pi / 180.0
@@ -4288,6 +4291,7 @@ nonisolated extension MapFrame {
         let known = scratch.shownLabels
         let best = near.filter { known.contains($0.label) } + near.filter { !known.contains($0.label) }.prefix(60)
         var lines: [MapLabel: CTLine] = [:]
+        var ownSpot: [MapLabel: CGRect] = [:]
         var candidates: [MapLabelLayout.Candidate] = []
         for (label, p, _) in best {
             let size = Self.labelFontSize(label.kind), isRef = label.kind == .ref
@@ -4300,10 +4304,10 @@ nonisolated extension MapFrame {
             let w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) + (isRef ? 10 : 4)
             let h = size + (isRef ? 6 : 4)
             let rect = CGRect(x: (p.x - w / 2).rounded(), y: (p.y - h / 2).rounded(), width: w, height: h)
-            // The first of them with room wins: `choose` takes a text once.
-            for r in [rect] + (label.kind == .place ? MapLabelLayout.aside(rect, of: markers) : []) {
-                candidates.append(MapLabelLayout.Candidate(label: label, rect: r))
-            }
+            ownSpot[label] = rect
+            let spots = label.kind == .place
+                ? MapLabelLayout.spots(rect, markers: markers, moved: scratch.movedLabels.contains(label)) : [rect]
+            candidates += spots.map { MapLabelLayout.Candidate(label: label, rect: $0) }
         }
 
         // The route line where it is on the glass.
@@ -4334,6 +4338,7 @@ nonisolated extension MapFrame {
             return !route.contains { MapLabelLayout.clip($0.0, $0.1, to: r) != nil }
         }
         scratch.shownLabels = Set(chosen.map(\.label))
+        scratch.movedLabels = Set(chosen.filter { $0.rect != ownSpot[$0.label] }.map(\.label))
 
         let dark = currentStyle.palette == .dark
         let ink = CGColor(gray: dark ? 0.95 : 0.1, alpha: 1), halo = CGColor(gray: dark ? 0.05 : 1, alpha: 1)
