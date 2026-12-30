@@ -34,7 +34,7 @@ The detailed phased build plan lives **outside this repo** in the author's priva
 
 ```
 iPhone ──(Cellular)──► tile.openstreetmap.org   OSM Carto raster tiles (one cache; dark = runtime recolour)
-iPhone ──(Cellular)──► tile.opentopomap.org     only with the OpenTopoMap style
+iPhone ──(Cellular)──► {a,b,c}.tile.opentopomap.org  only with the OpenTopoMap style
 iPhone ──(Cellular)──► Apple MapKit             MKDirections routes + MKLocalSearch
 iPhone ──(Cellular)──► photon.komoot.io         OSM place search (debounced, ~1 km position)
 iPhone ──(Cellular)──► *.googleapis.com         Google mode only: Places, Routes, Geocoding, Navigation SDK

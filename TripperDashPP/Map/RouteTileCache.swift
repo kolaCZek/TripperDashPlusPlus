@@ -1068,6 +1068,18 @@ final class RouteTileCache {
         await bakeAnchors(at: missing, progress: nil)
     }
 
+    /// Tiles missing from the map around `coord`, `.max` = no map there. A
+    /// style switch waits until the new cache has no more of them.
+    func holes(near coord: CLLocationCoordinate2D) -> Int {
+        Self.holes(in: tiles + [positionFallbackTile].compactMap { $0 }, near: coord)
+    }
+
+    nonisolated static func holes(in tiles: [RouteTile], near coord: CLLocationCoordinate2D) -> Int {
+        tiles.map { (meters: PolylineMath.haversine($0.center, coord), missing: $0.missing.count) }
+            .filter { $0.meters <= maxTileCentreDistance }
+            .min { $0.meters < $1.meters }?.missing ?? .max
+    }
+
     // MARK: - Bake helpers
 
     /// Bake `indices` into `allAnchors`, updating `tiles` /
@@ -1677,8 +1689,8 @@ final class RouteTileCache {
         // hue-rotate) over the whole bitmap gives a legible dark palette
         // that keeps OSM's semantics (water blue, parks green). Done HERE,
         // after the tiles + land fill; CPU-only (vImage) so it runs while
-        // the phone is locked. See `TileColorTransform`. The light palette
-        // gets the contrast lift instead (white roads on near-white land
+        // the phone is locked. See `TileColorTransform`. The standard light
+        // map gets the contrast lift instead (white roads on near-white land
         // wash out in the dash's 4:2:0 H.264); before the invert it would
         // brighten the dark map 1.5× (glare at night).
         style.colorTransform?.applyInPlace(to: ctx)

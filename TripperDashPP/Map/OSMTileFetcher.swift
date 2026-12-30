@@ -328,14 +328,17 @@ actor OSMTileFetcher {
     /// Whether the standard map should stand in for OpenTopoMap around
     /// `coord`: it gives no tile while the standard server does. With
     /// neither there is no signal, which says nothing about OpenTopoMap, and
-    /// its tiles on the disk are the better map: stays as it `was`.
+    /// its tiles on the disk are the better map: stays as it `was`. Asked
+    /// again at the end: the signal may have come back between the two.
     nonisolated static func topoIsDown(was: Bool, near coord: CLLocationCoordinate2D,
                                        topo: OSMTileFetcher, standard: OSMTileFetcher) async -> Bool {
         let z = 15
         let tile = WebMercator.tile(for: coord, zoom: z)
         let x = Int(floor(tile.x)), y = Int(floor(tile.y))
-        if await topo.answers(style: MapStyle(palette: .light, look: .openTopoMap), z: z, x: x, y: y) { return false }
-        return await standard.answers(style: .light, z: z, x: x, y: y) ? true : was
+        let style = MapStyle(palette: .light, look: .openTopoMap)
+        if await topo.answers(style: style, z: z, x: x, y: y) { return false }
+        guard await standard.answers(style: .light, z: z, x: x, y: y) else { return was }
+        return await !topo.answers(style: style, z: z, x: x, y: y)
     }
 
     /// Wrap a single fetch with the concurrency-gate dance + retry

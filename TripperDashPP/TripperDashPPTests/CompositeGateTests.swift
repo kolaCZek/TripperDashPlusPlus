@@ -116,6 +116,7 @@ private actor FakeTileServer {
     private var status = 200
     private var retryAfter: String?
     private var down = false
+    private var failing = 0
     private var body = Data([0x89, 0x50, 0x4E, 0x47])   // enough of a PNG
 
     init(holding: Bool = false) { self.holding = holding }
@@ -126,9 +127,13 @@ private actor FakeTileServer {
         self.down = down
     }
 
+    /// The next `n` requests get no answer, then all is well.
+    func fail(next n: Int) { failing = n }
+
     func answer(_ url: URL) async throws -> (Data, URLResponse) {
         asked.append(Int(url.deletingLastPathComponent().lastPathComponent) ?? -1)
         if holding { await withCheckedContinuation { held.append($0) } }
+        if failing > 0 { failing -= 1; throw URLError(.notConnectedToInternet) }
         if down { throw URLError(.notConnectedToInternet) }
         var headers: [String: String] = [:]
         if let retryAfter { headers["Retry-After"] = retryAfter }
@@ -418,6 +423,27 @@ struct TopoOutageTests {
         #expect(!back)
     }
 
+    @Test func signalComingBackBetweenTheTwoIsNoOutage() async {
+        let topoServer = FakeTileServer()
+        await topoServer.fail(next: 1)
+        let down = await OSMTileFetcher.topoIsDown(was: false, near: bormio, topo: fetcher(topoServer),
+                                                   standard: fetcher(FakeTileServer()))
+        #expect(!down)
+    }
+
+    @Test func holesAreThoseOfTheNearestMap() {
+        func tile(metresNorth: Double, missing: Int) -> RouteTile {
+            RouteTile(center: CLLocationCoordinate2D(latitude: bormio.latitude + metresNorth / 111_320, longitude: bormio.longitude),
+                      jpeg: Data(), pixelSize: .zero, centerPixel: .zero, pxPerDegLon: 1, pxPerDegLat: 1, osmZoom: 15,
+                      missing: (0..<missing).map { TileXY(x: $0, y: 0) })
+        }
+        func holes(_ tiles: [RouteTile]) -> Int { RouteTileCache.holes(in: tiles, near: bormio) }
+        #expect(holes([]) == .max)
+        #expect(holes([tile(metresNorth: 5_000, missing: 0)]) == .max)      // too far to be drawn here
+        #expect(holes([tile(metresNorth: 900, missing: 0), tile(metresNorth: 100, missing: 24)]) == 24)
+        #expect(holes([tile(metresNorth: 100, missing: 0)]) == 0)
+    }
+
     @Test func aWebPageIsNoTile() async {
         let topoServer = FakeTileServer()
         await topoServer.serveWebPage()
@@ -456,6 +482,8 @@ struct TopoOutageTests {
             }
         }
         #expect(topo.tileCacheNamespace != "osm")
+        #expect(OSMTileFetcher.serving(topo) === OSMTileFetcher.openTopoMap)
+        #expect(OSMTileFetcher.serving(.dark) === OSMTileFetcher.shared)
         #expect(topo.tileURLTemplate != MapStyle.light.tileURLTemplate)
     }
 }

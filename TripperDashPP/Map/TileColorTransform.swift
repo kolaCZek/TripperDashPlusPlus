@@ -35,9 +35,9 @@ import CoreGraphics
 import Foundation
 
 /// A recolour applied in place to an assembled tile composite: `.contrast`
-/// for the light palette (`MapStyle.colorTransform` nil), `.darkInvert`
-/// for the dark one. Parameterised as a vImage integer matrix so it stays on the
-/// CPU and runs while the device is locked.
+/// for the standard light map, `.darkInvert` for the dark one, or another
+/// look's (`MapStyle.colorTransform`; nil = as served). Parameterised as a
+/// vImage integer matrix so it stays on the CPU and runs while the device is locked.
 nonisolated struct TileColorTransform: Sendable {
 
     /// 4×4 Int16 coefficients for `vImageMatrixMultiply_ARGB8888`, in the
@@ -127,7 +127,8 @@ nonisolated struct TileColorTransform: Sendable {
         divisor: 256
     )
 
-    /// `darkInvert`, then saturation 0.55 and 1.9 times brighter.
+    /// `darkInvert`, then saturation 0.55, 1.9 times brighter, black
+    /// lifted a little.
     static let highContrastDark = TileColorTransform(
         matrix: [
              126, -142, -142,   0,
@@ -149,7 +150,8 @@ nonisolated struct TileColorTransform: Sendable {
         divisor: 256
     )
 
-    /// `darkInvert`, then saturation 0.25 and a fifth darker.
+    /// `darkInvert`, then saturation 0.25, a fifth darker, black lifted a
+    /// little.
     static let mutedDark = TileColorTransform(
         matrix: [
               10,  -41,  -41,   0,
@@ -160,7 +162,7 @@ nonisolated struct TileColorTransform: Sendable {
         divisor: 256
     )
 
-    /// `darkInvert`, 0.62 as bright: OpenTopoMap's dark houses and contour
+    /// `darkInvert`, 0.62 as bright, black lifted a touch: OpenTopoMap's dark houses and contour
     /// lines would glare at night.
     static let topoDark = TileColorTransform(
         matrix: [

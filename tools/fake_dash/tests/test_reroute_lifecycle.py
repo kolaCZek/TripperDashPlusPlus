@@ -529,7 +529,7 @@ def test_coarse_layer_is_lazy():
     assert "!pendingRebakeInFlight," in lazy
     assert "let route = currentRoute else { return }" in lazy
     done = lazy.index("coarseBakeInFlight = false")
-    stale = lazy.index("guard style == currentStyle, currentRoute === route, !coarse.isRetired,")
+    stale = lazy.index("guard style == routeTileCache?.style, currentRoute === route, !coarse.isRetired,")
     install = lazy.index("coarseTileCache = coarse")
     assert lazy.index("await coarse.prerender(") < done < stale < install
     # The only coarse RouteTileCache in the file is the lazy one.

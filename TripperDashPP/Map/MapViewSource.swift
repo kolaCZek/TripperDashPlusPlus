@@ -675,7 +675,8 @@ final class MapViewSource: NSObject, FrameSource {
               !pendingRebakeInFlight,
               let route = currentRoute else { return }
         coarseBakeInFlight = true
-        let style = currentStyle
+        // The map it goes under, not `currentStyle`: a switch may be pending.
+        let style = routeTileCache?.style ?? currentStyle
         let coord = lastFix?.coordinate
         let coarse = RouteTileCache(
             style: style,
@@ -699,7 +700,7 @@ final class MapViewSource: NSObject, FrameSource {
             frameDirty = true                  // `positionLayerTile` stops standing in for it
             // Same stale guards as every other late install: a palette
             // switch or route change during the bake discards it.
-            guard style == currentStyle, currentRoute === route, !coarse.isRetired,
+            guard style == routeTileCache?.style, currentRoute === route, !coarse.isRetired,
                   coarseTileCache == nil else { return }
             coarseTileCache = coarse
             log.info("Coarse overview layer installed: \(coarse.tiles.count, privacy: .public) tiles")
@@ -785,6 +786,10 @@ final class MapViewSource: NSObject, FrameSource {
         restyleCurrentRoute()
     }
 
+    /// The cache being baked for a style switch; a newer switch replaces it,
+    /// which ends the older bake.
+    private var restyling: RouteTileCache?
+
     /// Re-bake the current route in `currentStyle` (or leave it to the
     /// in-flight reroute bake).
     private func restyleCurrentRoute() {
@@ -797,21 +802,23 @@ final class MapViewSource: NSObject, FrameSource {
         // (its first stretch ahead of the rider; `extendTileCache` tops up).
         if currentRoute == nil, let old = routeTileCache, old.tiles.isEmpty || old.followsTrack, old.style != style {
             let fresh = RouteTileCache(style: style, following: old.followedTrack)
+            restyling = fresh
             Task { @MainActor in
-                if let c = lastFix?.coordinate {
-                    await fresh.ensurePositionFallback(near: c)
-                    // A new ride, a reconnect or another switch may have
-                    // made it moot meanwhile.
-                    guard currentStyle == style, routeTileCache === old else { return }
-                    await fresh.extend(near: c)
-                }
-                guard currentStyle == style, currentRoute == nil, routeTileCache === old else { return }
-                guard fresh.positionFallbackTile != nil || old.positionFallbackTile == nil else {
-                    // No signal and nothing on disk: the old palette stays
-                    // up, and nothing else would ask again on a free ride.
+                defer { if restyling === fresh { restyling = nil } }
+                while true {
+                    let rider = lastFix?.coordinate
+                    if let rider {
+                        await fresh.ensurePositionFallback(near: rider)
+                        // A new ride, a reconnect or another switch may have
+                        // made it moot meanwhile.
+                        guard restyling === fresh, currentStyle == style, routeTileCache === old else { return }
+                        await fresh.extend(near: rider)
+                    }
+                    guard restyling === fresh, currentStyle == style, currentRoute == nil, routeTileCache === old else { return }
+                    guard let rider, fresh.holes(near: rider) > old.holes(near: rider) else { break }
+                    // No signal, or another server's map that comes slowly:
+                    // the old one stays up until this one is as whole.
                     try? await Task.sleep(for: .seconds(RouteTileCache.repairRetrySeconds))
-                    if currentStyle == style, currentRoute == nil, routeTileCache === old { restyleCurrentRoute() }
-                    return
                 }
                 setTileCache(fresh)   // a track's z=16 corridor is in the old palette too
             }
@@ -840,22 +847,27 @@ final class MapViewSource: NSObject, FrameSource {
         // most recent requested style only.
         guard style == currentStyle else { return }
         // Short window around the rider, like a reroute: every raw tile is
-        // already on disk (unless another server's map was picked), so this is pure CPU (stitch, recolour, PNG
-        // encode; off the main actor) — and with Auto it runs the moment the rider unlocks
+        // already on disk (unless another server's map was picked), so this is
+        // pure CPU (stitch, recolour, PNG encode; off the main actor) — and with Auto it runs the moment the rider unlocks
         // the phone mid-ride. The rolling `extend(near:)` tops up the rest.
         let fresh = RouteTileCache(style: style,
                                    bakeAheadMeters: Self.rerouteBakeAheadMeters)
+        restyling = fresh
+        defer { if restyling === fresh { restyling = nil } }
         await fresh.prerender(route: route, around: coord) { _ in }
         // Re-check: a newer style switch may have landed during the bake,
         // or a reroute that now owns the renderer (its own bake already
         // uses `currentStyle`).
-        guard style == currentStyle, currentRoute === route, !fresh.isRetired else { return }
-        guard !fresh.tiles.isEmpty || routeTileCache?.tiles.isEmpty != false else {
-            // Another server's map, no signal and none of it on disk: the old
-            // one stays up. Again after a pause, as on a free ride.
+        while true {
+            guard style == currentStyle, currentRoute === route, !fresh.isRetired else { return }
+            guard restyling === fresh else { return }
+            // As on a free ride: not for a map with more holes in it.
+            guard let old = routeTileCache, let rider = lastFix?.coordinate,
+                  fresh.holes(near: rider) > old.holes(near: rider) else { break }
+            await fresh.ensurePositionFallback(near: rider)   // off the route no composite is near
+            await fresh.extend(near: rider)
+            guard fresh.holes(near: rider) > old.holes(near: rider) else { continue }
             try? await Task.sleep(for: .seconds(RouteTileCache.repairRetrySeconds))
-            if style == currentStyle, currentRoute === route, routeTileCache?.style != style { restyleCurrentRoute() }
-            return
         }
         routeTileCache = fresh   // atomic swap; old cache was visible until now
         // Drop the old-palette sibling layers so they don't show a stale

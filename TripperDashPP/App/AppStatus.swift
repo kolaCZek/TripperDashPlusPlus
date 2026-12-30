@@ -3505,7 +3505,7 @@ final class AppStatus {
     private func checkTopo(near coord: CLLocationCoordinate2D, atOnce: Bool = false) {
         guard mapStyleSettings.look == .openTopoMap, topoCheck == nil,
               atOnce || Date() >= nextTopoCheck else { return }
-        nextTopoCheck = Date().addingTimeInterval(15)
+        nextTopoCheck = Date().addingTimeInterval(5)
         topoCheck = Task {
             defer { topoCheck = nil }
             if !atOnce, !topoDown {

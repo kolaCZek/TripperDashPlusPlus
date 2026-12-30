@@ -156,7 +156,7 @@ def test_followed_track_corridor_survives_a_palette_switch():
     # Re-created along the same track, baked round the rider, then installed
     # (which brings the z=16 corridor in the new palette).
     assert body.index("RouteTileCache(style: style, following: old.followedTrack)") \
-        < body.index("await fresh.extend(near: c)") < body.index("setTileCache(fresh)")
+        < body.index("await fresh.extend(near: rider)") < body.index("setTileCache(fresh)")
 
 
 # --- Rolling corridor along a followed track: a mirror of
@@ -315,5 +315,5 @@ def test_corridor_model_matches_the_swift_code():
         assert line in cache, line
     # The palette re-bake stops once the cache it would replace is gone.
     restyle = decl_body(_src("Map/MapViewSource.swift"), "private func restyleCurrentRoute(")
-    a = restyle.index("await fresh.ensurePositionFallback(near: c)")
-    assert restyle.index("routeTileCache === old else { return }", a) < restyle.index("await fresh.extend(near: c)")
+    a = restyle.index("await fresh.ensurePositionFallback(near: rider)")
+    assert restyle.index("routeTileCache === old else { return }", a) < restyle.index("await fresh.extend(near: rider)")

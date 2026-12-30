@@ -47,7 +47,7 @@ import Foundation
 
 /// Settings → Map → Map style. The first three are the same OSM Carto tiles,
 /// recoloured on the phone; OpenTopoMap is another tile server.
-nonisolated enum MapLook: String, Codable, Sendable, CaseIterable, Identifiable {
+nonisolated enum MapLook: String, Sendable, CaseIterable, Identifiable {
     case standard
     case highContrast
     case muted
