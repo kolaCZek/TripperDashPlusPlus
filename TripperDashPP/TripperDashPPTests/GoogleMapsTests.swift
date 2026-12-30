@@ -380,3 +380,30 @@ struct GoogleMapsTests {
         #expect(!GoogleRouteAnswer.isConnectionFailure(nil))
     }
 }
+
+/// The drawn line against the rider (`GoogleLineCheck`).
+struct GoogleLineCheckTests {
+    /// Seconds at which the line is read again, one fix a second.
+    private func reads(_ meters: (Int) -> Double, rerouting: (Int) -> Bool = { _ in false }) -> [Int] {
+        var check = GoogleLineCheck()
+        return (0..<40).filter { check.isDue(meters: meters($0), rerouting: rerouting($0), now: Double($0)) }
+    }
+
+    @Test func offTheLineItIsReadAgainAfterThreeSecondsThenEveryFifteen() {
+        #expect(reads { _ in 61 } == [3, 18, 33])
+        #expect(reads { _ in 60 } == [])
+    }
+
+    @Test func oneBadFixIsNotOffTheLine() {
+        #expect(reads { $0 % 3 == 0 ? 10 : 200 } == [])
+    }
+
+    @Test func whileTheSDKReroutesItsLineIsOnTheWay() {
+        #expect(reads({ _ in 200 }, rerouting: { $0 < 10 }) == [13, 28])
+    }
+
+    /// Riding away from each new line must not re-bake the map all the time.
+    @Test func aNewLineDoesNotShortenTheWait() {
+        #expect(reads { $0 == 4 ? 0 : 200 } == [3, 18, 33])
+    }
+}

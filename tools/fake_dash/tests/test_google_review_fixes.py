@@ -182,3 +182,27 @@ def test_auto_start_waits_for_a_running_recompute():
 def test_a_plan_with_apple_legs_stays_on_apple_when_google_is_current():
     rs = _src("Navigation", "RoutingService.swift")
     assert "$0.selected.map { $0.google == nil } ?? false" in rs and "? .apple : MapProvider.current" in rs
+
+
+def test_a_line_away_from_the_rider_is_read_from_the_sdk_again():
+    # When: GoogleLineCheckTests. A reroute's turns were right while the drawn
+    # line was not where the rider went.
+    nav = _src("Navigation", "ActiveNavigator.swift")
+    ingest = decl_body(nav, "func ingest(fix: Fix)")
+    assert "googleLineCheck.isDue(meters: near.distanceMeters, rerouting: isRerouting," in ingest
+    # Installed in the same turn of the main actor: a leg change can't come between.
+    assert ingest.index("googleLineCheck.isDue(") < ingest.index("let coords = googleGuidance?.readLineAgain(") \
+        < ingest.index("await googleRouteChanged(coords, isReroute: true)")
+    changed = decl_body(nav, "func googleRouteChanged(")
+    assert "lastSegmentIndex = near?.segmentIndex ?? 0" in changed   # not its start: it can lie behind the rider
+    assert "googleLineCheck = GoogleLineCheck()" in decl_body(nav, "private func seedGoogle(")
+    again = decl_body(_src("Navigation", "GoogleGuidance.swift"), "func readLineAgain(")
+    assert "guard isGuiding, isAnswered, !isPaused" in again
+    assert "return isTaken ? coords : nil" in again
+    assert "setDestinations" not in again   # a new request would be charged
+
+
+def test_the_arrival_log_has_no_coordinates():
+    # The SDK's waypoint title was "lat, lng" of the destination in a field log.
+    arrived = decl_body(_src("Navigation", "GoogleGuidance.swift"), "didArriveAt waypoint: GMSNavigationWaypoint)")
+    assert "log.info(" in arrived and "waypoint." not in arrived
