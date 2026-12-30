@@ -35,9 +35,9 @@ import CoreGraphics
 import Foundation
 
 /// A recolour applied in place to an assembled tile composite: `.contrast`
-/// for the light palette (`MapStyle.colorTransform` nil), `.darkInvert`
-/// for the dark one. Parameterised as a vImage integer matrix so it stays on the
-/// CPU and runs while the device is locked.
+/// for the standard light map, `.darkInvert` for the dark one, or another
+/// look's (`MapStyle.colorTransform`; nil = as served). Parameterised as a
+/// vImage integer matrix so it stays on the CPU and runs while the device is locked.
 nonisolated struct TileColorTransform: Sendable {
 
     /// 4×4 Int16 coefficients for `vImageMatrixMultiply_ARGB8888`, in the
@@ -108,6 +108,68 @@ nonisolated struct TileColorTransform: Sendable {
                0,  384,    0,   0,
                0,    0,  384,   0,
             -128, -128, -128, 256,
+        ],
+        divisor: 256
+    )
+
+    // The other map styles (`MapLook`), same layout. Each is one of the two
+    // above with its saturation and contrast changed, folded into one matrix.
+    // Tuned on rendered frames (`tools/map-style-previews.py`), not on glass.
+
+    /// Saturation 0.75, then contrast 2.2 towards white.
+    static let highContrast = TileColorTransform(
+        matrix: [
+             464,   42,   42,   0,
+              83,  505,   83,   0,
+              16,   16,  438,   0,
+            -307, -307, -307, 256,
+        ],
+        divisor: 256
+    )
+
+    /// `darkInvert`, then saturation 0.55, 1.9 times brighter, black
+    /// lifted a little.
+    static let highContrastDark = TileColorTransform(
+        matrix: [
+             126, -142, -142,   0,
+            -567, -299, -567,   0,
+             -45,  -45,  222,   0,
+             494,  494,  494, 256,
+        ],
+        divisor: 256
+    )
+
+    /// Saturation 0.25, then contrast 1.35.
+    static let muted = TileColorTransform(
+        matrix: [
+             164,   78,   78,   0,
+             152,  239,  152,   0,
+              30,   30,  116,   0,
+             -92,  -92,  -92, 256,
+        ],
+        divisor: 256
+    )
+
+    /// `darkInvert`, then saturation 0.25, a fifth darker, black lifted a
+    /// little.
+    static let mutedDark = TileColorTransform(
+        matrix: [
+              10,  -41,  -41,   0,
+            -203, -151, -203,   0,
+             -12,  -12,   39,   0,
+             215,  215,  215, 256,
+        ],
+        divisor: 256
+    )
+
+    /// `darkInvert`, 0.62 as bright, black lifted a touch: OpenTopoMap's dark houses and contour
+    /// lines would glare at night.
+    static let topoDark = TileColorTransform(
+        matrix: [
+              91,  -68,  -68,   0,
+            -227,  -68, -227,   0,
+             -23,  -23,  136,   0,
+             163,  163,  163, 256,
         ],
         divisor: 256
     )

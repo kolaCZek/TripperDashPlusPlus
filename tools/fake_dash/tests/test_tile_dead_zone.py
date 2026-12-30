@@ -51,8 +51,30 @@ def test_cache_repairs_and_retires():
     assert "mapViewSource.setTileCache(nil)" in decl_body(_src("App/AppStatus.swift"), "func stopFreeRide(")
 
 
-def test_free_ride_palette_switch_without_signal_is_tried_again():
-    restyle = decl_body(VIEW, "private func restyleCurrentRoute(")
-    kept = restyle[restyle.index("guard fresh.positionFallbackTile != nil || old.positionFallbackTile == nil else {"):]
-    assert kept.index("Task.sleep(for: .seconds(RouteTileCache.repairRetrySeconds))") \
-        < kept.index("routeTileCache === old { restyleCurrentRoute() }") < kept.index("setTileCache(fresh)")
+def test_style_switch_waits_for_a_map_as_whole_as_the_old_one():
+    # Free ride / followed track, then navigation. Both swap only past the
+    # comparison and try again after a pause.
+    worse = "keepsOld(old, over: fresh, at: rider)"
+    pause = "Task.sleep(for: .seconds(RouteTileCache.repairRetrySeconds))"
+    free = decl_body(VIEW, "private func restyleCurrentRoute(")
+    assert free.index("while true {") < free.index(worse + " else { break }") < free.index(pause) \
+        < free.index("setTileCache(fresh)")
+    nav = decl_body(VIEW, "private func performStyleRebake(")
+    assert nav.index("while true {") < nav.index(worse + " else { break }") \
+        < nav.index("await fresh.extend(near: rider)") < nav.index(pause) < nav.index("routeTileCache = fresh")
+    # A newer switch ends the older one's loop, and nothing is kept after it.
+    for body in (free, nav):
+        assert "restyling === fresh" in body[body.index("while true {"):body.index(pause)]
+        assert "defer { if restyling === fresh { restyling = nil } }" in body
+
+
+def test_a_fine_tile_with_holes_does_not_cover_a_whole_base_tile():
+    frame = decl_body(VIEW, "private func drawTileCacheFrame(")
+    i = frame.index("if activeLayer == .fine, drawCache === cache, let fine = picked?.0, !fine.missing.isEmpty,")
+    assert "whole.0.missing.isEmpty {" in frame[i:i + 400] and "picked = whole" in frame[i:i + 500]
+    # The hint stays the fine layer's own, or the two would alternate.
+    hint = frame.index("let layerHint = picked?.1 ?? 0")
+    assert frame.index("var picked = cache.nearestTile(") < hint < frame.index("picked = base.nearestTile(")
+    assert "lastTileHintIndex = layerHint" in frame[i:]
+    layer = decl_body(VIEW, "private func positionLayerTile(")
+    assert "activeLayer != .fine || tile.missing.isEmpty || routeTileCache?.holes(near: rider) != 0" in layer

@@ -244,7 +244,7 @@ def test_swift_wiring():
     assert "maybeUpdateMapStyle(fix)" in decl_body(app, "func navigatorIngest(")
     upd = decl_body(app, "private func maybeUpdateMapStyle(")
     assert "guard styleClock.isDue(now) else { return }" in upd
-    assert upd.index("guard next != effectiveMapStyle else { return }") < upd.index("mapViewSource.setMapStyle(next)")
+    assert upd.index("guard next != effectiveMapStyle else { return }") < upd.index("applyMapStyle()")
     for fn in ("func primeMapStyleForStart()", "func setMapStyleMode("):
         assert "styleClock.evaluated(switched: next != effectiveMapStyle, hadFix: coord != nil, now: Date())" \
             in decl_body(app, fn), fn

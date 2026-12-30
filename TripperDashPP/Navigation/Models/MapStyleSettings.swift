@@ -43,6 +43,11 @@ final class MapStyleSettings {
         didSet { persist() }
     }
 
+    /// Settings → Map → Map style.
+    var look: MapLook = .standard {
+        didSet { persist() }
+    }
+
     /// Settings → Map → 3D map: the dash map tilted towards the direction
     /// of travel (`DashPerspective`). Default on.
     var perspective = true {
@@ -57,6 +62,9 @@ final class MapStyleSettings {
         var mode: Mode
         // Optional: blobs saved before the 3D toggle lack it (→ on).
         var perspective: Bool?
+        // A String: a look this version doesn't know (→ standard) must not
+        // take the other settings down with it.
+        var look: String?
     }
 
     init() {
@@ -69,10 +77,11 @@ final class MapStyleSettings {
         else { return }
         self.mode = p.mode
         self.perspective = p.perspective ?? true
+        self.look = p.look.flatMap(MapLook.init(rawValue:)) ?? .standard
     }
 
     private func persist() {
-        if let raw = try? JSONEncoder().encode(Persisted(mode: mode, perspective: perspective)) {
+        if let raw = try? JSONEncoder().encode(Persisted(mode: mode, perspective: perspective, look: look.rawValue)) {
             UserDefaults.standard.set(raw, forKey: Self.storeKey)
         }
     }

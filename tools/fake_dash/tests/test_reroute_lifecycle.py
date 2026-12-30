@@ -528,8 +528,11 @@ def test_coarse_layer_is_lazy():
     assert "guard coarseTileCache == nil, !coarseBakeInFlight," in lazy
     assert "!pendingRebakeInFlight," in lazy
     assert "let route = currentRoute else { return }" in lazy
+    # Baked and installed in the style of the map it goes under: with
+    # `currentStyle` it would bake for good while a switch is pending.
+    assert "let style = routeTileCache?.style ?? currentStyle" in lazy
     done = lazy.index("coarseBakeInFlight = false")
-    stale = lazy.index("guard style == currentStyle, currentRoute === route, !coarse.isRetired,")
+    stale = lazy.index("guard style == routeTileCache?.style, currentRoute === route, !coarse.isRetired,")
     install = lazy.index("coarseTileCache = coarse")
     assert lazy.index("await coarse.prerender(") < done < stale < install
     # The only coarse RouteTileCache in the file is the lazy one.
