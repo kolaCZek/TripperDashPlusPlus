@@ -95,17 +95,16 @@ struct VectorTileTests {
 }
 
 struct VectorMapPainterTests {
-    /// 256 px of map, one source tile across, as RGB at a point.
-    private func paint(_ bytes: [UInt8]) throws -> (Int, Int) -> Int {
-        let paths = try #require(VectorTilePaths(Data(bytes), z: 14, x: 0, y: 0))
+    /// 256 px of `draw` on `background`, as RGB at a point.
+    private func bitmap(_ background: CGColor, _ draw: (CGContext) -> Void = { _ in }) throws -> (Int, Int) -> Int {
         let ctx = try #require(CGContext(data: nil, width: 256, height: 256, bitsPerComponent: 8, bytesPerRow: 1024,
                                          space: CGColorSpaceCreateDeviceRGB(),
                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        ctx.setFillColor(VectorMapPainter.land(.light))
+        ctx.setFillColor(background)
         ctx.fill(CGRect(x: 0, y: 0, width: 256, height: 256))
         ctx.translateBy(x: 0, y: 256)
         ctx.scaleBy(x: 1, y: -1)
-        VectorMapPainter.draw([(CGRect(x: 0, y: 0, width: 256, height: 256), paths)], zoom: 16, palette: .light, into: ctx)
+        draw(ctx)
         let data = try #require(ctx.data).assumingMemoryBound(to: UInt8.self)
         let pixels = Array(UnsafeBufferPointer(start: data, count: 1024 * 256))
         return { x, y in
@@ -113,6 +112,17 @@ struct VectorMapPainterTests {
             return Int(pixels[i]) << 16 | Int(pixels[i + 1]) << 8 | Int(pixels[i + 2])
         }
     }
+
+    /// One source tile across the bitmap.
+    private func paint(_ bytes: [UInt8]) throws -> (Int, Int) -> Int {
+        let paths = try #require(VectorTilePaths(Data(bytes), z: 14, x: 0, y: 0))
+        return try bitmap(VectorMapPainter.land(.light)) { ctx in
+            VectorMapPainter.draw([(CGRect(x: 0, y: 0, width: 256, height: 256), paths)], zoom: 16, palette: .light, into: ctx)
+        }
+    }
+
+    /// The colour as a bitmap has it (`VectorMapPainter.rgb`).
+    private func drawn(_ hex: Int) throws -> Int { try bitmap(VectorMapPainter.rgb(hex))(128, 128) }
 
     private func across(_ kind: String, _ tags: [(String, String)] = []) -> (type: Int, tags: [(String, String)], points: [(Int, Int)]) {
         (2, [("kind", kind)] + tags, [(-100, 2048), (4196, 2048)])
@@ -123,29 +133,37 @@ struct VectorMapPainterTests {
 
     @Test func aRoadHasItsColourAndAnOutline() throws {
         let at = try paint(MVT.layer("streets", [across("primary")]))
-        #expect(at(60, 128) == VectorMapPainter.hex(of: .primary, .light))
-        #expect(at(0, 128) == VectorMapPainter.hex(of: .primary, .light))     // up to the tile's edge
-        #expect(at(60, 118) == 0x8A8478)
-        #expect(at(60, 60) == 0xF4F1EA)
+        let primary = try drawn(VectorMapPainter.hex(of: .primary, .light)), outline = try drawn(0x8A8478), land = try drawn(0xF4F1EA)
+        #expect(at(60, 128) == primary)
+        #expect(at(0, 128) == primary)                                        // up to the tile's edge
+        #expect(at(60, 118) == outline)
+        #expect(at(60, 60) == land)
     }
 
     @Test func yGoesDown() throws {
         let at = try paint(MVT.layer("water_polygons", [(3, [("kind", "water")], [(0, 0), (4096, 0), (4096, 1024), (0, 1024)])]))
-        #expect(at(128, 20) == 0x8FC3E8)
-        #expect(at(128, 200) == 0xF4F1EA)
+        let water = try drawn(0x8FC3E8), land = try drawn(0xF4F1EA)
+        #expect(at(128, 20) == water)
+        #expect(at(128, 200) == land)
+    }
+
+    @Test func mixIsHalfway() {
+        #expect(VectorMapPainter.mix(0xE8743B, 0xF4F1EA) == 0xEEB292)
+        #expect(VectorMapPainter.mix(0x000000, 0xFFFFFF) == 0x7F7F7F)
     }
 
     /// Where they cross, a bridge runs over the bigger road and a tunnel under the smaller one.
     @Test func bridgesGoOverAndTunnelsUnder() throws {
+        let secondary = try drawn(VectorMapPainter.hex(of: .secondary, .light)), outline = try drawn(0x8A8478)
+        let railway = try drawn(VectorMapPainter.hex(of: .rail, .light)), paleMotorway = try drawn(0xEEB292)
         let rail = try paint(MVT.layer("streets", [down("rail", [("bridge", "true")]), across("motorway")]))
-        #expect(rail(128, 128) == VectorMapPainter.hex(of: .rail, .light))
-        let secondary = VectorMapPainter.hex(of: .secondary, .light)
+        #expect(rail(128, 128) == railway)
         let bridge = try paint(MVT.layer("streets", [down("secondary", [("bridge", "true")]), across("motorway")]))
         #expect(bridge(128, 128) == secondary)
-        #expect(bridge(119, 128) == 0x8A8478)                                 // its outline cuts the motorway
+        #expect(bridge(119, 128) == outline)                                  // its outline cuts the motorway
         let tunnel = try paint(MVT.layer("streets", [down("secondary"), across("motorway", [("tunnel", "true")])]))
         #expect(tunnel(128, 128) == secondary)
-        #expect(tunnel(60, 128) == VectorMapPainter.mix(VectorMapPainter.hex(of: .motorway, .light), 0xF4F1EA))
+        #expect(tunnel(60, 128) == paleMotorway)
     }
 }
 
