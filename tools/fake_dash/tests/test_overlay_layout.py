@@ -190,7 +190,7 @@ def test_layout_math_matches_source():
     assert "let originY = frameSize.height - margin - pillH - max(signBump, barBump)" in pill
     assert ("let maxTextW = maxX - (puckRect.maxX + Self.overlayClearance)"
             " - chromeW") in pill
-    assert "label = Self.weatherShortTitle(alert.title) + distText" in pill
+    assert "let label = Self.weatherShortTitle(alert.title) + distText" in pill
     assert "fontSize *= maxTextW / textW" in pill
     # Short name first, font shrink only after it.
     assert pill.index("weatherShortTitle(") < pill.index("fontSize *= maxTextW / textW")

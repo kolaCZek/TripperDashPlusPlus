@@ -3650,12 +3650,12 @@ nonisolated extension MapFrame {
         var fontSize: CGFloat = 18
         let pillH = Self.weatherPillHeight
 
-        // Compose the pill text: bare hazard noun, plus the along-route
+        // Compose the pill text: one-word hazard name, plus the along-route
         // distance when the hazard is ahead (not at the rider). e.g.
         // "Rain 15 km"; at the rider it's just "Rain".
         let distText = alert.distanceAhead
             .map { " " + Self.formatAheadDistance(meters: $0, imperial: weatherImperial) } ?? ""
-        var label = alert.title + distText
+        let label = Self.weatherShortTitle(alert.title) + distText
 
         // Measure with the weight `drawText` actually draws, so the pill
         // hugs the text.
@@ -3692,13 +3692,7 @@ nonisolated extension MapFrame {
         // Left limit: the heading puck, in every layout. The pill never
         // grows over or above it: that's the route ahead.
         let maxTextW = maxX - (puckRect.maxX + Self.overlayClearance) - chromeW
-        // Too long ("Strong wind 100 km"): use the short hazard name
-        // ("Wind 100 km"); the glyph and colour still tell the kind.
-        if textW > maxTextW {
-            label = Self.weatherShortTitle(alert.title) + distText
-            textW = measure(label)
-        }
-        // Backstop: shrink the font. Short names fit at full size.
+        // Backstop: shrink the font. The one-word names fit at full size.
         if textW > maxTextW {
             fontSize *= maxTextW / textW
             textW = maxTextW
@@ -3738,9 +3732,9 @@ nonisolated extension MapFrame {
                       width: textW + 4, fontSize: fontSize, bold: true)
     }
 
-    /// One-word hazard name for a weather pill too long to fit beside the
-    /// heading puck. Titles from `WeatherAlertService`; unknown ones pass
-    /// through.
+    /// One-word hazard name, so the pill covers little of the map; its colour
+    /// tells how bad it is. Titles from `WeatherAlertService` (the log keeps
+    /// the full ones); unknown ones pass through.
     fileprivate static func weatherShortTitle(_ title: String) -> String {
         switch title {
         case "Heavy rain": return "Rain"
