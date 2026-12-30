@@ -280,6 +280,27 @@ class TestContrastLift(unittest.TestCase):
         self.assertEqual(outs, sorted(outs))
 
 
+class TestMapLooks(unittest.TestCase):
+    """The other map styles' matrices do what their names say."""
+    LAND = (0xF2, 0xEF, 0xE9)
+
+    @staticmethod
+    def run_on(name, rgb):
+        matrix, divisor = parse_swift_matrix(name)
+        return apply_matrix((*rgb, 255), matrix, divisor)
+
+    def test_opaque_and_greys_stay_grey(self):
+        for name in ("contrast", "darkInvert", "topoDark"):
+            for v in range(0, 256, 15):
+                r, g, b, a = self.run_on(name, (v, v, v))
+                self.assertEqual(a, 255, name)
+                self.assertLessEqual(max(r, g, b) - min(r, g, b), 2, (name, v))
+
+    def test_night_maps_stay_dark(self):
+        for name in ("darkInvert", "topoDark"):
+            self.assertLess(max(self.run_on(name, self.LAND)[:3]), 45, name)
+
+
 
 if __name__ == "__main__":
     unittest.main()

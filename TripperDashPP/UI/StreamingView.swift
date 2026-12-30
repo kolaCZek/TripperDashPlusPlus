@@ -282,6 +282,11 @@ private struct MapSettings: View {
             }
 
             Section {
+                NavigationLink {
+                    MapStylePage()
+                } label: {
+                    LabeledContent("Map style", value: status.mapStyleSettings.look.label)
+                }
                 Picker("Appearance", selection: Binding(
                     get: { status.mapStyleSettings.mode },
                     set: { status.setMapStyleMode($0) }
@@ -311,14 +316,77 @@ private struct MapSettings: View {
                 Text("Auto follows local sunrise and sunset from your GPS position. 3D tilts the map towards the road ahead and flattens it when you zoom out. Route progress shows the compass in free ride.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Link("Map data © OpenStreetMap contributors",
-                     destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-                    .font(.caption)
+                MapCredits(look: status.mapStyleSettings.look)
             }
 
             MapCacheSection()
         }
         .navigationTitle("Map")
+    }
+}
+
+private struct MapCredits: View {
+    let look: MapLook
+
+    var body: some View {
+        Link("Map data © OpenStreetMap contributors",
+             destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+            .font(.caption)
+        if look == .terrain {
+            Link("Map style © OpenTopoMap (CC-BY-SA), elevation data SRTM",
+                 destination: URL(string: "https://opentopomap.org/about")!)
+                .font(.caption)
+        }
+    }
+}
+
+/// Settings → Map → Map style: each look by day (left) and at night (right).
+private struct MapStylePage: View {
+    @Environment(AppStatus.self) private var status
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(MapLook.allCases) { row($0) }
+            } footer: {
+                Text("Left by day, right at night: Appearance decides which one you see. If the server of Rider or Terrain is down, the dash shows the OSM map.")
+            }
+            Section { MapCredits(look: .terrain) }   // its picture is above
+        }
+        .navigationTitle("Map style")
+    }
+
+    private func row(_ look: MapLook) -> some View {
+        let chosen = status.mapStyleSettings.look == look
+        return Button {
+            status.setMapLook(look)
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(look.previewImage)
+                    .resizable()
+                    .scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(look.label).font(.headline)
+                        Text(look.note).font(.subheadline).foregroundStyle(.secondary)
+                        if chosen, status.mapServerDown {
+                            Text("The server doesn't answer now, so the dash shows the OSM map.")
+                                .font(.subheadline)
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    Spacer()
+                    if chosen {
+                        Image(systemName: "checkmark").foregroundStyle(.tint).accessibilityHidden(true)
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 
@@ -841,6 +909,8 @@ struct WhatsNewView: View {
         "And happy Pongal, Uttarayan, Lohri and Magh Bihu. Wishing you and your family prosperity, and many safe rides in the new season.")
 
     private let news: [Item] = [
+        ("road.lanes", "A map drawn for your dash",
+         "Wide roads, road numbers, and names that stay upright whichever way you ride. Settings → Map → Map style also has the old map and one with hills and contour lines."),
         ("map", "Google Maps",
          "With TripperDash++ Pro, pick Google under Maps in Settings: search, routes, turn-by-turn and the maps in the app come from Google Maps. The dash map stays OpenStreetMap."),
         ("motorcycle", "Motorcycle routes",

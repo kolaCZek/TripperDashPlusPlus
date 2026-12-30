@@ -672,7 +672,8 @@ final class MapViewSource: NSObject, FrameSource {
               !pendingRebakeInFlight,
               let route = currentRoute else { return }
         coarseBakeInFlight = true
-        let style = currentStyle
+        // The map it goes under, not `currentStyle`: a switch may be pending.
+        let style = routeTileCache?.style ?? currentStyle
         let coord = lastFix?.coordinate
         let coarse = RouteTileCache(
             style: style,
@@ -696,7 +697,7 @@ final class MapViewSource: NSObject, FrameSource {
             frameDirty = true                  // `positionLayerTile` stops standing in for it
             // Same stale guards as every other late install: a palette
             // switch or route change during the bake discards it.
-            guard style == currentStyle, currentRoute === route, !coarse.isRetired,
+            guard style == routeTileCache?.style, currentRoute === route, !coarse.isRetired,
                   coarseTileCache == nil else { return }
             coarseTileCache = coarse
             log.info("Coarse overview layer installed: \(coarse.tiles.count, privacy: .public) tiles")
@@ -767,19 +768,29 @@ final class MapViewSource: NSObject, FrameSource {
         buildFineLayer(route: route, around: lastFix?.coordinate)
     }
 
-    /// Switch the map palette (manual Light/Dark toggle, or Auto at
-    /// dusk/dawn). Builds a FRESH style-bound `RouteTileCache`, bakes the
+    /// Switch the map style (manual Light/Dark toggle, Auto at
+    /// dusk/dawn, or another look). Builds a FRESH style-bound `RouteTileCache`, bakes the
     /// fast-start window around the rider's current position, then swaps
     /// it in — holding the OLD cache installed and visible until the new
-    /// bake's first batch lands, so the dash never flashes to the vector
+    /// one is good enough around the rider (`keepsOld`), so the dash never flashes to the vector
     /// fallback mid-switch. Runs with the phone locked too: the dash shows
     /// the map the whole ride (BG-safe: URLSession + CGContext + vImage).
     func setMapStyle(_ style: MapStyle) {
         frameDirty = true
         guard style != currentStyle else { return }
         currentStyle = style
-        log.info("Map style → \(style.tileCacheNamespace, privacy: .public)")
+        log.info("Map style → \(style.name, privacy: .public)")
         restyleCurrentRoute()
+    }
+
+    /// The cache being baked for a style switch; a newer switch replaces it,
+    /// and the older one is never installed.
+    private var restyling: RouteTileCache?
+
+    private func keepsOld(_ old: RouteTileCache, over fresh: RouteTileCache, at rider: CLLocationCoordinate2D) -> Bool {
+        RouteTileSnapshot.keepsOld(holes: RouteTileSnapshot(old).holes(near: rider),
+                                   over: RouteTileSnapshot(fresh).holes(near: rider),
+                                   sameTiles: old.style.tileCacheNamespace == fresh.style.tileCacheNamespace)
     }
 
     /// Re-bake the current route in `currentStyle` (or leave it to the
@@ -794,21 +805,23 @@ final class MapViewSource: NSObject, FrameSource {
         // (its first stretch ahead of the rider; `extendTileCache` tops up).
         if currentRoute == nil, let old = routeTileCache, old.tiles.isEmpty || old.followsTrack, old.style != style {
             let fresh = RouteTileCache(style: style, following: old.followedTrack)
+            restyling = fresh
             Task { @MainActor in
-                if let c = lastFix?.coordinate {
-                    await fresh.ensurePositionFallback(near: c)
-                    // A new ride, a reconnect or another switch may have
-                    // made it moot meanwhile.
-                    guard currentStyle == style, routeTileCache === old else { return }
-                    await fresh.extend(near: c)
-                }
-                guard currentStyle == style, currentRoute == nil, routeTileCache === old else { return }
-                guard fresh.positionFallbackTile != nil || old.positionFallbackTile == nil else {
-                    // No signal and nothing on disk: the old palette stays
-                    // up, and nothing else would ask again on a free ride.
+                defer { if restyling === fresh { restyling = nil } }
+                while true {
+                    let rider = lastFix?.coordinate
+                    if let rider {
+                        await fresh.ensurePositionFallback(near: rider)
+                        // A new ride, a reconnect or another switch may have
+                        // made it moot meanwhile.
+                        guard restyling === fresh, currentStyle == style, routeTileCache === old else { return }
+                        await fresh.extend(near: rider)
+                    }
+                    guard restyling === fresh, currentStyle == style, currentRoute == nil, routeTileCache === old else { return }
+                    guard let rider, keepsOld(old, over: fresh, at: rider) else { break }
+                    // No signal, or another server's map that comes slowly:
+                    // the old one stays up until this one is as whole.
                     try? await Task.sleep(for: .seconds(RouteTileCache.repairRetrySeconds))
-                    if currentStyle == style, currentRoute == nil, routeTileCache === old { restyleCurrentRoute() }
-                    return
                 }
                 setTileCache(fresh)   // a track's z=16 corridor is in the old palette too
             }
@@ -837,16 +850,28 @@ final class MapViewSource: NSObject, FrameSource {
         // most recent requested style only.
         guard style == currentStyle else { return }
         // Short window around the rider, like a reroute: every raw tile is
-        // already on disk, so this is pure CPU (stitch, recolour, PNG
-        // encode; off the main actor) — and with Auto it runs the moment the rider unlocks
+        // already on disk (unless another server's map was picked), so this is
+        // pure CPU (stitch, recolour, PNG encode; off the main actor) — and with Auto it runs the moment the rider unlocks
         // the phone mid-ride. The rolling `extend(near:)` tops up the rest.
         let fresh = RouteTileCache(style: style,
                                    bakeAheadMeters: Self.rerouteBakeAheadMeters)
+        restyling = fresh
+        defer { if restyling === fresh { restyling = nil } }
         await fresh.prerender(route: route, around: coord) { _ in }
         // Re-check: a newer style switch may have landed during the bake,
         // or a reroute that now owns the renderer (its own bake already
         // uses `currentStyle`).
-        guard style == currentStyle, currentRoute === route, !fresh.isRetired else { return }
+        while true {
+            guard style == currentStyle, currentRoute === route, !fresh.isRetired else { return }
+            // Not over a map that already has this style (switched there and back).
+            guard restyling === fresh, routeTileCache?.style != style else { return }
+            guard let old = routeTileCache, let rider = lastFix?.coordinate,
+                  keepsOld(old, over: fresh, at: rider) else { break }
+            await fresh.ensurePositionFallback(near: rider)   // off the route no composite is near
+            await fresh.extend(near: rider)
+            guard keepsOld(old, over: fresh, at: rider) else { continue }
+            try? await Task.sleep(for: .seconds(RouteTileCache.repairRetrySeconds))
+        }
         routeTileCache = fresh   // atomic swap; old cache was visible until now
         // Drop the old-palette sibling layers so they don't show a stale
         // palette after a Light/Dark switch. Fine is rebuilt in the new
@@ -858,7 +883,7 @@ final class MapViewSource: NSObject, FrameSource {
         lastTileHintIndex = 0
         lastTileExtendAt = nil
         lastPositionFallbackAt = nil
-        log.info("Style re-bake installed: \(style.tileCacheNamespace, privacy: .public), \(fresh.tiles.count, privacy: .public) tiles")
+        log.info("Style re-bake installed: \(style.name, privacy: .public), \(fresh.tiles.count, privacy: .public) tiles")
         buildFineLayer(route: route, around: coord)
     }
 
@@ -1568,6 +1593,10 @@ nonisolated final class RenderScratch: @unchecked Sendable {
     var groundContext: CGContext?
     /// Reused blur scratch for the sky band (`DashPerspective.applySky`).
     var skyScratch: [UInt8] = []
+    /// Names on the last frame (`drawMapLabels`).
+    var shownLabels: Set<MapLabel> = []
+    /// Those of them moved off a sign.
+    var movedLabels: Set<MapLabel> = []
 }
 
 /// One dash frame: a copy of everything the draw code reads, taken on the
@@ -1984,12 +2013,23 @@ nonisolated extension MapFrame {
         if activeLayer != layerBefore { lastTileHintIndex = 0 }
         var drawCache = cache
         var picked = cache.nearestTile(to: fix.coordinate, hintIndex: lastTileHintIndex)
+        // This layer's own index, also when the base is drawn below: starting
+        // over from 0 could pick another tile each frame and flash between
+        // the two layers.
+        let layerHint = picked?.1 ?? 0
         // Coarse / fine bake no wing rows, so a rider more than ~1.5 km off
         // the route misses there (`nearestTile`) — retry base, whose
         // wings cover off-route. Full scan: the hint indexes the sibling.
         if picked == nil, let base = routeTileCache, base !== cache {
             drawCache = base
             picked = base.nearestTile(to: fix.coordinate, hintIndex: nil)
+        }
+        // A z=16 tile with holes (still loading): the whole z=15 one instead.
+        if activeLayer == .fine, drawCache === cache, let fine = picked?.0, !fine.missing.isEmpty,
+           let base = routeTileCache, base !== cache,
+           let whole = base.nearestTile(to: fix.coordinate), whole.0.missing.isEmpty {
+            drawCache = base
+            picked = whole
         }
         guard let (refTile, idx) = picked else {
             // Off the baked route corridor (wrong turn + reroute pending,
@@ -2000,7 +2040,7 @@ nonisolated extension MapFrame {
             return
         }
         // A base index is no hint for the active sibling layer.
-        lastTileHintIndex = drawCache === cache ? idx : 0
+        lastTileHintIndex = layerHint
 
         // ── HARD INVARIANT: the drawn tile must actually contain the rider ──
         //
@@ -2060,7 +2100,7 @@ nonisolated extension MapFrame {
             return
         }
         // The zoom asks for z=16 / z=13 but no route tile of that layer is
-        // here (the fine layer is not rebuilt after a reroute or leg change,
+        // here, or a z=16 one with holes (the fine layer is not rebuilt after a reroute or leg change,
         // a layer is still baking, or it missed): the tile around the
         // rider, the route's own tiles under it in 3D.
         if drawCache === routeTileCache, let (layerTile, layerImage) = positionLayerTile(rider: fix.coordinate) {
@@ -2345,6 +2385,12 @@ nonisolated extension MapFrame {
         if activeGround != nil {
             compositePerspective(into: ctx, tiles: [tile] + underlays.map { $0.0 }, rider: riderCoord)
         }
+
+        // Names and road numbers, under every marker and pill.
+        drawMapLabels(tile.labels, into: ctx,
+                      centerLat: centerLat, centerLon: centerLon,
+                      pxPerDegLon: pxPerDegLon, pxPerDegLat: pxPerDegLat,
+                      zoom: drawZoom)
 
         // Speed-camera POI markers — geo-anchored (they move/rotate WITH
         // the map as the rider travels) but drawn upright + constant-size
@@ -4164,7 +4210,147 @@ nonisolated extension MapFrame {
         ctx.restoreGState()
     }
 
+    // MARK: Map names
+
+    private static func labelFontSize(_ kind: MapLabel.Kind) -> CGFloat { kind == .place ? 18 : 14 }
+
+    /// The Rider style's names and numbers, upright and constant-size on the
+    /// finished map: off the route line, the puck, the turn card, the bottom
+    /// row, cameras, road signs and each other. A place whose spot is under a
+    /// sign moves below or above it, the rest is left out. Pills and pins are
+    /// drawn later, over them.
+    fileprivate func drawMapLabels(_ labels: [MapLabel], into ctx: CGContext,
+                                   centerLat: Double, centerLon: Double,
+                                   pxPerDegLon: Double, pxPerDegLat: Double,
+                                   zoom: CGFloat) {
+        guard !labels.isEmpty else {
+            scratch.shownLabels = []
+            scratch.movedLabels = []
+            return
+        }
+        let theta = -lastHeading * .pi / 180.0
+        let cosT = cos(theta), sinT = sin(theta)
+        let z = Double(zoom)
+        func flat(_ lat: Double, _ lon: Double) -> CGPoint {
+            let zx = (lon - centerLon) * pxPerDegLon * z
+            let zy = -(lat - centerLat) * pxPerDegLat * z   // Y-DOWN
+            return CGPoint(x: zx * cosT - zy * sinT, y: zx * sinT + zy * cosT)
+        }
+
+        let puck = puckCenter
+        let top = CGFloat(framePerspective?.skyBand ?? 0)
+        let bottom = frameSize.height - Self.progressBarZoneHeight
+        // The ground on the glass, round the puck: from the sky down.
+        let horizon = framePerspective?.row(Double(top)).flatY ?? -Double(puck.y)
+        let ground = CGRect(x: -400, y: horizon, width: 800, height: 100 - horizon)
+        var near: [(label: MapLabel, at: CGPoint, far: CGFloat)] = []
+        for label in labels {
+            let at = flat(label.latitude, label.longitude)
+            guard ground.contains(at), let p = screenPoint(flatX: at.x, flatY: at.y),
+                  p.y > top, p.y < bottom, p.x > 0, p.x < frameSize.width else { continue }
+            near.append((label, p, hypot(p.x - puck.x, p.y - puck.y)))
+        }
+        near.sort { ($0.label.rank, $0.far) < ($1.label.rank, $1.far) }
+
+        let markers = (roadHazards.map { ($0.lat, $0.lon) }
+            + speedCameras.map { ($0.coordinate.latitude, $0.coordinate.longitude) }).compactMap { lat, lon -> CGRect? in
+            let at = flat(lat, lon)
+            return screenPoint(flatX: at.x, flatY: at.y).map(Self.markerBox)
+        }
+
+        let known = scratch.shownLabels
+        let best = near.filter { known.contains($0.label) } + near.filter { !known.contains($0.label) }.prefix(60)
+        var lines: [MapLabel: CTLine] = [:]
+        var ownSpot: [MapLabel: CGRect] = [:]
+        var candidates: [MapLabelLayout.Candidate] = []
+        for (label, p, _) in best {
+            let size = Self.labelFontSize(label.kind), isRef = label.kind == .ref
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: size, weight: .bold),
+                NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
+            ]
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: label.text, attributes: attrs))
+            lines[label] = line
+            let w = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) + (isRef ? 10 : 4)
+            let h = size + (isRef ? 6 : 4)
+            let rect = CGRect(x: (p.x - w / 2).rounded(), y: (p.y - h / 2).rounded(), width: w, height: h)
+            ownSpot[label] = rect
+            let spots = label.kind == .place
+                ? MapLabelLayout.spots(rect, markers: markers, moved: scratch.movedLabels.contains(label)) : [rect]
+            candidates += spots.map { MapLabelLayout.Candidate(label: label, rect: $0) }
+        }
+
+        // The route line where it is on the glass.
+        var route: [(CGPoint, CGPoint)] = []
+        var last: CGPoint?
+        for c in routeDrawCoords {
+            let p = flat(c.latitude, c.longitude)
+            // Clipped before the camera: a straight road has points far apart.
+            if let last, let part = MapLabelLayout.clip(last, p, to: ground),
+               let a = screenPoint(flatX: part.0.x, flatY: part.0.y),
+               let b = screenPoint(flatX: part.1.x, flatY: part.1.y) { route.append((a, b)) }
+            last = p
+        }
+        let puckBox = puckRect
+        let chosen = MapLabelLayout.choose(candidates, shown: known) { rect, shown in
+            // Half the route line with its casing is 5.5 px.
+            let gap: CGFloat = shown ? 6 : 10
+            let r = rect.insetBy(dx: -gap, dy: -gap)
+            let span = Self.visibleSpan(minY: r.minY, maxY: r.maxY)
+            guard r.minY >= top, r.maxY <= bottom, span.contains(r.minX), span.contains(r.maxX),
+                  !r.intersects(puckBox) else { return false }
+            let clear = shown ? rect : rect.insetBy(dx: -MapLabelLayout.markerGap, dy: -MapLabelLayout.markerGap)
+            guard !markers.contains(where: { $0.intersects(clear) }) else { return false }
+            let card = Self.navCardCenter
+            let dx = min(max(card.x, r.minX), r.maxX) - card.x
+            let dy = min(max(card.y, r.minY), r.maxY) - card.y
+            guard hypot(dx, dy) > Self.navCardRadius else { return false }
+            return !route.contains { MapLabelLayout.clip($0.0, $0.1, to: r) != nil }
+        }
+        scratch.shownLabels = Set(chosen.map(\.label))
+        scratch.movedLabels = Set(chosen.filter { $0.rect != ownSpot[$0.label] }.map(\.label))
+
+        let dark = currentStyle.palette == .dark
+        let ink = CGColor(gray: dark ? 0.95 : 0.1, alpha: 1), halo = CGColor(gray: dark ? 0.05 : 1, alpha: 1)
+        let white = CGColor(gray: 1, alpha: 1)
+        for c in chosen {
+            guard let line = lines[c.label] else { continue }
+            let size = Self.labelFontSize(c.label.kind), isRef = c.label.kind == .ref
+            ctx.saveGState()
+            if isRef {
+                ctx.addPath(CGPath(roundedRect: c.rect, cornerWidth: 4, cornerHeight: 4, transform: nil))
+                ctx.setFillColor(CGColor(red: 0.12, green: 0.37, blue: 0.75, alpha: 1))
+                ctx.setStrokeColor(white)
+                ctx.setLineWidth(1.5)
+                ctx.drawPath(using: .fillStroke)
+            }
+            // Flip locally, as in `drawEtaBubble`. Capitals are ~0.7 em tall.
+            ctx.textMatrix = .identity
+            ctx.translateBy(x: c.rect.minX + (isRef ? 5 : 2), y: c.rect.midY + size * 0.35)
+            ctx.scaleBy(x: 1, y: -1)
+            if !isRef {
+                ctx.setTextDrawingMode(.stroke)
+                ctx.setStrokeColor(halo)
+                ctx.setLineWidth(4)
+                ctx.setLineJoin(.round)
+                ctx.textPosition = .zero
+                CTLineDraw(line, ctx)
+            }
+            ctx.setTextDrawingMode(.fill)
+            ctx.setFillColor(isRef ? white : ink)
+            ctx.textPosition = .zero
+            CTLineDraw(line, ctx)
+            ctx.restoreGState()
+        }
+    }
+
     // MARK: Speed cameras
+
+    /// The room a camera or road sign centred at `p` takes: the triangle
+    /// reaches 23 px up, the discs and square signs 17 px down.
+    private static func markerBox(at p: CGPoint) -> CGRect {
+        CGRect(x: p.x - 20, y: p.y - 23, width: 40, height: 40)
+    }
 
     /// Plot each speed camera at its projected screen position. Re-applies
     /// the SAME composite transform the tile/polyline path uses (forward
@@ -4984,7 +5170,8 @@ nonisolated extension MapFrame {
     /// no route tile of that layer is there: z=16 (`.fine`), or z=13
     /// (`.coarse`, flat only: in 3D it is already drawn under the main tile
     /// and `perspectiveUnderlays` frees it when it is the main one). nil
-    /// unless it covers the flat view: draw z=15.
+    /// unless it covers the flat view, or for a z=16 one with holes over a
+    /// whole z=15: draw z=15.
     private func positionLayerTile(rider: CLLocationCoordinate2D) -> (RouteTile, CGImage)? {
         let zoom: Int
         switch activeLayer {
@@ -4995,6 +5182,7 @@ nonisolated extension MapFrame {
         guard let cache = positionCache(zoom: zoom, rider: rider),
               let tile = cache.coveringPositionFallbackTile(for: rider),
               tileCovers(tile, rider: rider, points: footprint(tilt: 0)),
+              activeLayer != .fine || tile.missing.isEmpty || routeTileCache?.holes(near: rider) != 0,
               let image = cache.positionFallbackDecodedImage()?.cgImage else { return nil }
         return (tile, image)
     }

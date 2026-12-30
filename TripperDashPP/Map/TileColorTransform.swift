@@ -35,9 +35,9 @@ import CoreGraphics
 import Foundation
 
 /// A recolour applied in place to an assembled tile composite: `.contrast`
-/// for the light palette (`MapStyle.colorTransform` nil), `.darkInvert`
-/// for the dark one. Parameterised as a vImage integer matrix so it stays on the
-/// CPU and runs while the device is locked.
+/// for the standard light map, `.darkInvert` for the dark one, or another
+/// look's (`MapStyle.colorTransform`; nil = as served). Parameterised as a
+/// vImage integer matrix so it stays on the CPU and runs while the device is locked.
 nonisolated struct TileColorTransform: Sendable {
 
     /// 4×4 Int16 coefficients for `vImageMatrixMultiply_ARGB8888`, in the
@@ -108,6 +108,19 @@ nonisolated struct TileColorTransform: Sendable {
                0,  384,    0,   0,
                0,    0,  384,   0,
             -128, -128, -128, 256,
+        ],
+        divisor: 256
+    )
+
+    /// `darkInvert`, 0.62 as bright, black lifted a touch: OpenTopoMap's dark
+    /// houses and contour lines would glare at night. Tuned on rendered frames
+    /// (`tools/map-style-previews.py`), not on glass.
+    static let topoDark = TileColorTransform(
+        matrix: [
+              91,  -68,  -68,   0,
+            -227,  -68, -227,   0,
+             -23,  -23,  136,   0,
+             163,  163,  163, 256,
         ],
         divisor: 256
     )

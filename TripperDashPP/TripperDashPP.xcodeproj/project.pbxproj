@@ -120,6 +120,7 @@
 		A4F0FFFF000000000000E502 /* RecentDestinationsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F0FFFF000000000000E402 /* RecentDestinationsStoreTests.swift */; };
 		A4F0FFFF000000000000E500 /* OSMPlaceSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F0FFFF000000000000E400 /* OSMPlaceSearchTests.swift */; };
 		C6A7E0000000000000000F02 /* CompositeGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6A7E0000000000000000F01 /* CompositeGateTests.swift */; };
+		C6A7E0000000000000005B02 /* RiderMapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6A7E0000000000000005B01 /* RiderMapTests.swift */; };
 		A55E7000000000000A55E702 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A55E7000000000000A55E701 /* Assets.xcassets */; };
 		A55E7000000000000A55E704 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A55E7000000000000A55E703 /* PrivacyInfo.xcprivacy */; };
 		B1DEA1E700000000000000A1 /* WeatherAlertService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DEA1E700000000000000A0 /* WeatherAlertService.swift */; };
@@ -140,6 +141,9 @@
 		F00DBABE00000000DEADBF02 /* SolarClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEFEED00000000DEADBF02 /* SolarClock.swift */; };
 		F00DBABE00000000DEADBF03 /* MapStyleResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEFEED00000000DEADBF03 /* MapStyleResolver.swift */; };
 		F00DBABE00000000DEADBF04 /* TileColorTransform.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEFEED00000000DEADBF04 /* TileColorTransform.swift */; };
+		F00DBABE00000000DEAD5B01 /* VectorTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEFEED00000000DEAD5B01 /* VectorTile.swift */; };
+		F00DBABE00000000DEAD5B02 /* VectorMapPainter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEFEED00000000DEAD5B02 /* VectorMapPainter.swift */; };
+		F00DBABE00000000DEAD5B03 /* MapLabels.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEFEED00000000DEAD5B03 /* MapLabels.swift */; };
 		F00DBABE00000000DEADC001 /* DashNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFEFEED00000000DEADC001 /* DashNotice.swift */; };
 		FE70000000000000000000A1 /* GPXParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE70000000000000000000A0 /* GPXParser.swift */; };
 		FE70000000000000000000B1 /* SavedRoutesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE70000000000000000000B0 /* SavedRoutesStore.swift */; };
@@ -314,6 +318,7 @@
 		A4F0FFFF000000000000E402 /* RecentDestinationsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentDestinationsStoreTests.swift; sourceTree = "<group>"; };
 		A4F0FFFF000000000000E400 /* OSMPlaceSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSMPlaceSearchTests.swift; sourceTree = "<group>"; };
 		C6A7E0000000000000000F01 /* CompositeGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositeGateTests.swift; sourceTree = "<group>"; };
+		C6A7E0000000000000005B01 /* RiderMapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiderMapTests.swift; sourceTree = "<group>"; };
 		A55E7000000000000A55E701 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A55E7000000000000A55E703 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B1DEA1E700000000000000A0 /* WeatherAlertService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherAlertService.swift; sourceTree = "<group>"; };
@@ -333,6 +338,9 @@
 		CAFEFEED00000000DEADBF02 /* SolarClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolarClock.swift; sourceTree = "<group>"; };
 		CAFEFEED00000000DEADBF03 /* MapStyleResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapStyleResolver.swift; sourceTree = "<group>"; };
 		CAFEFEED00000000DEADBF04 /* TileColorTransform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TileColorTransform.swift; sourceTree = "<group>"; };
+		CAFEFEED00000000DEAD5B01 /* VectorTile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VectorTile.swift; sourceTree = "<group>"; };
+		CAFEFEED00000000DEAD5B02 /* VectorMapPainter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VectorMapPainter.swift; sourceTree = "<group>"; };
+		CAFEFEED00000000DEAD5B03 /* MapLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapLabels.swift; sourceTree = "<group>"; };
 		CAFEFEED00000000DEADC001 /* DashNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashNotice.swift; sourceTree = "<group>"; };
 		ED17000000000000000000A0 /* EditRouteSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditRouteSheet.swift; sourceTree = "<group>"; };
 		FE70000000000000000000A0 /* GPXParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPXParser.swift; sourceTree = "<group>"; };
@@ -421,6 +429,7 @@
 				A4F0FFFF000000000000E402 /* RecentDestinationsStoreTests.swift */,
 				A4F0FFFF000000000000E400 /* OSMPlaceSearchTests.swift */,
 				C6A7E0000000000000000F01 /* CompositeGateTests.swift */,
+				C6A7E0000000000000005B01 /* RiderMapTests.swift */,
 				7E5700000000000000000A67 /* RideHistoryStoreTests.swift */,
 				D3D300000000000000000003 /* DashPerspectiveTests.swift */,
 				B4E5000000000000000239A4 /* MotorcycleBansTests.swift */,
@@ -543,6 +552,9 @@
 				CAFEFEED00000000DEADBF02 /* SolarClock.swift */,
 				CAFEFEED00000000DEADBF03 /* MapStyleResolver.swift */,
 				CAFEFEED00000000DEADBF04 /* TileColorTransform.swift */,
+				CAFEFEED00000000DEAD5B01 /* VectorTile.swift */,
+				CAFEFEED00000000DEAD5B02 /* VectorMapPainter.swift */,
+				CAFEFEED00000000DEAD5B03 /* MapLabels.swift */,
 				D3D300000000000000000001 /* DashPerspective.swift */,
 			);
 			path = Map;
@@ -890,6 +902,7 @@
 				A4F0FFFF000000000000E502 /* RecentDestinationsStoreTests.swift in Sources */,
 				A4F0FFFF000000000000E500 /* OSMPlaceSearchTests.swift in Sources */,
 				C6A7E0000000000000000F02 /* CompositeGateTests.swift in Sources */,
+				C6A7E0000000000000005B02 /* RiderMapTests.swift in Sources */,
 				7E5700000000000000000A68 /* RideHistoryStoreTests.swift in Sources */,
 				D3D300000000000000000004 /* DashPerspectiveTests.swift in Sources */,
 				B4E5000000000000000239A5 /* MotorcycleBansTests.swift in Sources */,
@@ -983,6 +996,9 @@
 				A4F000000000000000000E61 /* MapStyleSettings.swift in Sources */,
 				F00DBABE00000000DEADBF03 /* MapStyleResolver.swift in Sources */,
 				F00DBABE00000000DEADBF04 /* TileColorTransform.swift in Sources */,
+				F00DBABE00000000DEAD5B01 /* VectorTile.swift in Sources */,
+				F00DBABE00000000DEAD5B02 /* VectorMapPainter.swift in Sources */,
+				F00DBABE00000000DEAD5B03 /* MapLabels.swift in Sources */,
 				FE70000000000000000000F1 /* SavedRoute.swift in Sources */,
 				FE70000000000000000000A1 /* GPXParser.swift in Sources */,
 				A4DA5B130000000000DA5B13 /* SharedDeepLink.swift in Sources */,
@@ -1047,7 +1063,7 @@
 			buildSettings = {
 				CLANG_ANALYZER_NONNULL = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1078,7 +1094,7 @@
 			buildSettings = {
 				CLANG_ANALYZER_NONNULL = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1108,7 +1124,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
@@ -1129,7 +1145,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
@@ -1278,7 +1294,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = TripperDashPP.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -1319,7 +1335,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = TripperDashPP.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -1357,7 +1373,7 @@
 			buildSettings = {
 				CLANG_ANALYZER_NONNULL = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1388,7 +1404,7 @@
 			buildSettings = {
 				CLANG_ANALYZER_NONNULL = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = KGL8J75LNN;
 				GENERATE_INFOPLIST_FILE = NO;

@@ -52,21 +52,21 @@ def test_composite_callees_are_nonisolated():
     assert "nonisolated static let parallelism = 3" in cache
 
 
-def test_stitch_uses_shared_decoded_tile_cache_keyed_without_style():
+def test_stitch_uses_shared_decoded_tile_cache_keyed_by_provider():
     """Neighbouring composites share most source tiles; decode each once.
-    The key is (z, x, y) only — the dark recolour runs on the whole stitched
-    bitmap afterwards, so a raw decoded tile is palette-independent."""
+    The key is the tile provider and (z, x, y): the recolour runs on the
+    whole stitched bitmap afterwards, so a raw decoded tile is the same for
+    every style of one provider, but OpenTopoMap's is another picture."""
     src = _src("Map/RouteTileCache.swift")
     assert "nonisolated final class DecodedTileCache: @unchecked Sendable {" in src
     cls = decl_body(src, "nonisolated final class DecodedTileCache")
     assert "static let maxTiles = 64" in cls
-    assert "func image(z: Int, x: Int, y: Int) -> CGImage?" in cls
-    assert "style" not in cls
+    assert '"\\(style.tileCacheNamespace)/\\(z)/\\(x)/\\(y)" as NSString' in cls
     stitch = decl_body(src, STITCH)
-    lookup = stitch.index("DecodedTileCache.shared.image(z: z, x: absX, y: absY)")
-    recolour = stitch.index("(style.colorTransform ?? TileColorTransform.contrast).applyInPlace(to: ctx)")
+    lookup = stitch.index("DecodedTileCache.shared.image(style: style, z: z, x: absX, y: absY)")
+    recolour = stitch.index("style.colorTransform?.applyInPlace(to: ctx)")
     assert lookup < recolour
-    assert "DecodedTileCache.shared.insert(decoded, z: z, x: absX, y: absY)" in stitch
+    assert "DecodedTileCache.shared.insert(decoded, style: style, z: z, x: absX, y: absY)" in stitch
 
 
 def test_stitch_is_whole_pixel_and_finishes_in_order():
@@ -77,7 +77,7 @@ def test_stitch_is_whole_pixel_and_finishes_in_order():
     for axis in "XY":
         assert re.search(rf"let paintOffset{axis} = \(.*\)\.rounded\(\)", body), axis
     assert "bitmapSize) / 2" not in body.split("let centerPixel", 1)[1].split("\n", 1)[0]
-    finish = ["(style.colorTransform ?? TileColorTransform.contrast).applyInPlace(to: ctx)",
+    finish = ["style.colorTransform?.applyInPlace(to: ctx)",
               "TileColorTransform.sharpenInPlace(ctx)", "ctx.makeImage()"]
     at = [body.index(f) for f in finish]
     assert at == sorted(at)

@@ -8,6 +8,7 @@ setting lives on and that the root page stays short.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from tests.swift_source import decl_body, strip_comments
@@ -49,7 +50,7 @@ def test_root_has_bikes_categories_and_support_only():
 def test_each_setting_on_its_page():
     where = {
         "MapSettings": ['Picker("Appearance"', 'Text("3D map")', 'Picker("Bottom row"', "MapCacheSection()",
-                        "openstreetmap.org/copyright"],
+                        "MapStylePage()", "MapCredits(look: status.mapStyleSettings.look)"],
         "DashDisplaySettings": ['Picker("Units"', 'Picker("Decimal separator"', 'Picker("Clock"',
                                 'Text("Incoming call")', 'Text("Weather alerts")'],
         "NavigationSettings": ['Text("Spoken turn-by-turn")', 'Picker("Language"', 'Text("Speed cameras")',
@@ -64,6 +65,26 @@ def test_each_setting_on_its_page():
         for item in items:
             assert item in body, (name, item)
             assert SRC.count(item) == 1, ("on one page only", item)
+
+
+def test_map_style_page():
+    # Every look with its picture (`tools/map-style-previews.py`), and the
+    # credit OpenTopoMap asks for.
+    row = decl_body(SRC, "private func row(_ look: MapLook)")
+    assert "ForEach(MapLook.allCases)" in page("MapStylePage")
+    assert "Image(look.previewImage)" in row and "status.setMapLook(look)" in row
+    app = Path(__file__).resolve().parents[3] / "TripperDashPP"
+    looks = decl_body((app / "Map" / "MapStyle.swift").read_text("utf-8"), "nonisolated enum MapLook")
+    names = re.findall(r"^\s+case (\w+)$", looks, re.M)
+    assert len(names) == 3
+    for look in names:
+        assert (app / "Assets.xcassets" / f"MapStyle-{look}.imageset" / f"MapStyle-{look}.jpg").exists(), look
+    credits = page("MapCredits")
+    assert "openstreetmap.org/copyright" in credits and "opentopomap.org/about" in credits
+    # Down: the OSM map is drawn, the rider's choice is kept.
+    status = strip_comments((app / "App" / "AppStatus.swift").read_text("utf-8"))
+    assert "look.hasOwnServer && mapServerDown ? .osm : look" in decl_body(status, "private func applyMapStyle()")
+    assert "mapStyleSettings.look = " not in decl_body(status, "private func checkMapServer(")
 
 
 def test_spoken_alerts_sit_under_their_alert():
