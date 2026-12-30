@@ -7,6 +7,9 @@ TileColorTransform.swift, so run it again after changing one:
 
     python3 tools/map-style-previews.py
 
+Not the Road style: the app draws that one itself (VectorMapPainter.swift), so
+its picture is made by hand.
+
 Needs numpy and Pillow. Tiles are kept in ~/.cache/tripperdash-previews.
 Map data (c) OpenStreetMap contributors, SRTM; map style (c) OpenTopoMap
 (CC-BY-SA).

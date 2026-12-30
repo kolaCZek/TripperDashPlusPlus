@@ -12,8 +12,8 @@
 //  that's `MapStyleSettings.mode`, which can additionally be `.auto`
 //  (sun elevation). `MapStyleResolver` turns a mode + GPS + time into
 //  one of these concrete styles; `MapStyleSettings.look` picks the look.
-//  OpenTopoMap is the one look with its own tiles, the rest of this
-//  header is about the others.
+//  Road and OpenTopoMap have their own tiles, the rest of this header is
+//  about the others.
 //
 //  Why ONE provider (OSM Carto) + a runtime recolour, not two providers:
 //  Light and Dark are the SAME raster cartography — plain OSM Carto. The
@@ -45,17 +45,21 @@
 import CoreGraphics
 import Foundation
 
-/// Settings → Map → Map style. The first three are the same OSM Carto tiles,
-/// recoloured on the phone; OpenTopoMap is another tile server, and Road is
-/// drawn on the phone from vector tiles (`VectorMapPainter`).
+/// Settings → Map → Map style. Road (the default) is drawn on the phone from
+/// vector tiles (`VectorMapPainter`), OpenTopoMap is another tile server, the
+/// rest are the same OSM Carto tiles, recoloured on the phone.
 nonisolated enum MapLook: String, Sendable, CaseIterable, Identifiable {
+    case road
     case standard
     case highContrast
     case muted
     case openTopoMap
-    case road
 
     var id: String { rawValue }
+
+    /// Not the standard map's server: when it is down, the standard map
+    /// stands in (`AppStatus.checkMapServer`).
+    var hasOwnServer: Bool { self == .road || self == .openTopoMap }
 
     var label: String {
         switch self {
@@ -69,11 +73,11 @@ nonisolated enum MapLook: String, Sendable, CaseIterable, Identifiable {
 
     var note: String {
         switch self {
-        case .standard:     return "The usual map."
+        case .standard:     return "The OpenStreetMap look, with houses and paths."
         case .highContrast: return "Roads stand out more. Brighter at night."
         case .muted:        return "Soft colours, so your route stands out."
         case .openTopoMap:  return "Hills and contour lines. Best outside towns."
-        case .road:         return "Drawn for the dash: wide roads, no buildings."
+        case .road:         return "Drawn for the dash: wide roads, names always upright."
         }
     }
 

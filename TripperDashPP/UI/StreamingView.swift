@@ -348,7 +348,7 @@ private struct MapStylePage: View {
             Section {
                 ForEach(MapLook.allCases) { row($0) }
             } footer: {
-                Text("Left by day, right at night: Appearance decides which one you see. If the OpenTopoMap server is down, the dash shows the standard map.")
+                Text("Left by day, right at night: Appearance decides which one you see. If the server of Road or OpenTopoMap is down, the dash shows the standard map.")
             }
             Section { MapCredits(look: .openTopoMap) }   // its picture is above
         }
@@ -370,7 +370,7 @@ private struct MapStylePage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(look.label).font(.headline)
                         Text(look.note).font(.subheadline).foregroundStyle(.secondary)
-                        if look == .openTopoMap, chosen, status.topoDown {
+                        if chosen, status.mapServerDown {
                             Text("The server doesn't answer now, so the dash shows the standard map.")
                                 .font(.subheadline)
                                 .foregroundStyle(.orange)
@@ -872,8 +872,8 @@ struct WhatsNewView: View {
          "With iOS 27 or later: tap the new icon at the top of the main screen, before or during a free ride. Place the frame over the part the dash should show, choose Share Entire Screen and open the app. Our own navigation doesn't run with it. The iPhone has to stay unlocked with its screen on."),
         ("plus.magnifyingglass", "Zoom in a free ride",
          "Left and right on the joystick now zoom the map in a free ride too. The circle on the dash shows how far you've ridden, or your altitude: Settings → Dash display."),
-        ("map", "Pick your map style",
-         "High contrast, Muted, or OpenTopoMap with hills and contour lines. See what each one looks like in Settings → Map → Map style."),
+        ("map", "A map drawn for your dash",
+         "Wide roads, road numbers, and names that stay upright whichever way you ride. Settings → Map → Map style has the old map and three more looks, one with hills and contour lines."),
     ]
 
     var body: some View {

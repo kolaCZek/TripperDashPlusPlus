@@ -113,7 +113,7 @@ actor OSMTileFetcher {
     static let shared = OSMTileFetcher()
     /// OpenTopoMap's own: its queue, pauses and outages must not hold up the
     /// standard map. No retries: a small server, and the standard map takes
-    /// over when it is down (`topoIsDown`).
+    /// over when it is down (`ownServerIsDown`).
     static let openTopoMap = OSMTileFetcher(maxRetries: 0)
 
     /// The vector tiles of the Road style, another server than the standard map's.
@@ -183,7 +183,7 @@ actor OSMTileFetcher {
     private var erroredKey: String?
 
     /// Tiles that failed since the last one served. One bad tile is not an
-    /// outage, three in a row may be (`topoIsDown` finds out).
+    /// outage, three in a row may be (`ownServerIsDown` finds out).
     private var failedInARow = 0
     var isFailing: Bool { isBlocked || failedInARow >= 3 }
 
@@ -339,20 +339,20 @@ actor OSMTileFetcher {
         return true
     }
 
-    /// Whether the standard map should stand in for OpenTopoMap around
-    /// `coord`: it gives no tile while the standard server does. With
-    /// neither there is no signal, which says nothing about OpenTopoMap, and
+    /// Whether the standard map should stand in for `look` around `coord`:
+    /// its `own` server gives no tile while the standard one does. With
+    /// neither there is no signal, which says nothing about the server, and
     /// its tiles on the disk are the better map: stays as it `was`. Asked
     /// again at the end: the signal may have come back between the two.
-    nonisolated static func topoIsDown(was: Bool, near coord: CLLocationCoordinate2D,
-                                       topo: OSMTileFetcher, standard: OSMTileFetcher) async -> Bool {
-        let z = 15
+    nonisolated static func ownServerIsDown(_ look: MapLook, was: Bool, near coord: CLLocationCoordinate2D,
+                                            own: OSMTileFetcher, standard: OSMTileFetcher) async -> Bool {
+        let z = VectorMapPainter.maxSourceZoom       // every server has it
         let tile = WebMercator.tile(for: coord, zoom: z)
         let x = Int(floor(tile.x)), y = Int(floor(tile.y))
-        let style = MapStyle(palette: .light, look: .openTopoMap)
-        if await topo.answers(style: style, z: z, x: x, y: y) { return false }
+        let style = MapStyle(palette: .light, look: look)
+        if await own.answers(style: style, z: z, x: x, y: y) { return false }
         guard await standard.answers(style: .light, z: z, x: x, y: y) else { return was }
-        return await !topo.answers(style: style, z: z, x: x, y: y)
+        return await !own.answers(style: style, z: z, x: x, y: y)
     }
 
     /// Wrap a single fetch with the concurrency-gate dance + retry

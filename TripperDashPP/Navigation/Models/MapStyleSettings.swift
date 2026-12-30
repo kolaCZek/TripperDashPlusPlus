@@ -44,7 +44,7 @@ final class MapStyleSettings {
     }
 
     /// Settings → Map → Map style.
-    var look: MapLook = .standard {
+    var look: MapLook = .road {
         didSet { persist() }
     }
 
@@ -62,7 +62,7 @@ final class MapStyleSettings {
         var mode: Mode
         // Optional: blobs saved before the 3D toggle lack it (→ on).
         var perspective: Bool?
-        // A String: a look this version doesn't know (→ standard) must not
+        // A String: a look this version doesn't know (→ Road) must not
         // take the other settings down with it.
         var look: String?
     }
@@ -77,7 +77,7 @@ final class MapStyleSettings {
         else { return }
         self.mode = p.mode
         self.perspective = p.perspective ?? true
-        self.look = p.look.flatMap(MapLook.init(rawValue:)) ?? .standard
+        self.look = p.look.flatMap(MapLook.init(rawValue:)) ?? .road
     }
 
     private func persist() {

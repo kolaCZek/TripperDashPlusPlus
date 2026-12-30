@@ -23,15 +23,33 @@ nonisolated final class VectorTilePaths: @unchecked Sendable {
         case tertiary, secondary, primary, trunk, motorway
 
         var isRoad: Bool { self != .stream && self != .river && self != .rail }
+        /// Big enough for a road number on the dash.
+        var hasNumber: Bool {
+            switch self {
+            case .motorway, .trunk, .primary, .secondary, .tertiary: return true
+            default: return false
+            }
+        }
+    }
+
+    nonisolated enum Level { case tunnel, ground, bridge }
+
+    /// What is drawn in one go. `link`: a slip road.
+    nonisolated struct Stroke: Hashable {
+        var line: Line
+        var level = Level.ground
+        var link = false
     }
 
     static let units: CGFloat = 4096
-    static let layers: Set<String> = ["ocean", "land", "water_polygons", "water_lines", "streets"]
+    static let layers: Set<String> = ["ocean", "land", "water_polygons", "water_lines", "streets",
+                                      "street_labels", "place_labels"]
 
     let areas: [Area: [CGPath]]
-    let lines: [Line: [CGPath]]
+    let lines: [Stroke: [CGPath]]
+    let labels: [MapLabel]
 
-    init?(_ data: Data) {
+    init?(_ data: Data, z: Int, x: Int, y: Int) {
         guard let tile = VectorTile(data, layers: Self.layers) else { return nil }
         var areas: [Area: [CGPath]] = [:]
         for name in ["ocean", "land", "water_polygons"] {
@@ -44,25 +62,26 @@ nonisolated final class VectorTilePaths: @unchecked Sendable {
             }
         }
         // Several short paths: Core Graphics slows down on one huge one.
-        var lines: [Line: [CGPath]] = [:], open: [Line: (path: CGMutablePath, points: Int)] = [:]
+        var lines: [Stroke: [CGPath]] = [:], open: [Stroke: (path: CGMutablePath, points: Int)] = [:]
         for name in ["water_lines", "streets"] {
             guard let layer = tile.layers[name] else { continue }
             for f in layer.features where f.type == 2 {
-                guard let line = Self.line(layer: name, tags: f.tags) else { continue }
-                var chunk = open[line] ?? (CGMutablePath(), 0)
+                guard let key = Self.stroke(layer: name, tags: f.tags) else { continue }
+                var chunk = open[key] ?? (CGMutablePath(), 0)
                 Self.add(f, extent: layer.extent, to: chunk.path)
                 chunk.points += f.parts.reduce(0) { $0 + $1.count }
                 if chunk.points > 200 {
-                    lines[line, default: []].append(chunk.path)
-                    open[line] = nil
+                    lines[key, default: []].append(chunk.path)
+                    open[key] = nil
                 } else {
-                    open[line] = chunk
+                    open[key] = chunk
                 }
             }
         }
-        for (line, chunk) in open { lines[line, default: []].append(chunk.path) }
+        for (key, chunk) in open { lines[key, default: []].append(chunk.path) }
         self.areas = areas
         self.lines = lines
+        labels = MapLabel.all(in: tile, z: z, x: x, y: y)
     }
 
     private static func area(layer: String, kind: String) -> Area? {
@@ -77,15 +96,16 @@ nonisolated final class VectorTilePaths: @unchecked Sendable {
         }
     }
 
-    private static func line(layer: String, tags: [String: String]) -> Line? {
+    private static func stroke(layer: String, tags: [String: String]) -> Stroke? {
         let kind = tags["kind"] ?? ""
+        let level: Level = tags["tunnel"] == "true" ? .tunnel : tags["bridge"] == "true" ? .bridge : .ground
         if layer == "water_lines" {
-            guard tags["tunnel"] != "true" else { return nil }
-            return kind == "river" || kind == "canal" ? .river : .stream
+            guard level != .tunnel else { return nil }
+            return Stroke(line: kind == "river" || kind == "canal" ? .river : .stream)
         }
-        if kind == "rail" { return tags["service"] == nil && tags["tunnel"] != "true" ? .rail : nil }
+        if kind == "rail" { return tags["service"] == nil && level != .tunnel ? Stroke(line: .rail) : nil }
         guard let line = Line(rawValue: kind), line.isRoad else { return nil }
-        return line
+        return Stroke(line: line, level: level, link: tags["link"] == "true")
     }
 
     private static func add(_ f: VectorTile.Feature, extent: Int, to path: CGMutablePath) {
@@ -108,7 +128,7 @@ nonisolated final class VectorTilePaths: @unchecked Sendable {
     static func cached(z: Int, x: Int, y: Int, data: Data) -> VectorTilePaths? {
         let key = "\(z)/\(x)/\(y)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
-        guard let paths = VectorTilePaths(data) else { return nil }
+        guard let paths = VectorTilePaths(data, z: z, x: x, y: y) else { return nil }
         cache.setObject(paths, forKey: key)
         return paths
     }
@@ -118,59 +138,88 @@ nonisolated enum VectorMapPainter {
     /// Shortbread stops at z=14, which has everything the closer zooms need.
     static let maxSourceZoom = 14
 
-    static func land(_ palette: MapStyle.Palette) -> CGColor {
-        palette == .dark ? rgb(0x14171C) : rgb(0xF4F1EA)
-    }
+    static func land(_ palette: MapStyle.Palette) -> CGColor { rgb(landHex(palette)) }
 
     /// Draw `tiles` into a y-down context, each into its `rect` (whole
     /// pixels). `zoom` is the one the bitmap is made for.
     static func draw(_ tiles: [(rect: CGRect, paths: VectorTilePaths)], zoom: Int,
                      palette: MapStyle.Palette, into ctx: CGContext) {
         let canvas = ctx.boundingBoxOfClipPath
-        ctx.setLineCap(.round)
+        let onCanvas = tiles.filter { $0.rect.intersects(canvas) }
         ctx.setLineJoin(.round)
 
-        /// The tiles have a margin around them: clip it off.
-        func each(_ body: (VectorTilePaths, _ scale: CGFloat, _ visible: CGRect) -> Void) {
-            for (rect, paths) in tiles where rect.intersects(canvas) {
+        /// `paint` each path of `list` in every tile. The tiles have a
+        /// margin around them: clip it off.
+        func each(_ list: (VectorTilePaths) -> [CGPath]?, reach: CGFloat, _ paint: (_ scale: CGFloat) -> Void) {
+            for (rect, paths) in onCanvas {
+                guard let list = list(paths) else { continue }
                 let scale = rect.width / VectorTilePaths.units
                 ctx.saveGState()
                 ctx.clip(to: rect)
                 ctx.translateBy(x: rect.minX, y: rect.minY)
                 ctx.scaleBy(x: scale, y: scale)
-                body(paths, scale, ctx.boundingBoxOfClipPath)
+                let near = ctx.boundingBoxOfClipPath.insetBy(dx: -reach / scale, dy: -reach / scale)
+                for path in list where path.boundingBoxOfPath.intersects(near) {
+                    ctx.addPath(path)
+                    paint(scale)
+                }
                 ctx.restoreGState()
             }
         }
-        func stroke(_ line: VectorTilePaths.Line, _ color: CGColor, width: CGFloat) {
-            each { paths, scale, visible in
-                ctx.setStrokeColor(color)
+        func stroke(_ key: VectorTilePaths.Stroke, _ hex: Int, width: CGFloat,
+                    cap: CGLineCap = .round, dashed: Bool = false) {
+            ctx.setStrokeColor(rgb(hex))
+            ctx.setLineCap(cap)
+            each({ $0.lines[key] }, reach: width) { scale in
                 ctx.setLineWidth(width / scale)
-                let near = visible.insetBy(dx: -width / scale, dy: -width / scale)
-                for path in paths.lines[line] ?? [] where path.boundingBoxOfPath.intersects(near) {
-                    ctx.addPath(path)
-                    ctx.strokePath()
-                }
+                ctx.setLineDash(phase: 0, lengths: dashed ? [8 / scale, 6 / scale] : [])
+                ctx.strokePath()
             }
         }
 
         for area in VectorTilePaths.Area.allCases {
-            each { paths, _, visible in
-                ctx.setFillColor(color(of: area, palette))
-                for path in paths.areas[area] ?? [] where path.boundingBoxOfPath.intersects(visible) {
-                    ctx.addPath(path)
-                    ctx.fillPath()
+            ctx.setFillColor(rgb(hex(of: area, palette)))
+            each({ $0.areas[area] }, reach: 0) { _ in ctx.fillPath() }
+        }
+
+        let casing = palette == .dark ? 0x05070A : 0x8A8478
+        let edge: CGFloat = zoom >= 15 ? 4 : 2
+        typealias Road = (key: VectorTilePaths.Stroke, width: CGFloat, hex: Int)
+        func roads(_ level: VectorTilePaths.Level) -> [Road] {
+            var out: [Road] = []
+            for line in VectorTilePaths.Line.allCases where line.isRoad {
+                guard let width = width(of: line, zoom: zoom) else { continue }
+                for link in [true, false] {
+                    out.append((VectorTilePaths.Stroke(line: line, level: level, link: link),
+                                link ? width * 0.7 : width, hex(of: line, palette)))
                 }
             }
+            return out
         }
-        let shown = VectorTilePaths.Line.allCases.compactMap { line in
-            width(of: line, zoom: zoom).map { (line: line, width: $0) }
+
+        // Under the ground: pale, with a dashed edge.
+        let land = landHex(palette)
+        let tunnels = roads(.tunnel)
+        for r in tunnels where r.key.line != .track {
+            stroke(r.key, mix(casing, land), width: r.width + edge, cap: .butt, dashed: true)
         }
-        for (line, width) in shown where !line.isRoad { stroke(line, color(of: line, palette), width: width) }
+        for r in tunnels { stroke(r.key, mix(r.hex, land), width: r.width, cap: .butt) }
+
+        for line in VectorTilePaths.Line.allCases where !line.isRoad {
+            guard let width = width(of: line, zoom: zoom) else { continue }
+            stroke(VectorTilePaths.Stroke(line: line), hex(of: line, palette), width: width)
+        }
+
         // All outlines first, so that crossings stay open.
-        let casing = palette == .dark ? rgb(0x05070A) : rgb(0x8A8478)
-        for (line, width) in shown where line.isRoad && line != .track { stroke(line, casing, width: width + (zoom >= 15 ? 4 : 2)) }
-        for (line, width) in shown where line.isRoad { stroke(line, color(of: line, palette), width: width) }
+        let ground = roads(.ground)
+        for r in ground where r.key.line != .track { stroke(r.key, casing, width: r.width + edge) }
+        for r in ground { stroke(r.key, r.hex, width: r.width) }
+
+        // A bridge's outline runs across what is under it.
+        for r in roads(.bridge) {
+            if r.key.line != .track { stroke(r.key, casing, width: r.width + edge, cap: .butt) }
+            stroke(r.key, r.hex, width: r.width)
+        }
     }
 
     /// In pixels of the bitmap; nil = not at this zoom.
@@ -199,34 +248,43 @@ nonisolated enum VectorMapPainter {
         }
     }
 
-    private static func color(of area: VectorTilePaths.Area, _ palette: MapStyle.Palette) -> CGColor {
+    private static func landHex(_ palette: MapStyle.Palette) -> Int { palette == .dark ? 0x14171C : 0xF4F1EA }
+
+    private static func hex(of area: VectorTilePaths.Area, _ palette: MapStyle.Palette) -> Int {
         let dark = palette == .dark
         switch area {
-        case .town: return rgb(dark ? 0x1D2128 : 0xE6E1D8)
-        case .grass: return rgb(dark ? 0x182019 : 0xE0EBCB)
-        case .wood: return rgb(dark ? 0x16241B : 0xCBDFB6)
-        case .water: return rgb(dark ? 0x1D4B6E : 0x8FC3E8)
-        case .ice: return rgb(dark ? 0x2A3440 : 0xFFFFFF)
+        case .town: return dark ? 0x1D2128 : 0xE6E1D8
+        case .grass: return dark ? 0x182019 : 0xE0EBCB
+        case .wood: return dark ? 0x16241B : 0xCBDFB6
+        case .water: return dark ? 0x1D4B6E : 0x8FC3E8
+        case .ice: return dark ? 0x2A3440 : 0xFFFFFF
         }
     }
 
-    private static func color(of line: VectorTilePaths.Line, _ palette: MapStyle.Palette) -> CGColor {
+    static func hex(of line: VectorTilePaths.Line, _ palette: MapStyle.Palette) -> Int {
         let dark = palette == .dark
         switch line {
-        case .stream, .river: return rgb(dark ? 0x1D4B6E : 0x8FC3E8)
-        case .rail: return rgb(dark ? 0x4A4F57 : 0x9A9A9A)
-        case .track: return rgb(dark ? 0x6B5C45 : 0xA98F6B)
-        case .motorway: return rgb(dark ? 0xE07A3C : 0xE8743B)
-        case .trunk: return rgb(dark ? 0xD98C3A : 0xF09A3E)
-        case .primary: return rgb(dark ? 0xD9A12F : 0xF7B733)
-        case .secondary: return rgb(dark ? 0xC9B458 : 0xFFE066)
-        case .tertiary: return rgb(dark ? 0xA9B0BA : 0xFFFFFF)
-        case .service, .pedestrian, .living_street, .residential, .unclassified: return rgb(dark ? 0x69717D : 0xFFFFFF)
+        case .stream, .river: return dark ? 0x1D4B6E : 0x8FC3E8
+        case .rail: return dark ? 0x4A4F57 : 0x9A9A9A
+        case .track: return dark ? 0x6B5C45 : 0xA98F6B
+        case .motorway: return dark ? 0xE07A3C : 0xE8743B
+        case .trunk: return dark ? 0xD98C3A : 0xF09A3E
+        case .primary: return dark ? 0xD9A12F : 0xF7B733
+        case .secondary: return dark ? 0xC9B458 : 0xFFE066
+        case .tertiary: return dark ? 0xA9B0BA : 0xFFFFFF
+        case .service, .pedestrian, .living_street, .residential, .unclassified: return dark ? 0x69717D : 0xFFFFFF
         }
+    }
+
+    /// Halfway between two colours.
+    static func mix(_ a: Int, _ b: Int) -> Int {
+        var out = 0
+        for shift in [16, 8, 0] { out |= (((a >> shift) & 0xFF) + ((b >> shift) & 0xFF)) / 2 << shift }
+        return out
     }
 
     private static func rgb(_ hex: Int) -> CGColor {
-        CGColor(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
+        CGColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                 blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
 }

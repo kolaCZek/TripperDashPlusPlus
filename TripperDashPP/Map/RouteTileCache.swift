@@ -88,6 +88,9 @@ nonisolated struct RouteTile: Sendable {
     /// Empty = complete; otherwise `extend` / `ensurePositionFallback` bake
     /// the composite again once one of them can be had.
     let missing: [TileXY]
+    /// Names on this map, drawn over the frame (`MapFrame.drawMapLabels`).
+    /// Only the Road style has them: the other tiles come with theirs.
+    var labels: [MapLabel] = []
 }
 
 /// Slippy-map address of a source tile (the zoom is the composite's).
@@ -1581,7 +1584,7 @@ final class RouteTileCache {
 
     /// The Road style's tiles: one source tile covers several shown ones.
     nonisolated private static func drawVector(_ tiles: [(tx: Int, ty: Int, data: Data?)], zoom: Int, style: MapStyle,
-                                               tlx: Int, tly: Int, offsetX: Double, offsetY: Double, into ctx: CGContext) {
+                                               tlx: Int, tly: Int, offsetX: Double, offsetY: Double, into ctx: CGContext) -> [MapLabel] {
         let z = style.sourceZoom(for: zoom), shift = zoom - z
         let side = Double(WebMercator.tilePixels << shift)
         var sources: [TileXY: Data] = [:]
@@ -1593,6 +1596,12 @@ final class RouteTileCache {
                            width: side, height: side), paths)
         }
         VectorMapPainter.draw(ready, zoom: zoom, palette: style.palette, into: ctx)
+        let shown = Set(tiles.map { TileXY(x: tlx + $0.tx, y: tly + $0.ty) })
+        return ready.flatMap(\.paths.labels).filter { label in
+            guard zoom >= 16 || label.kind != .street else { return false }
+            let at = WebMercator.tile(for: label.coordinate, zoom: zoom)
+            return shown.contains(TileXY(x: Int(floor(at.x)), y: Int(floor(at.y))))
+        }
     }
 
     /// CPU half of `composite`: paint the fetched tiles into one bitmap,
@@ -1669,8 +1678,9 @@ final class RouteTileCache {
         // Whole-pixel offsets (above): a plain copy, no resampling.
         ctx.interpolationQuality = .none
 
+        var labels: [MapLabel] = []
         if style.look == .road {
-            drawVector(tilesData, zoom: z, style: style, tlx: tlx, tly: tly,
+            labels = drawVector(tilesData, zoom: z, style: style, tlx: tlx, tly: tly,
                        offsetX: paintOffsetX, offsetY: paintOffsetY, into: ctx)
         }
         for entry in tilesData where style.look != .road {
@@ -1732,7 +1742,7 @@ final class RouteTileCache {
             return (RouteTile(center: center, jpeg: Data(),
                               pixelSize: CGSize(width: bitmapSize, height: bitmapSize),
                               centerPixel: centerPixel, pxPerDegLon: pxPerDegLon,
-                              pxPerDegLat: pxPerDegLat, osmZoom: z, missing: missing), image)
+                              pxPerDegLat: pxPerDegLat, osmZoom: z, missing: missing, labels: labels), image)
         }
 
         // PNG encode (lossless; OSM Carto's palette compresses well — a
@@ -1754,7 +1764,8 @@ final class RouteTileCache {
             pxPerDegLon: pxPerDegLon,
             pxPerDegLat: pxPerDegLat,
             osmZoom: z,
-            missing: missing
+            missing: missing,
+            labels: labels
         ), image)
     }
 }
