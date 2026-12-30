@@ -269,6 +269,35 @@ def test_swift_lookahead_has_hysteresis() -> None:
     assert "lookaheadShownFor = nil" in free
 
 
+def test_free_ride_shows_a_number_in_a_visible_circle() -> None:
+    """#358: the dash passes the zoom presses on only while it shows the turn
+    circle; the glyphs 0x5A..0xFF hide it (docs/maneuver-glyphs). What is in
+    it: FreeRideCircleTests."""
+    import pathlib
+    import re
+    app = pathlib.Path(__file__).resolve().parents[3] / "TripperDashPP"
+    loop = (app / "Navigation" / "ActiveNavLoop.swift").read_text(encoding="utf-8")
+    free = loop[loop.index("guard nav.isNavigating else {"):]
+    free = free[:free.index("            return\n")]
+    assert "if let rideStats, mapSource?.screenShare?.state != .on," in free
+    # After an arrival the dash first gets time to drop the last ETA.
+    assert "- Self.lastNavigatingAt >= Self.circleAfterNavigation {" in free
+    tick = loop[loop.index("private func tick() async {"):]
+    assert tick.index("guard nav.isNavigating else {") < tick.index("Self.lastNavigatingAt = ProcessInfo.processInfo.systemUptime")
+    assert "await bikeLink.sendFreeRideCircle(ridden: rideStats.stats.distanceMeters," in free
+    # Both loops, on the bike and in demo mode, are given the ride.
+    status = (app / "App" / "AppStatus.swift").read_text(encoding="utf-8")
+    assert status.count("ActiveNavLoop(\n") == status.count("rideStats: rideStats,\n") == 2
+    link = (app / "Tripper" / "BikeLink.swift").read_text(encoding="utf-8")
+    body = link[link.index("func sendFreeRideCircle("):]
+    body = body[:body.index("\n    }\n")]
+    assert "primaryManeuver: c.glyph" in body
+    assert "eta: nil" in body and "remainingSeconds: nil" in body
+    packet = (app / "Tripper" / "K1GPacket.swift").read_text(encoding="utf-8")
+    for glyph in ("pinWithTrail", "emptyCircle"):
+        assert int(re.search(rf"static let {glyph}: UInt8 = (0x\w+)", packet)[1], 16) < 0x5A
+
+
 def test_lookahead_default_threshold_is_300m() -> None:
     """Document the default. Driven by DashNavSettings — if this
     breaks, the persisted-defaults migration in load() needs a look."""

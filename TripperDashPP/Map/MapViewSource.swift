@@ -1390,7 +1390,7 @@ extension MapViewSource {
         // using `lastFix`.
         shownFix = lastFix.map { f in
             glide.position(at: CACurrentMediaTime()).map {
-                Fix(coordinate: $0, altitude: f.altitude, horizontalAccuracy: f.horizontalAccuracy,
+                Fix(coordinate: $0, altitude: f.altitude, hasAltitude: f.hasAltitude, horizontalAccuracy: f.horizontalAccuracy,
                     speed: f.speed, course: f.course, timestamp: f.timestamp)
             } ?? f
         }
@@ -4627,8 +4627,8 @@ nonisolated extension MapFrame {
     /// The dash's round glass shows only this circle of the 526×300 frame.
     nonisolated static let visibleCenter = CGPoint(x: 262, y: 263)
     nonisolated static let visibleRadius: CGFloat = 264
-    /// While navigating, the dash draws its own turn card (glyph +
-    /// distance) over the stream as this disc.
+    /// While navigating, and in a free ride (`freeRideCircle`), the dash
+    /// draws its own turn card (glyph + distance) over the stream as this disc.
     static let navCardCenter = CGPoint(x: 79, y: 228)
     static let navCardRadius: CGFloat = 68
     /// Gap (px) fixed overlays keep from the glass edge, the turn card and

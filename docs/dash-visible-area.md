@@ -36,14 +36,16 @@ Visible x range per row:
 
 ## Dash navigation card
 
-While navigating, the dash draws its own turn card over the stream:
+While navigating, and in a free ride when the app sends its circle
+(`sendFreeRideCircle`), the dash draws its own turn card over the stream:
 **a disc, centre (79, 228), radius 68**, which covers x 11–147, y 160–296.
 The disc includes the card's gold outline. It holds the maneuver glyph and
 the distance only.
 
 The rest of the active-nav packet (ETA, total distance, road name,
-second maneuver) is not drawn over the stream. The ETA shows in the gold
-band below the frame; the others did not show at all. The second
+second maneuver) is not drawn over the stream. The ETA and the road name
+(our "12 min to …" or "Free ride") show below the frame; the others did
+not show at all. The second
 maneuver was sent as 2 bytes then (`05 03 0002 <code> 00`); the real
 phone sends 1 byte, so it needs a retest with the 1-byte form.
 
