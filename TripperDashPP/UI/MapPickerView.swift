@@ -22,7 +22,7 @@
 //                      so Apple Maps' shared GPU pool drains before we
 //                      swap the live MKMapView <-> the BG tile renderer.
 //
-//  See CLAUDE.md → "Architecture summary" and the `royal-enfield-tripper-dash`
+//  See docs/architecture.md → "Background execution" and the `royal-enfield-tripper-dash`
 //  skill's `references/ios-map-renderer.md` for the GPU-pool rationale.
 //
 

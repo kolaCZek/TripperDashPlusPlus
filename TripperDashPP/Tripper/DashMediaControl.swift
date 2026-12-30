@@ -25,7 +25,7 @@
 //  next/previous still go to the Music app queue as before. Reading the song
 //  needs the Media & Apple Music permission (NSAppleMusicUsageDescription);
 //  this file only checks it and never prompts (PermissionsView asks).
-//  Matches the app's keyless stance elsewhere (CLAUDE.md).
+//  Matches the app's keyless stance elsewhere (AGENTS.md).
 //
 //  Concurrency: Apple requires the music player on the main thread, so the
 //  whole type is `@MainActor` — the button callback in AppStatus already

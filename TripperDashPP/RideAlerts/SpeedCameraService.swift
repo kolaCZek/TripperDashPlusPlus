@@ -19,7 +19,7 @@
 //
 //  Why Overpass + OSM (not a commercial radar DB):
 //    - Keyless and free, consistent with the app's keyless
-//      stance (see CLAUDE.md). Commercial radar feeds (TomTom, RadarBot)
+//      stance (see AGENTS.md). Commercial radar feeds (TomTom, RadarBot)
 //      need an API key + a paid plan + per-region licensing.
 //    - OSM already underpins the basemap; staying in the OSM ecosystem
 //      keeps attribution and licensing simple (ODbL).

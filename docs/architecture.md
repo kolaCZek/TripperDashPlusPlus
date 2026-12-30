@@ -1,0 +1,84 @@
+# Architecture
+
+How the app is put together. The rules that follow from it are in [AGENTS.md](../AGENTS.md).
+
+## Networks and data flow
+
+```
+iPhone ──(Cellular)──► vector.openstreetmap.org Shortbread vector tiles (Rider style, the default)
+iPhone ──(Cellular)──► tile.openstreetmap.org   OSM Carto raster tiles, OSM style (one cache; dark = runtime recolour)
+iPhone ──(Cellular)──► {a,b,c}.tile.opentopomap.org  only with the Terrain style
+iPhone ──(Cellular)──► Apple MapKit             MKDirections routes + MKLocalSearch
+iPhone ──(Cellular)──► photon.komoot.io         OSM place search (debounced, ~1 km position)
+iPhone ──(Cellular)──► *.googleapis.com         Google mode only: Places, Routes, Geocoding, Navigation SDK
+iPhone ──(Wi-Fi)─────► 192.168.1.1:2000         K1G control TX (RSA, heartbeat, nav kicks)
+iPhone ◄─(Wi-Fi)────── 192.168.1.1 → :2002      K1G control RX (auth, acks, button events)
+iPhone ──(Wi-Fi)─────► 192.168.1.1:5000         RTP H.264 video stream (4 fps, 526×300, 512 kbps)
+```
+
+**Two simultaneous networks** are essential: cellular for internet (tiles, routing, search), Wi-Fi for the Tripper AP which has no internet. The dash sockets are not pinned to an interface — `DashSocket` binds `0.0.0.0` and reaches `192.168.1.1` because only the bike's AP routes that subnet; `URLSession` tile/route fetches go via cellular because the AP has no internet.
+
+**UDP transport (see `references/network-transport.md` in the `royal-enfield-tripper-dash` skill before touching this):** the dash **listens on 2000** and **replies to 2002**, regardless of the phone's source port. The phone must therefore send to `:2000` AND bind its local socket to `:2002`, or the dash's replies hit an unbound port and the firmware state machine stalls (`rx=0`). `DashSocket` uses a single BSD POSIX socket (not `NWConnection` — Apple's connected-UDP semantics drop datagrams arriving from a different source port than we sent to).
+
+## Background execution
+
+**Background execution**: the app is designed to run with the screen locked / phone in a pocket. The map frame source pre-renders OSM tiles while the app is foregrounded (GPU awake), then in the background does **CPU-only CGContext composition** (crop tile around current GPS fix, rotate heading-up, draw polyline + heading chevron) — CGContext is background-safe where MapKit's Metal renderer and `MKMapSnapshotter` are not. The render loop is kept alive by **background `CoreLocation` updates** (`allowsBackgroundLocationUpdates = true`, `pausesLocationUpdatesAutomatically = false`) as the single, self-sufficient wakelock. The flag is set on both Always and While Using: updates are always started from a foreground action (connect / start ride), and a While Using app that started them in the foreground keeps receiving them with the screen locked (blue location pill). Always is still requested, but While Using is enough to ride. (Two earlier belt-and-braces wakelocks were removed: the AVKit Picture-in-Picture anchor in Phase 8d, and the `SilentAudioKeeper` silent-audio loop before submission — a silent loop purely to stay alive is an App Review red flag. The `audio` background mode stays, now backed by a real audio feature: `VoiceNavigator` spoken turn-by-turn guidance. Don't reintroduce either wakelock; the tile-cache + CGContext path is BG-safe on background location alone.)
+
+## Maps, services and frameworks
+
+- **Maps**: the default **Rider** style (`MapLook.rider`, from 2.0.0) is drawn on the phone from OSM's Shortbread **vector tiles** (keyless, `vector.openstreetmap.org/shortbread_v1/{z}/{x}/{y}.mvt`, max z=14, so one tile serves z=15 and z=16): `VectorTile` reads them, `VectorMapPainter` draws them into the same composites (Core Graphics on the CPU, it must work with the screen locked; widths and colours are all there), `MapLabels` picks names and road numbers, which `MapFrame.drawMapLabels` puts upright on the finished frame. The **OSM** style uses the **OSM Carto raster basemap** (keyless XYZ, `tile.openstreetmap.org/{z}/{x}/{y}.png` — note: no `{s}` subdomain shard, so `subdomains` is empty and URL-building must not substitute `{s}`), fetched over cellular and cached on disk. One basemap, two palettes via a user **Light / Dark / Auto** setting: **Light** is the OSM raster with a contrast lift (`TileColorTransform.contrast`); **Dark** is the *same* tile recoloured at composite time — a CPU-side `invert ∘ hue-rotate(180°)` colour matrix (`TileColorTransform.swift`, vImage/Accelerate so it survives the screen locking), which keeps OSM's semantics (water blue, parks green) instead of the orange/magenta a plain invert gives. Attribution is `© OpenStreetMap contributors`. Auto follows local sunrise/sunset from the GPS fix (see `SolarClock` / `MapStyleResolver`). Because dark is a recolour of the light raster, both palettes share **one** disk cache namespace (`RouteTiles/osm/…`) — one fetch, one cached PNG serves both (half the traffic, half the disk; the raw tile is kept so the filter can be retuned without re-fetching). **Map styles** (`MapLook`, Settings → Map → Map style): Rider, OSM and Terrain (OpenTopoMap). Rider and Terrain have their own server, `OSMTileFetcher` (`serving(_:)`) and cache namespace. When that gives no tile while the OSM one does (or, without signal, only the OSM map is on the disk), `AppStatus.checkMapServer` draws OSM until it is back (the rider's choice stays). The pictures in the style list come from `tools/map-style-previews.py` (not Rider's): run it after changing a matrix. The providers are in `MapStyle.swift`; **no third-party map SDK or API key on the dash path.** Routing and place search use Apple MapKit (`MKDirections`, `MKLocalSearch`, `MKLocalSearchCompleter`); place search also asks Photon (`photon.komoot.io`, OSM data, keyless) and lists its hits in their own section.
+- **Google Maps (2.0.0, optional, Pro only)**: Places API (New) + Geocoding (`Navigation/GooglePlaces.swift`), Routes API `computeRoutes` (`Navigation/GoogleRoutes.swift`), a headless Navigation SDK session per leg (`Navigation/GoogleGuidance.swift`; SPM `googlemaps/ios-navigation-sdk`, exact 11.4.0) mirrored into `ActiveNavigator`, Google maps in the app (`UI/GoogleMapViews.swift`). One gate: `MapProvider.current` (`App/GoogleMaps.swift`); TripperDash++ Pro + fair-use allowance in `App/Pro.swift` (Keychain). Keys: untracked `TripperDashPP/Secrets.xcconfig` (copy `Secrets.xcconfig.example`) → `Google.xcconfig` → Info.plist `GMSApiKeyTestFlight` / `GMSApiKeyProd`; without it (CI, forks) the switch is hidden and the app is Apple-only. Dash tiles, speed limits, cameras and hazards stay OSM; Google's voice is silent (ours speaks); `MotorcycleBans` filters Google's routes only where it has no two-wheeler route (the car fallback).
+- **Apple frameworks in use**: `Network`, `VideoToolbox`, `Security` (RSA via SecKey; Keychain for the Pro allowance count), `CoreLocation`, `CoreMotion` (accelerometer only: `LocationService` matches `headingOrientation` to how the phone sits in its mount), `MapKit`, `Accelerate`/vImage (`TileColorTransform` dark recolour), `AVFoundation` (`AVSpeechSynthesizer` offline voice guidance; `VoiceNavigator` owns the shared `AVAudioSession`, which is what backs the `audio` background mode), `CoreGraphics`/`ImageIO` (CGContext frame composition), `ScreenCaptureKit` (screen share, iOS 27+), `UIKit` (battery state), `CallKit` (incoming-call mirror), `MediaPlayer` (`MPMusicPlayerController`: next/prev track, play/pause and volume from dash buttons, song details to the dash; Music app only), `NetworkExtension` (`NEHotspotConfiguration` Wi-Fi auto-join in `WiFiJoiner`), `CoreTelephony` (`CTCellularData` cellular-data check in `PermissionsView`), `ActivityKit` + `WidgetKit` (Lock Screen / Dynamic Island Live Activity, Quick Ride home-screen widget), `StoreKit` (optional tips in `SupportView`; the TripperDash++ Pro subscription and its Google fair-use allowance in `App/Pro.swift`; `AppTransaction` environment check that gates Export log to Debug/TestFlight builds), `AppIntents` (Shortcuts / Siri actions in `RideIntents.swift`, acting on `AppStatus.shared`), `CoreImage` (demo-mode on-screen mirror and the screen share; never the map's render path), `SwiftUI`. **Not** used despite being obvious guesses: `CryptoKit` (we use `Security` for the RSA the dash expects) and `BackgroundTasks`/`BGTaskScheduler` (the wakelock is background CoreLocation updates, not a scheduled BG task).
+- **Keyless ride-data services (cellular, no account)**: Open-Meteo (weather pill — samples the route ahead out to 100 km in one multi-point request, spacing adaptive to route length (~20 samples, clamped 1–10 km), reports the nearest hazard's along-route distance) and OpenStreetMap Overpass (speed cameras + `enforcement=average_speed` section relations + road hazards — `traffic_calming` bumps, `railway=level_crossing`, `ford=yes`, whitelisted `hazard=*` signs, `barrier=toll_booth` / `border_control` nodes, fetched per ~20 km route piece and cached per piece (free ride: crossings, fords, tolls, borders around the rider in the camera query; no bumps, no signs) — `SpeedCameraService`, `maxspeed` ways for the posted-limit sign in `SpeedLimitService`) — both keyless, no account.
+
+## K1G control plane (`TripperDashPP/Tripper/`)
+
+Ports the wire format to Swift. The files mirror `tools/fake_dash/fake_dash/`:
+
+| Swift | Python equivalent | Role |
+|-------|-------------------|------|
+| `K1GConstants.swift` | `protocol.py` (constants) | magic, ports (txPort 2000 / rxPort 2002), segment types |
+| `K1GPacket.swift` | `protocol.py` (encode/decode) | TLV envelope, RollingSeq, initial-burst + status builders |
+| `RsaHandshake.swift` | `rsa_handshake.py` (inverse) | PKCS1v1.5 encrypt session key via SecKey |
+| `DashSocket.swift` | (transport — n/a in Python) | single BSD POSIX UDP socket, sends to :2000, bound to :2002 |
+| `BikeLink.swift` | `server.py` (mirror direction) | state machine: idle→connecting→handshaking→connected (→ reconnecting after a drop, or error), initial burst, nav kicks |
+| `HeartbeatLoop.swift` | (n/a — bike is passive) | 1 Hz `0044` + `0030` status pair once connected |
+| `DeviceTelemetry.swift` | (status payload source) | live phone status for heartbeat (battery/charge/GPS/signal) — see `06 04`/`06 0F`/`06 03`/`06 01`/`06 08` TLVs |
+| `CallStateObserver.swift` | (n/a — phone-side only) | CallKit `CXCallObserver` → OEM incoming-call card on the dash |
+| `DashMediaControl.swift` | (n/a — phone-side only) | dash LEFT/RIGHT on the now-playing screen → `MPMusicPlayerController` next/prev track, `0x05` → play/pause, `0x06`/`0x07` → volume (KVC on the Swift-unavailable `volume` property; works on the bike, screen off too); `nowPlaying()` feeds the song-details frames (`BikeLink.sendMusic`) |
+| `WiFiJoiner.swift` | (n/a — phone-side only) | `NEHotspotConfiguration` register / join / remove of the bike's AP (paid Hotspot Configuration entitlement) |
+
+**Drift policy:** when `tools/fake_dash/fake_dash/protocol.py` changes its wire format, the matching `K1G*.swift` constant **must** change in the same commit, and the integration test should pin the new shape. **But the integration test is not the protocol authority** — `better-dash` is. The real dash validates `outer_len`, `seg_count` (hardcoded for status templates, `count+1` for `encode()` envelopes), the outbound type-byte family (`{0x02, 0x05, 0x06, 0x08}` — never `0x07`, which is inbound-only), and the rolling sequence byte. fake_dash checks none of these; both can pass and the bike still drops the packet. See the `royal-enfield-tripper-dash` skill (`references/k1g-wire-protocol.md`) before editing any `Tripper/` file.
+
+## Folder layout
+
+```
+TripperDashPP/TripperDashPP.xcodeproj/   # Xcode project (committed; xcuserdata gitignored)
+TripperDashPP/                           # App source
+├── App/          # @main, AppStatus (shared observable state), RideIntents (Shortcuts / Siri), LocationService, VoiceNavigator (offline spoken turn-by-turn), DemoDashModel (demo mode), GoogleMaps (MapProvider gate, keys, SDK terms), Pro (subscription + fair-use allowance), LogFile (the app's own `Logger`: system log + the file behind Export log)
+├── UI/           # SwiftUI views (RootView, MapPickerView, StreamingView, RideStatsPanel, RideHistoryView, InteractiveMapView, DashPreviewPanel, AddBikeSheet, PermissionsView, SupportView, GoogleMapViews)
+│   └── Navigation/   # search / preview / favorites / saved-routes sheets, NavigationHUD, FreeRideHUD, PlanningMapView, WaypointListView, EditRouteSheet (mid-ride stop editing), RoutePreferencesView, RouteProgressMap, QuickAccessTiles
+├── Tripper/      # K1G control plane (BikeLink, DashSocket, K1GPacket, RsaHandshake, HeartbeatLoop, K1GConstants),
+│   #              plus DeviceTelemetry (phone status), CallStateObserver (OEM incoming-call mirror),
+│   #              DashMediaControl (dash buttons → next/prev track, play/pause, volume; song details), WiFiJoiner (AP auto-join), SavedBikesStore (bike garage), String+DashSafe (ASCII fold for dash text)
+├── Stream/       # VideoToolbox H.264 encoder + RTP packetizer (FrameSource, H264Encoder, RtpStreamer, RtpPacketizer) + ScreenShare (another app's screen instead of the map, iOS 27+: ScreenCaptureKit, weakly linked, CPU-only drawing; `MapViewSource.tickOnMain` asks it for each frame, nil = map)
+├── Map/          # OSM tile pipeline (vector and raster) + BG-safe CGContext frame source
+│   #              (MapViewSource, OSMTileFetcher, RouteTileCache, TileDiskCache, VectorTile, VectorMapPainter, MapLabels, WebMercator, SnapshotterPark, TileColorTransform, SolarClock, MapStyle, MapStyleResolver, DashPerspective (3D tilt), DashNotice)
+├── RideAlerts/   # keyless ride enrichment — WeatherAlertService (Open-Meteo, whole-route look-ahead), SpeedLimitService + MaxspeedParser (OSM maxspeed, map-matched posted-limit sign), SpeedCameraService (OSM/Overpass cameras + average-speed sections + road hazards), SpeedCameraAnnouncer (spoken camera and road-hazard alerts), RouteProjection
+├── RideStats/    # GPS-only trip computer — RideStats (pure accumulator), RideStatsFormatting, RideStatsService (live session; last ride summary persisted to UserDefaults), RideHistoryStore (every ride of the last 30 days, one JSON file each in Application Support), GPXExporter. Phone-side only, no dash TLV
+├── Navigation/   # routing, search, active-nav loop, on-route geometry, GPX import, saved routes, recent destinations, voice-prompt phrasing/scheduling, share deep links (SharedDeepLink, SharedDestinationResolver), GooglePlaces / GoogleRoutes / GoogleGuidance (Google mode), MotorcycleBans (roads closed to motorcycles; RoutingService drops Apple routes and Google's car-fallback routes on them, list from tools/motorcycle_bans/build.py)
+│   └── Models/   # Destination, Favorite, NavSettings, DashNavSettings, ManeuverIcon, RoundaboutInstructionParser, SavedRoute, MapStyleSettings, PlannedRoute, Waypoint, DrivingSide, ManeuverGeometry, ManeuverKeywords
+├── LiveActivity/ # LiveActivityController + RideActivityAttributes (ActivityKit contract shared with the widget)
+├── TripperDashShare/   # Share Extension target — "Share to TripperDash++" from Google / Apple Maps
+└── TripperDashWidgets/ # Widget extension target — Lock Screen + Dynamic Island Live Activity UI, plus the Quick Ride home-screen widget (tripperdash://quick?to=home|work|free|fuel)
+TripperDashPP/TripperDashPPTests/         # Swift Testing unit-test target (weather-along-route incl. cold/crosswind, sunset pill, ride stats + formatting + persistence + history, next-waypoint label, ETA TLV, dash now-playing frames + play/pause, voice phrase/scheduler, speed-camera + road-hazard announcer + speed-limit warner, route projection, saved bikes, recent destinations, save-route-from-planner, link-error mapping, reconnect budget, Shortcuts start/redirect policy, turn-distance text, bottom-row compass tape, 3D map camera, smoke, MapKit leg-tail probe, Google Maps: polyline, parsers, maneuvers, allowance periods)
+tools/
+├── fake_dash/    # Python harness — simulates the Tripper for development on a laptop
+├── stamp-git-sha.sh     # build phase: stamps the git SHA into Info.plist (Settings → About)
+├── gpx_to_xcode_sim.py  # GPX → Xcode location-simulation GPX
+├── motorcycle_bans/     # build.py + curated lists → roads closed to motorcycles (website/site/data/motorcycle-bans/, app bundle)
+└── gen_appicon.py       # renders the 1024×1024 App Store icon (SVG → PNG)
+docs/             # maneuver-glyph catalog, saved-routes / GPX notes, dash visible area, App Store listing + review notes
+website/          # source of tripperdash.kolaczek.cz (static site/, image sources in src/, deploy.sh) — see website/README.md
+.github/          # CI workflows (fake_dash.yml, fake_dash_docker.yml, ios-build.yml, stale.yml), issue + PR templates
+```

@@ -8,7 +8,7 @@
 //
 //  ENTITLEMENT: this requires `com.apple.developer.networking.HotspotConfiguration`,
 //  which is a PAID Apple Developer Program capability; because of it a free
-//  Personal Team can't sign the app at all — see CLAUDE.md.
+//  Personal Team can't sign the app at all — see AGENTS.md.
 //
 //  Tripper APs all use the same fixed passphrase ("12345678", WPA2) and the
 //  same gateway (192.168.1.1). We register the network (persisted, not

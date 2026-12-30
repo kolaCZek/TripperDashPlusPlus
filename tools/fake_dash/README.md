@@ -112,7 +112,7 @@ Plumbing test harness for the TripperDash++ project — runs in CI on PRs
 and `main` pushes that touch `tools/` or `TripperDashPP/` (pytest suite + Docker
 image build). The suite also holds Python mirrors of pure Swift logic and
 Swift-source drift guards. See the parent repo's `README.md`
-and `CLAUDE.md` for the broader context.
+and `docs/architecture.md` for the broader context.
 
 > ⚠️ **This harness is intentionally permissive — it is not the protocol
 > authority.** It will accept packets the real Tripper dash silently drops
