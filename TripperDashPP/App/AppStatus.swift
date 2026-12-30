@@ -1402,8 +1402,9 @@ final class AppStatus {
     /// the Auto picker.
     private(set) var effectiveMapStyle: MapStyle = .light
 
-    /// The chosen look's own server is down: the standard map is drawn until
-    /// it is back. The rider's choice stays.
+    /// The chosen look's own server is down, or without signal only the
+    /// standard map is on the phone here: that one is drawn until the server
+    /// answers. The rider's choice stays.
     private(set) var mapServerDown = false
     @ObservationIgnored private var mapServerCheck: Task<Void, Never>?
     @ObservationIgnored private var nextMapServerCheck = Date.distantPast
@@ -3498,8 +3499,8 @@ final class AppStatus {
         if let coord = locationService.lastFix?.coordinate { checkMapServer(near: coord, atOnce: true) }
     }
 
-    /// Road and OpenTopoMap: the standard map when their server is down, and
-    /// back once it answers. Called per GPS fix; asks the servers only when
+    /// Road and OpenTopoMap: the standard map when their server is down (or
+    /// without signal, `ownServerIsDown`), and back once it answers. Called per GPS fix; asks the servers only when
     /// tiles keep failing, every 5 minutes while down, and `atOnce` at a
     /// ride start or when the rider picks it.
     private func checkMapServer(near coord: CLLocationCoordinate2D, atOnce: Bool = false) {

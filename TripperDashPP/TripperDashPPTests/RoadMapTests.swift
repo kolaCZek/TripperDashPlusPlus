@@ -137,6 +137,8 @@ struct VectorMapPainterTests {
 
     /// Where they cross, a bridge runs over the bigger road and a tunnel under the smaller one.
     @Test func bridgesGoOverAndTunnelsUnder() throws {
+        let rail = try paint(MVT.layer("streets", [down("rail", [("bridge", "true")]), across("motorway")]))
+        #expect(rail(128, 128) == VectorMapPainter.hex(of: .rail, .light))
         let secondary = VectorMapPainter.hex(of: .secondary, .light)
         let bridge = try paint(MVT.layer("streets", [down("secondary", [("bridge", "true")]), across("motorway")]))
         #expect(bridge(128, 128) == secondary)
@@ -230,15 +232,16 @@ struct RoadStyleTests {
         let place = CLLocationCoordinate2D(latitude: 50.23, longitude: 14.09)
         let dead = OSMTileFetcher(maxRetries: 0, loader: { _ in throw URLError(.notConnectedToInternet) })
         func down(was: Bool, road: Bool, standard: Bool) async -> Bool {
-            await OSMTileFetcher.ownServerIsDown(.road, was: was, near: place, own: dead, standard: dead) { style, z, _, _ in
-                style.look == .road ? road && z == 14 : standard && z == 15
+            await OSMTileFetcher.ownServerIsDown(.road, was: was, near: place, own: dead, standard: dead) { style, z, x, y in
+                style.look == .road ? road && (z, x, y) == (14, 8833, 5540) : standard && (z, x >> 1, y >> 1) == (15, 8833, 5540)
             }
         }
         let onlyStandard = await down(was: false, road: false, standard: true)
         let both = await down(was: false, road: true, standard: true)
         let none = await down(was: false, road: false, standard: false)
         let stays = await down(was: true, road: true, standard: true)
-        #expect(onlyStandard && !both && !none && stays)
+        let onlyRoad = await down(was: true, road: true, standard: false)
+        #expect(onlyStandard && !both && !none && stays && !onlyRoad)
     }
 
     @Test func aTileTheAppCantReadIsNoTile() async {

@@ -342,7 +342,7 @@ actor OSMTileFetcher {
     /// Whether the standard map should stand in for `look` around `coord`:
     /// its `own` server gives no tile while the standard one does. With
     /// neither there is no signal, which says nothing about the server: stays
-    /// as it `was`, unless only the standard map is on the disk here. Asked
+    /// as it `was`, unless only one of the two maps is on the disk here. Asked
     /// again at the end: the signal may have come back between the two.
     nonisolated static func ownServerIsDown(_ look: MapLook, was: Bool, near coord: CLLocationCoordinate2D,
                                             own: OSMTileFetcher, standard: OSMTileFetcher,
@@ -355,12 +355,12 @@ actor OSMTileFetcher {
         let style = MapStyle(palette: .light, look: look)
         if await own.answers(style: style, z: z, x: x, y: y) { return false }
         guard await standard.answers(style: .light, z: z, x: x, y: y) else {
-            if was { return true }
             let shown = 15, near = WebMercator.tile(for: coord, zoom: shown)
             let nx = Int(floor(near.x)), ny = Int(floor(near.y))
             let source = style.sourceZoom(for: shown), shift = shown - source
-            if await onDisk(style, source, nx >> shift, ny >> shift) { return false }
-            return await onDisk(.light, shown, nx, ny)
+            let ownThere = await onDisk(style, source, nx >> shift, ny >> shift)
+            let standardThere = await onDisk(.light, shown, nx, ny)
+            return ownThere == standardThere ? was : standardThere
         }
         return await !own.answers(style: style, z: z, x: x, y: y)
     }
