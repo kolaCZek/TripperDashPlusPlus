@@ -195,7 +195,7 @@ final class DashNavSettings {
     /// Ride-alerts: surface ride-relevant WEATHER (rain/ice/storm/strong
     /// gusts/fog) as a compact pill burned into the bottom-right of the
     /// streamed map. Sourced keyless from Open-Meteo (WeatherKit would add
-    /// another entitlement + JWT signing — see CLAUDE.md). Defaults ON.
+    /// another entitlement + JWT signing — see AGENTS.md). Defaults ON.
     /// Polled along the route ahead while navigating only; the pill is
     /// dropped when navigation stops. When OFF, `WeatherAlertService` is
     /// never polled and the pill never draws. Mirrors the OEM app's
