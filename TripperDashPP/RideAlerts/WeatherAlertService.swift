@@ -65,13 +65,10 @@ struct WeatherAlert: Equatable, Sendable {
         }
     }
 
-    /// Short, glanceable label for the pill — the bare hazard noun
-    /// ("Rain", "Storm", "Ice"). The renderer appends the distance
-    /// ("Rain 15 km") from `distanceAhead`, so the label itself stays
-    /// free of "ahead" wording. Kept short (≤ ~11 chars) so label + distance
-    /// fits the pill's room on the 526-px-wide frame; when it still
-    /// doesn't, the renderer swaps in `MapFrame.weatherShortTitle`
-    /// and finally shrinks the font.
+    /// The hazard's name ("Heavy rain", "Storm", "Crosswind"), as logged.
+    /// The pill draws its one-word form (`MapFrame.weatherShortTitle`) and
+    /// appends the distance ("Rain 15 km") from `distanceAhead`, so the name
+    /// itself stays free of "ahead" wording.
     let title: String
 
     let severity: Severity
