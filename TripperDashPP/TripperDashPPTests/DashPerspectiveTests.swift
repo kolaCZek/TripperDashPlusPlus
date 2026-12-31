@@ -14,6 +14,7 @@ import CoreGraphics
 import CoreLocation
 import CoreVideo
 import Foundation
+import UIKit
 @testable import TripperDashPP
 
 @MainActor
@@ -85,25 +86,109 @@ struct DashPerspectiveTests {
         #expect(outside == 0)
     }
 
-    @Test func zeroTiltWarpCopiesPixels() {
-        let gw = Int(DashPerspective.groundSize.width), gh = Int(DashPerspective.groundSize.height)
-        let gbpr = gw * 4, fw = 526, fh = 300, fbpr = fw * 4
-        var ground = [UInt8](repeating: 0, count: gbpr * gh)
-        for i in ground.indices { ground[i] = UInt8(truncatingIfNeeded: (i &* 2_654_435_761) >> 13) }
-        var out = [UInt8](repeating: 0, count: fbpr * fh)
-        let p = cam(0)
-        ground.withUnsafeBufferPointer { g in
-            out.withUnsafeMutableBufferPointer { f in
-                p.warp(ground: g.baseAddress!, groundBytesPerRow: gbpr, groundWidth: gw, groundHeight: gh,
-                       anchor: DashPerspective.groundAnchor, into: f.baseAddress!, frameBytesPerRow: fbpr)
-            }
+    // MARK: Map and lines through the camera
+
+    private let glass = DashPerspective.Glass(center: MapViewSource.visibleCenter, radius: MapViewSource.visibleRadius)
+    private let untouched: UInt32 = 0xFF123456
+
+    private func bitmap(_ width: Int, _ height: Int, _ color: (Int, Int) -> UInt32) throws -> CGContext {
+        let ctx = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
+        let px = try #require(ctx.data).assumingMemoryBound(to: UInt32.self)
+        for y in 0..<height { for x in 0..<width { px[y * ctx.bytesPerRow / 4 + x] = color(x, y) } }
+        return ctx
+    }
+    /// A map of `width` px with the rider at (`x`, `y`) of it.
+    private func layer(_ width: Int, riderAt x: Double, _ y: Double, scale: Double = 1,
+                       _ color: (Int, Int) -> UInt32) throws -> DashPerspective.MapLayer {
+        let image = try #require(bitmap(width, width, color).makeImage())
+        return .init(sheet: try #require(MapSheet(image)), rect: CGRect(x: -x, y: -y, width: Double(width), height: Double(width)),
+                     scale: scale)
+    }
+    /// The frame after `draw`, by column and row.
+    private func picture(_ draw: (UnsafeMutablePointer<UInt32>) -> Void) -> (Int, Int) -> UInt32 {
+        var out = [UInt32](repeating: untouched, count: 526 * 300)
+        out.withUnsafeMutableBufferPointer { draw($0.baseAddress!) }
+        return { out[$1 * 526 + $0] }
+    }
+    private func inGlass(_ x: Int, _ y: Int) -> Bool {
+        hypot(Double(x) + 0.5 - glass.center.x, Double(y) + 0.5 - glass.center.y) <= glass.radius
+    }
+    private func noise(_ x: Int, _ y: Int) -> UInt32 { 0xFF000000 | UInt32(truncatingIfNeeded: ((y * 1000 + x) &* 2_654_435_761) >> 13 & 0xFFFFFF) }
+
+    @Test func withoutTiltPixelsAreCopied() throws {
+        let map = try layer(1024, riderAt: 512, 512, noise)
+        let mapped = picture { cam(0).drawMap([map], headingDegrees: 0, glass: glass, into: $0, rowPixels: 526) }
+        let anchor = DashPerspective.groundAnchor
+        let ground = try bitmap(Int(DashPerspective.groundSize.width), Int(DashPerspective.groundSize.height), noise)
+        let pixels = try #require(MapSheet.Pixels(ground))
+        let lines = picture { cam(0).drawGround(pixels, anchor: anchor, glass: glass, into: $0, rowPixels: 526) }
+        var wrong = 0
+        for y in 0..<300 { for x in 0..<526 where inGlass(x, y) {
+            if mapped(x, y) != noise(x - 263 + 512, y - 234 + 512) { wrong += 1 }
+            if lines(x, y) != noise(x - 263 + Int(anchor.x), y - 234 + Int(anchor.y)) { wrong += 1 }
+        } }
+        #expect(wrong == 0)
+        withExtendedLifetime(ground) {}
+    }
+
+    /// The colours say which map pixel is where, turned, tilted and shrunk.
+    @Test(arguments: [(0.0, 55.0, 1.0), (37, 55, 0.5), (200, 30, 0.3), (270, 0, 2)])
+    func theMapLiesWhereTheCameraLooks(heading: Double, tilt: Double, scale: Double) throws {
+        let map = try layer(2048, riderAt: 1000, 1100, scale: scale) { x, y in 0xFF000000 | UInt32(x / 8) << 16 | UInt32(y / 8) << 8 }
+        let p = cam(tilt), a = heading * .pi / 180
+        let at = picture { p.drawMap([map], headingDegrees: heading, glass: glass, into: $0, rowPixels: 526) }
+        var checked = 0
+        for y in stride(from: 100, to: 300, by: 20) { for x in stride(from: 40, to: 500, by: 20) where inGlass(x, y) {
+            let f = p.flat(fromScreen: CGPoint(x: Double(x) + 0.5, y: Double(y) + 0.5))
+            let mx = (f.x * cos(a) - f.y * sin(a)) / scale + 1000, my = (f.x * sin(a) + f.y * cos(a)) / scale + 1100
+            guard mx > 20, mx < 2020, my > 20, my < 2020 else { continue }
+            #expect(abs(Double(at(x, y) >> 16 & 0xFF) - mx / 8) < 2.5 && abs(Double(at(x, y) >> 8 & 0xFF) - my / 8) < 2.5)
+            checked += 1
+        } }
+        #expect(checked > 50)
+    }
+
+    @Test func aCoarserMapShowsOnlyWhereTheMainOneEnds() throws {
+        let main = try layer(200, riderAt: 100, 100) { _, _ in 0xFFFF0000 }, under = try layer(300, riderAt: 150, 150) { _, _ in 0xFF00FF00 }
+        let at = picture { cam(0).drawMap([main, under], headingDegrees: 0, glass: glass, into: $0, rowPixels: 526) }
+        #expect(at(263, 234) == 0xFFFF0000 && at(164, 234) == 0xFFFF0000 && at(362, 234) == 0xFFFF0000)
+        #expect(at(162, 234) == 0xFF00FF00 && at(363, 234) == 0xFF00FF00 && at(263, 120) == 0xFF00FF00)
+        #expect(at(112, 234) == untouched && at(413, 234) == untouched)
+    }
+
+    @Test func linesLieOverTheMap() throws {
+        // Left third empty, then half see-through white, then blue.
+        let ground = try bitmap(768, 896) { x, _ in x < 300 ? 0 : x < 400 ? 0x80808080 : 0xFF0000FF }
+        let pixels = try #require(MapSheet.Pixels(ground))
+        let at = picture { cam(0).drawGround(pixels, anchor: DashPerspective.groundAnchor, glass: glass, into: $0, rowPixels: 526) }
+        #expect(at(100, 200) == untouched)
+        #expect(at(450, 200) == 0xFF0000FF)
+        let mixed = at(230, 200)
+        #expect(mixed >> 24 == 0xFF && abs(Int(mixed >> 16 & 0xFF) - (0x80 + 0x12 / 2)) <= 1 && abs(Int(mixed & 0xFF) - (0x80 + 0x56 / 2)) <= 1)
+        withExtendedLifetime(ground) {}
+    }
+
+    /// Never a hole on the round glass, and no work in the corners it hides.
+    @Test func everythingTheGlassShowsIsDrawn() throws {
+        let map = try layer(4096, riderAt: 2048, 2048) { _, _ in 0xFFFFFFFF }
+        for tilt in [0.0, 20, 55] {
+            let p = cam(tilt)
+            let at = picture { p.drawMap([map], headingDegrees: 30, glass: glass, into: $0, rowPixels: 526) }
+            var holes = 0
+            for y in Int(p.opaqueRow)..<300 { for x in 0..<526 where inGlass(x, y) && at(x, y) != 0xFFFFFFFF { holes += 1 } }
+            #expect(holes == 0)
+            #expect(at(0, 40) == untouched && at(525, 40) == untouched)
         }
-        let ox = Int(DashPerspective.groundAnchor.x - puck.x), oy = Int(DashPerspective.groundAnchor.y - puck.y)
-        var diff = 0
-        for y in 0..<fh {
-            for x in 0..<(fw * 4) where out[y * fbpr + x] != ground[(y + oy) * gbpr + ox * 4 + x] { diff += 1 }
-        }
-        #expect(diff == 0)
+    }
+
+    /// `MapSheet` is found again by its image: a new one each time would be
+    /// decoded on every frame.
+    @Test func aDecodedTileKeepsItsImage() throws {
+        let png = try #require(UIImage(cgImage: try #require(bitmap(8, 8, noise).makeImage())).pngData())
+        let image = try #require(UIImage(data: png))
+        #expect(image.cgImage === image.cgImage)
     }
 
     @Test func skyCoversTheTopOnly() {

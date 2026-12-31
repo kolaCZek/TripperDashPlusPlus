@@ -136,8 +136,8 @@ def test_frame_reuse_is_wired_to_every_setter_and_bounded():
     assert "generation = cache.generation" in src
 
 
-def test_warp_skips_only_rows_the_sky_fully_covers():
-    """`warp` starts a few rows above `opaqueRow` (the sky blur reads 4 rows
+def test_only_rows_the_sky_fully_covers_are_skipped():
+    """The camera (`eachRow`) starts a few rows above `opaqueRow` (the sky blur reads 4 rows
     up). The sky weight must be 1 above that line, or skipped rows would show."""
     d = (APP / "Map/DashPerspective.swift").read_text(encoding="utf-8")
     assert "for y in max(0, Int(opaqueRow) - 5)..<h {" in strip_comments(d)
