@@ -140,7 +140,7 @@ def ground(src, transform, route, night):
 
 
 def tilted(flat, night):
-    """`DashPerspective.warp` and its sky."""
+    """The camera of `DashPerspective` and its sky."""
     pitch, ty = math.radians(90 - TILT), math.tan(math.radians(FOV / 2))
     s, c, tx = math.sin(pitch), math.cos(pitch), ty * W / H
     v_puck = 1 - 2 * PUCK[1] / H
