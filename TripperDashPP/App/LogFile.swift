@@ -71,7 +71,8 @@ nonisolated struct LogMessage: ExpressibleByStringInterpolation, Sendable {
 }
 
 /// Two files of up to `maxBytes`: the older one goes when the newer is full.
-/// That is the last hours of riding, across restarts and crashes.
+/// That is the last hours of riding, across restarts and crashes, since the
+/// last export that was sent.
 nonisolated final class LogFile: @unchecked Sendable {
     static let shared = LogFile(folder: .cachesDirectory.appending(path: "Log"))
 
@@ -82,6 +83,8 @@ nonisolated final class LogFile: @unchecked Sendable {
     private let time = DateFormatter()
     private var handle: FileHandle?
     private var bytes = 0
+    /// How much of `current` the last export has; nil = nothing to clear.
+    private var exported: Int?
     private var launched: Date?
     private var stopped = false
 
@@ -116,10 +119,29 @@ nonisolated final class LogFile: @unchecked Sendable {
             stamp.dateFormat = "yyyy-MM-dd-HHmm"
             let url = FileManager.default.temporaryDirectory
                 .appending(path: "TripperDashPP-log-\(stamp.string(from: Date())).txt")
-            let kept = [older, current].compactMap { try? Data(contentsOf: $0) }
+            let now = try? Data(contentsOf: current)
+            let kept = [try? Data(contentsOf: older), now].compactMap { $0 }
             guard !kept.isEmpty else { throw CocoaError(.fileNoSuchFile) }
             try Data(kept.joined()).write(to: url, options: .atomic)
+            exported = now?.count ?? 0
             return url
+        }
+    }
+
+    /// The last export was sent: deletes what was in it, keeps newer lines.
+    func clearExported() {
+        queue.async { [self] in
+            // nil too when the file was full in the meantime: then the old
+            // lines just go out once more.
+            guard let sent = exported else { return }
+            exported = nil
+            let newer = ((try? Data(contentsOf: current)) ?? Data()).dropFirst(sent)
+            try? handle?.close()
+            handle = nil
+            try? FileManager.default.removeItem(at: older)
+            try? FileManager.default.removeItem(at: current)
+            // Still says which version; before the first line `add` does that.
+            if let launched { write("\(Self.header(launched))\n" + String(decoding: newer, as: UTF8.self)) }
         }
     }
 
@@ -140,6 +162,7 @@ nonisolated final class LogFile: @unchecked Sendable {
             try? handle?.close()
             try? FileManager.default.removeItem(at: older)
             try? FileManager.default.moveItem(at: current, to: older)
+            exported = nil
             open()
             // The one from the launch is gone after two of these.
             let head = Data("\(Self.header(launched ?? Date()))\n".utf8)

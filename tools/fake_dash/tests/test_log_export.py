@@ -59,7 +59,10 @@ def test_export_shares_the_log_file_and_only_for_testers():
     assert "try? await AppTransaction.shared else { return nil }" in gate
     assert "return result.unsafePayloadValue.environment == .production" in gate
     section = decl_body(src, "private struct LogExportSection: View")
-    assert "ShareLink(item: url)" in section
+    # Deleted only once it was really sent: a cancelled share keeps it.
+    assert "if sent { LogFile.shared.clearExported() }" in section
+    assert src.count("clearExported()") == 1
+    assert "{ _, sent, _, _ in done(sent) }" in decl_body(src, "private struct ShareSheet: UIViewControllerRepresentable")
     assert ".disabled(isPreparing)" in section
     assert "try? LogFile.shared.export()" in decl_body(section, "@concurrent nonisolated private static func writeLog(")
 
