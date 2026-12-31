@@ -13,7 +13,8 @@ nonisolated struct VectorTile: Sendable {
     nonisolated struct Feature: Sendable {
         /// 1 point, 2 line, 3 polygon.
         var type = 0
-        /// Text and true / false values; numbers are left out.
+        /// Text and true / false values of `VectorTilePaths.tags`; the others
+        /// and numbers are left out.
         var tags: [String: String] = [:]
         /// Lines or rings in tile units, y down.
         var parts: [[SIMD2<Int32>]] = []
@@ -68,6 +69,7 @@ nonisolated struct VectorTile: Sendable {
         }
         guard !r.failed else { return nil }
         layer.features.reserveCapacity(features.count)
+        let wanted = keys.map(VectorTilePaths.tags.contains)
         for range in features {
             var feature = Feature(), r = Reader(bytes, range)
             while let f = r.next() {
@@ -77,7 +79,7 @@ nonisolated struct VectorTile: Sendable {
                     while !t.atEnd {
                         guard let k = t.varint(), let v = t.varint(),
                               k < UInt64(keys.count), v < UInt64(values.count) else { return nil }
-                        if let value = values[Int(v)] { feature.tags[keys[Int(k)]] = value }
+                        if wanted[Int(k)], let value = values[Int(v)] { feature.tags[keys[Int(k)]] = value }
                     }
                 case (3, nil): feature.type = Int(truncatingIfNeeded: f.value)
                 case (4, let b?):

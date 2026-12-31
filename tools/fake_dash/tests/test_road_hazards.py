@@ -381,7 +381,7 @@ def test_markers_are_drawn_without_map_tiles_too():
     assert "guard let fix = lastFix else {" in vector
     assert vector.count("return\n") == 1
     assert "if !routeDrawCoords.isEmpty {" in vector
-    # After the 3D warp (which would overwrite them), under the puck, at the
+    # After the 3D map (which would overwrite them), under the puck, at the
     # scale the route line is drawn in.
     draw = vector.index("drawSpeedCameras(into: ctx,")
     assert vector.rindex("compositePerspective(") < draw < vector.index("drawTrackMarks(into: ctx,")

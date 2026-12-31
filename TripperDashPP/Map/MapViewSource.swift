@@ -356,6 +356,7 @@ final class MapViewSource: NSObject, FrameSource {
     private var lastRenderAt: CFTimeInterval = 0
     private static let frameMaxAge: CFTimeInterval = 1
     private var renderSumMs = 0, renderMaxMs = 0, renderedFrames = 0, reusedFrames = 0
+    private var stageSums = RenderStages()
     /// Longest main-actor share of a rendered tick (snapshot + apply), µs.
     private var mainMaxUs = 0
     /// Most a tick started after its slot on the 1/targetFps grid, ms.
@@ -535,10 +536,10 @@ final class MapViewSource: NSObject, FrameSource {
     /// Set once by `AppStatus`; see `tickOnMain`.
     var screenShare: ScreenShare?
 
-    /// Settings → Map → 3D map. When on, every frame's map is drawn flat
-    /// into `groundContext` and warped into the frame by `DashPerspective`
-    /// (`compositePerspective`). Off = the flat map, drawn straight into
-    /// the frame as before.
+    /// Settings → Map → 3D map. When on, `DashPerspective` puts the map and
+    /// the lines (drawn flat into `groundContext`) into the frame through its
+    /// camera (`compositePerspective`). Off = the flat map, drawn straight
+    /// into the frame.
     var perspectiveEnabled = true {
         didSet { frameDirty = true; if !perspectiveEnabled { displayedTilt = 0; coarsePositionCache = nil } }
     }
@@ -582,7 +583,7 @@ final class MapViewSource: NSObject, FrameSource {
         self.lastBuffer = nil
         self.frameDirty = true
         self.renderSumMs = 0; self.renderMaxMs = 0; self.renderedFrames = 0; self.reusedFrames = 0; self.mainMaxUs = 0
-        self.tickLateMaxMs = 0; self.slotsSkipped = 0
+        self.tickLateMaxMs = 0; self.slotsSkipped = 0; self.stageSums = RenderStages()
         self.streamStartMediaTime = CACurrentMediaTime()
         preparePool()
         subscribeLocation()
@@ -602,6 +603,7 @@ final class MapViewSource: NSObject, FrameSource {
         headingSubscription = nil
         onFrame = nil
         lastBuffer = nil
+        queue.async { [renderScratch] in renderScratch.sheets = [] }   // tens of MB
         // The partial window (at most once: it resets the counters it tests).
         if renderedFrames + reusedFrames > 0 { logTickWindow() }
         log.info("MapViewSource stopped after \(self.frameIndex) frames")
@@ -1479,9 +1481,9 @@ extension MapViewSource {
             // the pre-change buffer.
             if let rendered { lastBuffer = rendered; lastInputs = inputs; lastRenderAt = now } else { frameDirty = true }
             let renderMs = frame.renderMs
-            if rendered != nil { renderSumMs += renderMs; renderMaxMs = max(renderMaxMs, renderMs); renderedFrames += 1 }
+            if rendered != nil { renderSumMs += renderMs; renderMaxMs = max(renderMaxMs, renderMs); renderedFrames += 1; stageSums.add(frame.stages) }
             if renderMs > 1000 / targetFps {   // over its slot: the dash drops below targetFps
-                log.notice("render \(renderMs, privacy: .public) ms (3D=\(frame.activeGround != nil, privacy: .public), \(self.drawnSource, privacy: .public)\(frame.renderStages, privacy: .public), \(Self.buildConfig, privacy: .public))")
+                log.notice("render \(renderMs, privacy: .public) ms (3D=\(frame.activeGround != nil, privacy: .public), \(self.drawnSource, privacy: .public), \(frame.stages.average(over: 1), privacy: .public), \(Self.buildConfig, privacy: .public))")
             }
         }
         guard let buffer = rendered else {
@@ -1534,8 +1536,9 @@ extension MapViewSource {
         let battery = Int((UIDevice.current.batteryLevel * 100).rounded())
         let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
         let thermal = ProcessInfo.processInfo.thermalState.rawValue
-        log.info("frame tick #\(self.frameIndex, privacy: .public) (appState=\(state, privacy: .public)), render avg \(self.renderSumMs / max(1, self.renderedFrames), privacy: .public) max \(self.renderMaxMs, privacy: .public) ms, reused \(self.reusedFrames, privacy: .public)/\(frames, privacy: .public), main max \(self.mainMaxUs, privacy: .public) µs, tick late max \(self.tickLateMaxMs, privacy: .public) ms, skipped \(self.slotsSkipped, privacy: .public), battery \(battery, privacy: .public)%\(charging ? " charging" : "", privacy: .public), thermal \(thermal, privacy: .public) (\(Self.buildConfig, privacy: .public))")
+        log.info("frame tick #\(self.frameIndex, privacy: .public) (appState=\(state, privacy: .public)), render avg \(self.renderSumMs / max(1, self.renderedFrames), privacy: .public) max \(self.renderMaxMs, privacy: .public) ms (\(self.stageSums.average(over: self.renderedFrames), privacy: .public)), reused \(self.reusedFrames, privacy: .public)/\(frames, privacy: .public), main max \(self.mainMaxUs, privacy: .public) µs, tick late max \(self.tickLateMaxMs, privacy: .public) ms, skipped \(self.slotsSkipped, privacy: .public), battery \(battery, privacy: .public)%\(charging ? " charging" : "", privacy: .public), thermal \(thermal, privacy: .public) (\(Self.buildConfig, privacy: .public))")
         renderSumMs = 0; renderMaxMs = 0; renderedFrames = 0; reusedFrames = 0; mainMaxUs = 0; tickLateMaxMs = 0; slotsSkipped = 0
+        stageSums = RenderStages()
     }
 
     /// Everything this frame's draw code reads, copied on the main actor:
@@ -1623,17 +1626,44 @@ extension MapViewSource {
 // MARK: - Frame snapshot (rendered off the main actor)
 
 /// Buffers reused from frame to frame. Owned by `MapViewSource` and touched
-/// only on its serial `queue` (inside `MapFrame.render`), so two frames never
-/// use them at once.
+/// only on its serial `queue` (`MapFrame.render`, `stop()`), so two frames
+/// never use them at once.
 nonisolated final class RenderScratch: @unchecked Sendable {
-    /// Reused flat-map buffer for the tilted view (`DashPerspective.groundSize`).
+    /// Reused buffer for the lines on the tilted map (`DashPerspective.groundSize`).
     var groundContext: CGContext?
+    /// The map bitmaps on the last tilted frame.
+    var sheets: [MapSheet] = []
     /// Reused blur scratch for the sky band (`DashPerspective.applySky`).
     var skyScratch: [UInt8] = []
     /// Names on the last frame (`drawMapLabels`).
     var shownLabels: Set<MapLabel> = []
     /// Those of them moved off a sign.
     var movedLabels: Set<MapLabel> = []
+}
+
+/// Where the render time of a frame went, in seconds, for the logs. The rest
+/// of a tilted frame is what is drawn on the finished map: names, markers,
+/// pills. On the flat map only `tiles` is measured, so the lines are in the
+/// rest too.
+nonisolated struct RenderStages: Sendable {
+    /// The map bitmaps: decoding a new one for the tilted map, on the flat
+    /// one turning and scaling it into place.
+    var tiles = 0.0
+    /// Everything else before the warp: clearing the buffers, choosing the
+    /// tiles, the route lines, the puck.
+    var lines = 0.0
+    /// Map and lines through the camera into the frame.
+    var warp = 0.0
+    var sky = 0.0
+
+    mutating func add(_ other: RenderStages) {
+        tiles += other.tiles; lines += other.lines; warp += other.warp; sky += other.sky
+    }
+
+    func average(over frames: Int) -> String {
+        let ms = { (sum: Double) in Int((sum * 1000 / Double(max(1, frames))).rounded()) }
+        return "tiles \(ms(tiles)) lines \(ms(lines)) warp \(ms(warp)) sky \(ms(sky))"
+    }
 }
 
 /// One dash frame: a copy of everything the draw code reads, taken on the
@@ -1718,9 +1748,8 @@ nonisolated final class MapFrame: @unchecked Sendable {
     var positionFallbackNear: CLLocationCoordinate2D?
     var positionCacheRequests: [(zoom: Int, rider: CLLocationCoordinate2D)] = []
 
-    /// Where the last 3D frame's time went, for the slow-render log.
     private var renderStartedAt: CFTimeInterval = 0
-    var renderStages = ""
+    var stages = RenderStages()
     fileprivate func noteSource(_ source: String) {
         guard source != drawnSource else { return }
         drawnSource = source
@@ -1916,7 +1945,6 @@ nonisolated final class MapFrame: @unchecked Sendable {
 nonisolated extension MapFrame {
     private func renderMapViewToPixelBuffer() -> CVPixelBuffer? {
         renderStartedAt = CACurrentMediaTime()
-        renderStages = ""
         guard let pool = pixelBufferPool else { return nil }
         var pb: CVPixelBuffer?
         let r = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb)
@@ -1956,10 +1984,12 @@ nonisolated extension MapFrame {
         ctx.translateBy(x: 0, y: frameSize.height)
         ctx.scaleBy(x: 1, y: -1)
 
-        // 3D: the map branch below draws flat into the ground buffer and
-        // warps it into this frame (`compositePerspective`); markers and
+        // 3D: the map branch below draws its lines flat into the ground
+        // buffer; map and lines get into this frame through the camera
+        // (`compositePerspective`); markers and
         // the fixed overlays still draw here, on the frame.
         activeGround = perspectiveEnabled ? beginGroundFrame() : nil
+        if activeGround == nil { scratch.sheets = [] }
         framePerspective = nil
 
         // Unified FG + BG path: always composite from the pre-rendered
@@ -2253,7 +2283,7 @@ nonisolated extension MapFrame {
         //   we use `drawImageUIKit` helper to flip per-call.
         // ─────────────────────────────────────────────────────────────
 
-        // Map into the ground buffer when tilted, else into the frame.
+        // Lines into the ground buffer when tilted, else into the frame.
         let target = activeGround ?? ctx
         // Layer-compensated zoom (see the scale step below); outside the
         // block because the markers after it need it too.
@@ -2271,15 +2301,6 @@ nonisolated extension MapFrame {
             // direction to the TOP of the frame we rotate the map CCW by
             // `heading` degrees → pass -heading.
             ctx.rotate(by: -lastHeading * .pi / 180)
-            // 3D: the coarser layers first, each at its own scale, so the far
-            // tilted view has map under it where the main tile ends.
-            for (under, underImage) in underlays {
-                let s = drawScale(of: under)
-                ctx.saveGState()
-                ctx.scaleBy(x: s, y: s)
-                drawImageUIKit(underImage, in: tileRect(under, rider: riderCoord), ctx: ctx)
-                ctx.restoreGState()
-            }
             // Speed-adaptive zoom (slow lerp; see targetZoom/updateZoom).
             // Applied AFTER rotation so the origin sits at the puck.
             //
@@ -2293,8 +2314,13 @@ nonisolated extension MapFrame {
 
             // Draw the tile shifted by the delta from its own centre to the
             // user's position. Use `tile.center` (the requested centre — and
-            // the geographic centre of the rendered image).
-            drawImageUIKit(cg, in: tileRect(tile, rider: riderCoord), ctx: ctx)
+            // the geographic centre of the rendered image). Tilted, the map
+            // doesn't go through the ground buffer (`compositePerspective`).
+            if activeGround == nil {
+                let tilesAt = CACurrentMediaTime()
+                drawImageUIKit(cg, in: tileRect(tile, rider: riderCoord), ctx: ctx)
+                stages.tiles = CACurrentMediaTime() - tilesAt
+            }
 
             // Alternative routes (thin), drawn BEFORE the active blue
             // line so the active route always sits on top. Same Y-DOWN
@@ -2418,9 +2444,10 @@ nonisolated extension MapFrame {
 
             ctx.restoreGState()
         }
-        // 3D: puck onto the ground, warp it into the frame, sky on top.
+        // 3D: puck onto the ground, map and ground into the frame, sky on top.
+        // The coarser layers show where the main tile ends, the last one first.
         if activeGround != nil {
-            compositePerspective(into: ctx, tiles: [tile] + underlays.map { $0.0 }, rider: riderCoord)
+            compositePerspective(into: ctx, layers: [(tile, cg)] + underlays.reversed(), rider: riderCoord)
         }
 
         // Names and road numbers, under every marker and pill.
@@ -3071,15 +3098,15 @@ nonisolated extension MapFrame {
         // Style-aware background (light stone for Light, dark slate for
         // Dark) so the pre-nav / off-corridor fallback matches the map
         // palette instead of always being dark.
-        // Map into the ground buffer when tilted, else into the frame. The
-        // background fills the whole buffer, so this frame never has void.
+        // Drawn into the ground buffer when tilted, else into the frame. The
+        // background fills the whole buffer, so the glass never shows void.
         let target = activeGround ?? ctx
         target.setFillColor(currentStyle.vectorBackground)
         target.fill(CGRect(origin: .zero, size: mapCanvasSize))
 
         guard let fix = lastFix else {
             // Nothing to place on the map.
-            if activeGround != nil { compositePerspective(into: ctx, tiles: nil, rider: nil) }
+            if activeGround != nil { compositePerspective(into: ctx) }
             return
         }
 
@@ -3135,7 +3162,7 @@ nonisolated extension MapFrame {
             drawRouteArrow(into: ctx, zoom: currentZoom, project: project)
             ctx.restoreGState()
         }
-        if activeGround != nil { compositePerspective(into: ctx, tiles: nil, rider: nil) }
+        if activeGround != nil { compositePerspective(into: ctx) }
 
         // Speed cameras and road hazards need no tiles: drawn as on the map
         // (`drawProjectedTile`), after the warp, under the pins and the puck.
@@ -5061,8 +5088,8 @@ nonisolated extension MapFrame {
 // MARK: - Tilted (3D) map: ground buffer, coverage cap, warp
 
 nonisolated extension MapFrame {
-    /// Clear the reusable ground buffer for this frame and set it up like
-    /// the frame (Y-down, void colour). nil if it can't be allocated, which
+    /// Empty the reusable ground buffer for this frame and set it up like the
+    /// frame (Y-down), but see-through. nil if it can't be allocated, which
     /// draws the flat map instead.
     fileprivate func beginGroundFrame() -> CGContext? {
         let size = DashPerspective.groundSize
@@ -5076,29 +5103,32 @@ nonisolated extension MapFrame {
         }
         guard let g = scratch.groundContext else { return nil }
         g.concatenate(g.ctm.inverted())              // back to identity: the buffer is reused
-        g.setFillColor(currentStyle.voidColor)
-        g.fill(CGRect(origin: .zero, size: size))
+        g.clear(CGRect(origin: .zero, size: size))
         g.translateBy(x: 0, y: size.height)
         g.scaleBy(x: 1, y: -1)
-        // Default filtering, not `.high`: ~2M px of tiles land here every 3D
-        // frame and `warp` resamples them again; `.high` on top made a 3D
-        // frame ~0.75 s (dash ~1 fps).
         return g
     }
 
-    /// Puck onto the ground, the tilt for this frame, ground warped into the
-    /// frame `ctx`, sky on top. `tiles` = every tile drawn on the ground (nil
-    /// = the vector background, which fills the whole buffer): the tilt is
-    /// capped to what one of them covers, so the glass never shows void.
-    fileprivate func compositePerspective(into ctx: CGContext, tiles: [RouteTile]?,
-                                          rider: CLLocationCoordinate2D?) {
-        guard let g = activeGround, let src = g.data, let dst = ctx.data else { return }
+    /// Puck onto the ground, the tilt for this frame, map and ground into the
+    /// frame `ctx` through the camera, sky on top. `layers` = the map tiles,
+    /// the one on top first (none = the vector background, which fills the
+    /// whole ground buffer): the tilt is capped to what one of them covers, so
+    /// the glass never shows void.
+    fileprivate func compositePerspective(into ctx: CGContext, layers: [(RouteTile, CGImage)] = [],
+                                          rider: CLLocationCoordinate2D? = nil) {
+        guard let g = activeGround, let ground = MapSheet.Pixels(g), let dst = ctx.data else { return }
+        let tilesAt = CACurrentMediaTime()
+        // A new bitmap is decoded once, then kept for as long as it shows.
+        let kept = scratch.sheets
+        let sheets = layers.map { _, image in kept.first { $0.image === image } ?? MapSheet(image) }
+        scratch.sheets = sheets.compactMap { $0 }
+        stages.tiles = CACurrentMediaTime() - tilesAt
         drawHeadingArrow(into: g, at: DashPerspective.groundAnchor)
 
         let target = DashPerspective.targetTilt(zoom: currentZoom)
         var tilt = tiltCandidate
-        if let tiles, let rider {
-            let covered = maxCoveredTilt(upTo: tilt, tiles: tiles, rider: rider)
+        if !layers.isEmpty, let rider {
+            let covered = maxCoveredTilt(upTo: tilt, tiles: layers.map { $0.0 }, rider: rider)
             // Held below this frame's candidate (not the zoom curve, which a
             // normal 2°/frame climb is below too). Hysteresis: logs once.
             let capped = covered < tilt - (tiltCapped ? 1 : 3)
@@ -5118,15 +5148,22 @@ nonisolated extension MapFrame {
         framePerspective = p
         g.flush()
         let t0 = CACurrentMediaTime()
-        p.warp(ground: src.assumingMemoryBound(to: UInt8.self), groundBytesPerRow: g.bytesPerRow,
-               groundWidth: g.width, groundHeight: g.height, anchor: DashPerspective.groundAnchor,
-               into: dst.assumingMemoryBound(to: UInt8.self), frameBytesPerRow: ctx.bytesPerRow)
+        let glass = DashPerspective.Glass(center: Self.visibleCenter, radius: Self.visibleRadius)
+        let pixels = dst.assumingMemoryBound(to: UInt32.self), rowPixels = ctx.bytesPerRow / 4
+        if let rider {
+            let placed = zip(layers, sheets).compactMap { layer, sheet in
+                sheet.map { DashPerspective.MapLayer(sheet: $0, rect: tileRect(layer.0, rider: rider), scale: drawScale(of: layer.0)) }
+            }
+            p.drawMap(placed, headingDegrees: lastHeading, glass: glass, into: pixels, rowPixels: rowPixels)
+        }
+        p.drawGround(ground, anchor: DashPerspective.groundAnchor, glass: glass, into: pixels, rowPixels: rowPixels)
         let t1 = CACurrentMediaTime()
         let sky = currentStyle.skyColors
         p.applySky(frame: dst.assumingMemoryBound(to: UInt8.self), bytesPerRow: ctx.bytesPerRow,
                    top: sky.top, horizon: sky.horizon, scratch: &scratch.skyScratch)
-        let ms = { (a: CFTimeInterval, b: CFTimeInterval) in Int((b - a) * 1000) }
-        renderStages = ", ground \(ms(renderStartedAt, t0)) warp \(ms(t0, t1)) sky \(ms(t1, CACurrentMediaTime())) ms"
+        stages.lines = t0 - renderStartedAt - stages.tiles
+        stages.warp = t1 - t0
+        stages.sky = CACurrentMediaTime() - t1
     }
 
     /// The tilt this frame aims for before the coverage cap: the zoom curve,

@@ -44,6 +44,8 @@ nonisolated final class VectorTilePaths: @unchecked Sendable {
     static let units: CGFloat = 4096
     static let layers: Set<String> = ["ocean", "land", "water_polygons", "water_lines", "streets",
                                       "street_labels", "place_labels"]
+    /// Every tag read here and in `MapLabel`; the reader drops the others.
+    static let tags: Set<String> = ["kind", "link", "bridge", "tunnel", "service", "name", "ref"]
 
     let areas: [Area: [CGPath]]
     let lines: [Stroke: [CGPath]]
@@ -126,10 +128,13 @@ nonisolated final class VectorTilePaths: @unchecked Sendable {
 
     /// Parsed once: one source tile is part of many composites.
     static func cached(z: Int, x: Int, y: Int, data: Data) -> VectorTilePaths? {
-        let key = "\(z)/\(x)/\(y)" as NSString
-        if let hit = cache.object(forKey: key) { return hit }
+        cache.object(forKey: "\(z)/\(x)/\(y)" as NSString) ?? load(z: z, x: x, y: y, data: data)
+    }
+
+    /// Reads `data` whatever the cache has, and keeps the result for `cached`.
+    static func load(z: Int, x: Int, y: Int, data: Data) -> VectorTilePaths? {
         guard let paths = VectorTilePaths(data, z: z, x: x, y: y) else { return nil }
-        cache.setObject(paths, forKey: key)
+        cache.setObject(paths, forKey: "\(z)/\(x)/\(y)" as NSString)
         return paths
     }
 }
