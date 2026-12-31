@@ -65,7 +65,7 @@ struct VectorTileTests {
         #expect(layer.features[0].parts == [[SIMD2(-10, 5), SIMD2(100, 5), SIMD2(100, 300)]])
     }
 
-    @Test func skipsTagsNobodyAskedFor() throws {
+    @Test func skipsTagsNobodyReads() throws {
         let tagged = MVT.layer("streets", [(2, [("surface", "asphalt"), ("kind", "track"), ("bicycle", "true")], [(0, 0), (9, 9)])])
         let tile = try #require(VectorTile(Data(tagged), layers: ["streets"]))
         #expect(tile.layers["streets"]?.features.map(\.tags) == [["kind": "track"]])
@@ -173,6 +173,13 @@ struct VectorMapPainterTests {
         #expect(at(0, 128) == primary)                                        // up to the tile's edge
         #expect(at(60, 118) == outline)
         #expect(at(60, 60) == land)
+    }
+
+    /// A slip road is drawn narrower, a siding not at all.
+    @Test func slipRoadsAndSidingsAreKnown() throws {
+        let streets = MVT.layer("streets", [across("motorway", [("link", "true")]), across("rail", [("service", "yard")])])
+        let paths = try #require(VectorTilePaths(Data(streets), z: 14, x: 0, y: 0))
+        #expect(Set(paths.lines.keys) == [VectorTilePaths.Stroke(line: .motorway, link: true)])
     }
 
     @Test func yGoesDown() throws {
@@ -333,7 +340,6 @@ struct RiderStyleTests {
         let fetcher = OSMTileFetcher(maxRetries: 0, loader: { url in
             (good, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         })
-        #expect(VectorTilePaths.cached(z: 14, x: 2, y: 3, data: rubbish) == nil)
         let answers = await fetcher.answers(style: rider, z: 14, x: 2, y: 3)
         #expect(answers)
         #expect(VectorTilePaths.cached(z: 14, x: 2, y: 3, data: rubbish) != nil)

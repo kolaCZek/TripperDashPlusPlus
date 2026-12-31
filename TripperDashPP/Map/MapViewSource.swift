@@ -1638,13 +1638,16 @@ nonisolated final class RenderScratch: @unchecked Sendable {
     var movedLabels: Set<MapLabel> = []
 }
 
-/// Where the render time of a frame went, in seconds, for the logs. What is
-/// missing to the whole is what is drawn on the finished map: names, markers,
-/// pills. `lines`, `warp` and `sky` are measured on the tilted map only.
+/// Where the render time of a frame went, in seconds, for the logs. The rest
+/// of a tilted frame is what is drawn on the finished map: names, markers,
+/// pills. On the flat map only `tiles` is measured, so the lines are in the
+/// rest too.
 nonisolated struct RenderStages: Sendable {
-    /// The map bitmaps, turned and scaled into place.
+    /// The map bitmaps, turned and scaled into place; a new one is probably
+    /// decoded here too.
     var tiles = 0.0
-    /// The rest of the flat ground: clearing it, the route lines, the puck.
+    /// Everything else before the warp: clearing the buffers, choosing the
+    /// tiles, the route lines, the puck.
     var lines = 0.0
     var warp = 0.0
     var sky = 0.0

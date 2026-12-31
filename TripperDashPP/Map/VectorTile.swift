@@ -2,8 +2,8 @@
 //  VectorTile.swift
 //  TripperDashPP
 //
-//  Reads a Mapbox Vector Tile (protobuf), only the layers and tags asked for: a
-//  city tile is mostly house numbers and shops the dash never draws.
+//  Reads a Mapbox Vector Tile (protobuf), only the layers asked for: a city
+//  tile is mostly house numbers and shops the dash never draws.
 //  https://github.com/mapbox/vector-tile-spec/tree/master/2.1
 //
 
@@ -13,7 +13,8 @@ nonisolated struct VectorTile: Sendable {
     nonisolated struct Feature: Sendable {
         /// 1 point, 2 line, 3 polygon.
         var type = 0
-        /// Text and true / false values; numbers are left out.
+        /// Text and true / false values of `VectorTilePaths.tags`; the others
+        /// and numbers are left out.
         var tags: [String: String] = [:]
         /// Lines or rings in tile units, y down.
         var parts: [[SIMD2<Int32>]] = []
@@ -28,7 +29,7 @@ nonisolated struct VectorTile: Sendable {
 
     /// nil for anything that isn't a whole, valid tile. No bytes = a tile
     /// with nothing in it.
-    init?(_ data: Data, layers wanted: Set<String>, tags: Set<String> = VectorTilePaths.tags) {
+    init?(_ data: Data, layers wanted: Set<String>) {
         let bytes = [UInt8](data)
         var tile = Reader(bytes, 0..<bytes.count)
         while let field = tile.next() {
@@ -39,13 +40,13 @@ nonisolated struct VectorTile: Sendable {
             }
             guard !scan.failed else { return nil }
             guard wanted.contains(name) else { continue }
-            guard let layer = Self.layer(bytes, body, tags: tags) else { return nil }
+            guard let layer = Self.layer(bytes, body) else { return nil }
             layers[name] = layer
         }
         guard !tile.failed else { return nil }
     }
 
-    private static func layer(_ bytes: [UInt8], _ range: Range<Int>, tags: Set<String>) -> Layer? {
+    private static func layer(_ bytes: [UInt8], _ range: Range<Int>) -> Layer? {
         var layer = Layer(), keys: [String] = [], values: [String?] = [], features: [Range<Int>] = []
         var r = Reader(bytes, range)
         while let f = r.next() {
@@ -68,7 +69,7 @@ nonisolated struct VectorTile: Sendable {
         }
         guard !r.failed else { return nil }
         layer.features.reserveCapacity(features.count)
-        let wanted = keys.map(tags.contains)
+        let wanted = keys.map(VectorTilePaths.tags.contains)
         for range in features {
             var feature = Feature(), r = Reader(bytes, range)
             while let f = r.next() {
