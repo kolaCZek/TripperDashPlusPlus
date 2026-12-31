@@ -95,7 +95,8 @@ struct VectorTileTests {
 }
 
 /// Rider's smaller night roads are grey and the big ones orange or yellow, so a
-/// line has to stand out from its own outline: that works on any road.
+/// line has to stand out from its own outline. The roads have dark outlines too,
+/// so an alternative must also be blue, not another grey.
 struct NightRouteLineTests {
     private func luminance(_ c: CGColor) throws -> Double {
         let parts = try #require(c.components)
@@ -114,6 +115,8 @@ struct NightRouteLineTests {
         let alternative = try luminance(night.alternativeLineColor)
         let alternativeCasing = try luminance(#require(night.alternativeCasingColor))
         #expect(contrast(alternative, alternativeCasing) > 4.5)
+        let rgb = try #require(night.alternativeLineColor.components)
+        #expect(rgb[2] - rgb[0] > 0.2)
         // The route casing is translucent: worst case on black ground.
         let ridden = try luminance(night.traveledLineColor), riddenCasing = try luminance(night.routeCasingColor)
         #expect(contrast(ridden, riddenCasing) > 4.5)

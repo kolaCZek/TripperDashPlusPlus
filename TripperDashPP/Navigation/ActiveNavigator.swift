@@ -397,7 +397,7 @@ final class ActiveNavigator {
     // MARK: - Route overview geometry (feat/nav-route-overview-map)
 
     /// Real GPS breadcrumb of where the rider has ACTUALLY been, thinned
-    /// to ~`breadcrumbMinSpacing` m spacing. Drives the grey "travelled"
+    /// to ~`breadcrumbMinSpacing` m spacing. Drives the "travelled"
     /// part of the navigation overview map. Held ACROSS reroutes (a
     /// reroute replaces the route *ahead*, never the past) so the
     /// travelled trace never vanishes when the blue line is swapped —
@@ -429,7 +429,7 @@ final class ActiveNavigator {
     /// The route still AHEAD of the rider, for the overview map: the
     /// current route sliced from the nearest segment onward, plus any
     /// subsequent plan legs. Cheap — slices the cached arrays, no
-    /// polyline materialisation. The grey breadcrumb + this blue line
+    /// polyline materialisation. The breadcrumb + this blue line
     /// together span the whole planned route start→finish.
     var routeAheadCoordinates: [CLLocationCoordinate2D] {
         legAheadCoordinates + subsequentLegsCoordsCache
@@ -1129,7 +1129,7 @@ final class ActiveNavigator {
     /// Recompute `currentAlternatives` = the NON-selected route options of
     /// the current leg (single-destination nav with a plan == nil leg has
     /// no options, so this clears). Resets the per-alt commit streaks and
-    /// notifies `onAlternativesChanged` so the dash re-renders the grey
+    /// notifies `onAlternativesChanged` so the dash re-renders the
     /// lines + ETA bubbles.
     private func refreshAlternatives() {
         var alts: [MKRoute] = []
@@ -1255,7 +1255,7 @@ final class ActiveNavigator {
         etaRefreshTask?.cancel()
         etaRefreshTask = nil
         // F3: drop any alternatives and notify so the dash clears the
-        // grey lines + ETA bubbles.
+        // lines + ETA bubbles.
         currentAlternatives = []
         altCommitStreak = [:]
         onAlternativesChanged?([])
@@ -1312,7 +1312,7 @@ final class ActiveNavigator {
         let previousCoordinate = self.currentCoordinate
         self.currentCoordinate = coord
         if let course = fix.usableCourse { travelCourse = (course, .now) }
-        // Record the travelled trace (thinned). Drives the grey
+        // Record the travelled trace (thinned). Drives the
         // "where you've been" line on the overview map; held across
         // reroutes so the progress bar keeps its history.
         appendBreadcrumb(coord)
@@ -1760,7 +1760,7 @@ final class ActiveNavigator {
         // in the hook instead — nothing to sync.
         if let plan, plan.legs.indices.contains(currentLegIndex) {
             plan.replaceLegRoute(legIndex: currentLegIndex, with: newRoute)
-            // The leg's other options went with it: drop their grey lines,
+            // The leg's other options went with it: drop their lines,
             // which still ran the abandoned way (after a removed stop: from it).
             refreshAlternatives()
         }

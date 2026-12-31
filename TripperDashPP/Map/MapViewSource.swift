@@ -152,16 +152,16 @@ final class MapViewSource: NSObject, FrameSource {
 
     /// Thinned GPS breadcrumb of where the rider has ACTUALLY ridden, pushed
     /// in by the nav pump from `ActiveNavigator.traveledCoordinates`. Drawn
-    /// as a grey (by night near-black) line over the full blue route (under `routeAheadCoords`) so the covered stretch reads as
-    /// "done" while the road ahead stays blue. Empty on a fresh ride / when
-    /// not navigating. On an out-and-back over the same road the blue route
-    /// still occupies that segment, so painting grey first and blue second
+    /// in `MapStyle.traveledLineColor` over the full blue route (under
+    /// `routeAheadCoords`) so the covered stretch reads as "done" while the
+    /// road ahead stays blue. Empty on a fresh ride / when not navigating. On an out-and-back over the same road the blue route
+    /// still occupies that segment, so painting this first and blue second
     /// lets the blue win the overlap (rider feedback, 8/2026).
     private var traveledCoords: [CLLocationCoordinate2D] = []
 
     /// Route still ahead of the rider (trimmed to current segment onward).
     /// Painted blue OVER the travelled line so an out-and-back's upcoming
-    /// retrace of an already-ridden segment reads blue, not grey. Empty when
+    /// retrace of an already-ridden segment reads blue, not "done". Empty when
     /// not navigating.
     private var routeAheadCoords: [CLLocationCoordinate2D] = []
 
@@ -1212,9 +1212,9 @@ nonisolated struct RiderGlide {
         return h < 0 ? h + 360 : h
     }
 
-    /// The travelled (grey) breadcrumb ending at the drawn rider. It can end
+    /// The travelled breadcrumb ending at the drawn rider. It can end
     /// at the latest real fix, up to a glide ahead of the rider: that point
-    /// becomes the rider, so no grey shows in front of him. Ending at the fix
+    /// becomes the rider, so none of it shows in front of him. Ending at the fix
     /// before (the navigator pushes at 1 Hz), that fix is a real vertex
     /// behind or near the rider: keep it and extend to the rider, so the grey
     /// doesn't cut the corner. Ending anywhere else, it's left alone.
@@ -2391,8 +2391,8 @@ nonisolated extension MapFrame {
                 }
 
                 // 4. Route AHEAD in blue, OVER the travelled line. On an
-                //    out-and-back the road ahead retraces an already-ridden (now
-                //    grey) segment; repainting the still-to-ride slice blue keeps
+                //    out-and-back the road ahead retraces an already-ridden
+                //    segment; repainting the still-to-ride slice blue keeps
                 //    it reading as "upcoming", not "done". No-op off an out-and-back
                 //    (ahead doesn't overlap travelled).
                 if routeAheadCoords.count > 1 {
@@ -3007,7 +3007,7 @@ nonisolated extension MapFrame {
     /// Centre of an alternative's ETA pill on its own line `pts` (screen px,
     /// `pts[0]` = the fork): the first spot `minPx`...`maxPx` along it, in
     /// `stepPx` steps, whose pill rect keeps `junctionClearance` off the fork
-    /// and `isFree` accepts. nil = none (no pill; the grey line stays).
+    /// and `isFree` accepts. nil = none (no pill; the line stays).
     nonisolated static func etaPillCenter(along pts: [CGPoint], size: CGSize,
                                           minPx: CGFloat, maxPx: CGFloat, stepPx: CGFloat,
                                           junctionClearance: CGFloat,
@@ -3269,7 +3269,7 @@ extension MapViewSource {
         trackBackLine = line
     }
 
-    /// Push the rider's travelled breadcrumb (grey "already ridden" line).
+    /// Push the rider's travelled breadcrumb (the "already ridden" line).
     /// Pass an empty array to clear (fresh ride / not navigating). Pushed
     /// each nav tick from `ActiveNavigator.traveledCoordinates`.
     func setTraveled(_ coords: [CLLocationCoordinate2D]) {
@@ -3279,9 +3279,9 @@ extension MapViewSource {
 
     /// Push the route still AHEAD of the rider (from `routeAheadCoordinates`,
     /// already trimmed to the current segment onward). Drawn in blue OVER the
-    /// grey travelled breadcrumb so that on an out-and-back — where the road
+    /// travelled breadcrumb so that on an out-and-back — where the road
     /// ahead retraces an already-ridden segment — the upcoming stretch reads
-    /// blue again, not "done" grey. Pass empty to clear (not navigating).
+    /// blue again, not "done". Pass empty to clear (not navigating).
     func setRouteAhead(_ coords: [CLLocationCoordinate2D]) {
         frameDirty = true
         routeAheadCoords = coords
@@ -4128,7 +4128,7 @@ nonisolated extension MapFrame {
             // Belt-and-braces: never draw a bubble for an alt whose line the
             // renderer skips (< 2 points). `pushAlternativeRenders` already
             // filters these at the source, but keeping the guards symmetric
-            // means a bubble can never orphan itself from its grey line
+            // means a bubble can never orphan itself from its line
             // regardless of how the render list was built.
             guard alt.coords.count > 1, alt.coords.indices.contains(alt.forkIndex) else { continue }
             if Self.forkPassed(alt.coords[alt.forkIndex],
