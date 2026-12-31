@@ -859,7 +859,7 @@ final class ActiveNavigator {
         // just set fresh above anyway.
         startEtaRefreshLoop()
         // F3: recompute this leg's alternatives (non-selected options) so
-        // the dash draws them grey and the rider can fork onto one.
+        // the dash draws them and the rider can fork onto one.
         refreshAlternatives()
     }
 

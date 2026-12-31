@@ -154,9 +154,10 @@ final class MapViewSource: NSObject, FrameSource {
     /// in by the nav pump from `ActiveNavigator.traveledCoordinates`. Drawn
     /// in `MapStyle.traveledLineColor` over the full blue route (under
     /// `routeAheadCoords`) so the covered stretch reads as "done" while the
-    /// road ahead stays blue. Empty on a fresh ride / when not navigating. On an out-and-back over the same road the blue route
-    /// still occupies that segment, so painting this first and blue second
-    /// lets the blue win the overlap (rider feedback, 8/2026).
+    /// road ahead stays blue. Empty on a fresh ride / when not navigating. On
+    /// an out-and-back over the same road the blue route still occupies that
+    /// segment, so painting this first and blue second lets the blue win the
+    /// overlap (rider feedback, 8/2026).
     private var traveledCoords: [CLLocationCoordinate2D] = []
 
     /// Route still ahead of the rider (trimmed to current segment onward).
@@ -1216,7 +1217,7 @@ nonisolated struct RiderGlide {
     /// at the latest real fix, up to a glide ahead of the rider: that point
     /// becomes the rider, so none of it shows in front of him. Ending at the fix
     /// before (the navigator pushes at 1 Hz), that fix is a real vertex
-    /// behind or near the rider: keep it and extend to the rider, so the grey
+    /// behind or near the rider: keep it and extend to the rider, so the line
     /// doesn't cut the corner. Ending anywhere else, it's left alone.
     static func breadcrumb(_ coords: [CLLocationCoordinate2D], endingAt shown: CLLocationCoordinate2D,
                            last: CLLocationCoordinate2D?, previous: CLLocationCoordinate2D?) -> [CLLocationCoordinate2D] {
