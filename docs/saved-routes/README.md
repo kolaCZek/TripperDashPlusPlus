@@ -47,7 +47,7 @@ and at the bike just open Saved routes → **Start navigation**.
   first point is skipped if you're already within 300 m of it — a loop
   planned at home and started at home just rides the loop.
 - Only the points are stored, not the computed roads: legs are recomputed
-  on start (fresh traffic). A grey alternative you picked is not kept —
+  on start (fresh traffic). An alternative you picked is not kept —
   add a via stop to pin a specific road.
 - Tapping the bookmark asks for a name (**Cancel** / **Save**),
   prefilled with `First stop → Last stop` (or the destination for a

@@ -260,21 +260,30 @@ nonisolated struct MapStyle: Hashable, Sendable {
     /// already ridden — drawn over the blue active route (under the blue
     /// route-ahead) so covered road reads as "done". A desaturated grey, distinct from the (bluer)
     /// alternative-line grey and clearly recessive vs the blue ahead.
-    /// Slightly lighter on Dark for legibility over the recolour.
+    /// Near-black on Dark, inside the white casing: Rider's night roads are
+    /// grey themselves, a grey line melts into them.
     var traveledLineColor: CGColor {
         switch palette {
         case .light: return CGColor(red: 0.55, green: 0.55, blue: 0.57, alpha: 0.85)
-        case .dark:  return CGColor(red: 0.50, green: 0.52, blue: 0.55, alpha: 0.85)
+        case .dark:  return CGColor(red: 0.15, green: 0.19, blue: 0.24, alpha: 1)
         }
     }
 
     /// Colour of an ALTERNATIVE (not-currently-navigated) route line,
-    /// drawn thin + grey so it's visibly secondary to the blue active
-    /// route. Slightly lighter on Dark for legibility over the recolour.
+    /// drawn thin so it's visibly secondary to the blue active route: grey
+    /// on Light, pale blue on Dark (see `traveledLineColor` for why not grey).
     var alternativeLineColor: CGColor {
         switch palette {
         case .light: return CGColor(red: 0.45, green: 0.47, blue: 0.50, alpha: 0.85)
-        case .dark:  return CGColor(red: 0.62, green: 0.65, blue: 0.70, alpha: 0.85)
+        case .dark:  return CGColor(red: 0.61, green: 0.82, blue: 1.0, alpha: 1)
+        }
+    }
+
+    /// Outline under an alternative line; nil = none, grey on Light needs none.
+    var alternativeCasingColor: CGColor? {
+        switch palette {
+        case .light: return nil
+        case .dark:  return CGColor(red: 0.02, green: 0.03, blue: 0.04, alpha: 1)
         }
     }
 

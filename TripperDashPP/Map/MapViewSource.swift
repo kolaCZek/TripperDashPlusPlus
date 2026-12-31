@@ -152,7 +152,7 @@ final class MapViewSource: NSObject, FrameSource {
 
     /// Thinned GPS breadcrumb of where the rider has ACTUALLY ridden, pushed
     /// in by the nav pump from `ActiveNavigator.traveledCoordinates`. Drawn
-    /// as a grey line over the full blue route (under `routeAheadCoords`) so the covered stretch reads as
+    /// as a grey (by night near-black) line over the full blue route (under `routeAheadCoords`) so the covered stretch reads as
     /// "done" while the road ahead stays blue. Empty on a fresh ride / when
     /// not navigating. On an out-and-back over the same road the blue route
     /// still occupies that segment, so painting grey first and blue second
@@ -2295,7 +2295,7 @@ nonisolated extension MapFrame {
             // the geographic centre of the rendered image).
             drawImageUIKit(cg, in: tileRect(tile, rider: riderCoord), ctx: ctx)
 
-            // Alternative routes (thin grey), drawn BEFORE the active blue
+            // Alternative routes (thin), drawn BEFORE the active blue
             // line so the active route always sits on top. Same Y-DOWN
             // projection as the active line below. The ETA bubbles are drawn
             // separately, upright, after restoreGState (see below).
@@ -2307,25 +2307,26 @@ nonisolated extension MapFrame {
                 }
                 ctx.setLineCap(.round)
                 ctx.setLineJoin(.round)
-                ctx.setStrokeColor(currentStyle.alternativeLineColor)
                 // Slightly thinner than the active route so it reads secondary.
                 // Divide by drawZoom (= currentZoom × layerScale) — the stroke
                 // is inside the layer-compensated scale, so using currentZoom
                 // alone would make the line layerScale× too thick on the coarse
                 // layer (a 4× blue blob) and too thin on fine.
-                ctx.setLineWidth((routeLineScreenPx - 1.5) / drawZoom)
-                for alt in alternativeRoutes {
-                    guard alt.coords.count > 1 else { continue }
+                let altW = (routeLineScreenPx - 1.5) / drawZoom
+                let paths = alternativeRoutes.filter { $0.coords.count > 1 }.map { alt in
                     let ap = CGMutablePath()
-                    var firstA = true
-                    for c in alt.coords {
-                        let pt = projAlt(c)
-                        if firstA { ap.move(to: pt); firstA = false }
-                        else { ap.addLine(to: pt) }
-                    }
-                    ctx.addPath(ap)
-                    ctx.strokePath()
+                    ap.addLines(between: alt.coords.map(projAlt))
+                    return ap
                 }
+                // All outlines first, so none crosses another line's fill.
+                if let casing = currentStyle.alternativeCasingColor {
+                    ctx.setStrokeColor(casing)
+                    ctx.setLineWidth(altW + routeCasingScreenPx / drawZoom)
+                    for ap in paths { ctx.addPath(ap); ctx.strokePath() }
+                }
+                ctx.setStrokeColor(currentStyle.alternativeLineColor)
+                ctx.setLineWidth(altW)
+                for ap in paths { ctx.addPath(ap); ctx.strokePath() }
             }
 
             // Draw the route polyline in the same Y-DOWN coordinate space.
@@ -2361,7 +2362,13 @@ nonisolated extension MapFrame {
                 // 1. Casing UNDER the line — dark on Light, white on Dark —
                 //    so the blue route pops against busy map content (rider
                 //    feedback 2026-08). ~4 px wider on screen than the fill.
+                //    On Dark also under ridden road that is off the route
+                //    (after a reroute), where the near-black line needs it.
+                //    One stroke for both: the casing is translucent.
                 ctx.addPath(path)
+                if currentStyle.palette == .dark, traveledCoords.count > 1 {
+                    ctx.addLines(between: traveledCoords.map(project))
+                }
                 ctx.setStrokeColor(currentStyle.routeCasingColor)
                 ctx.setLineWidth(lineW + routeCasingScreenPx / drawZoom)
                 ctx.strokePath()
@@ -2371,8 +2378,8 @@ nonisolated extension MapFrame {
                 ctx.setLineWidth(lineW)
                 ctx.strokePath()
 
-                // 3. Travelled breadcrumb (grey "already ridden") OVER the blue —
-                //    progress-bar look: the covered stretch reads "done" in grey,
+                // 3. Travelled breadcrumb ("already ridden") OVER the blue —
+                //    progress-bar look: the covered stretch reads "done",
                 //    the road ahead stays blue. Blue route-ahead is repainted on
                 //    top next (step 4) so an out-and-back's upcoming retrace wins
                 //    back the blue. Same Y-DOWN projection + width as the fill.
@@ -3287,7 +3294,7 @@ extension MapViewSource {
         routeAheadCoords = coords
     }
 
-    /// Push the alternative routes for the current leg (thin grey lines +
+    /// Push the alternative routes for the current leg (thin lines +
     /// ETA-delta bubbles). Pass an empty array to clear (no alternatives,
     /// or the feature is off). Called from MapPickerView / AppStatus as the
     /// active leg's alternatives change.
