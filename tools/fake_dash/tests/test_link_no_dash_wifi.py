@@ -110,6 +110,8 @@ def test_rx_silence_stops_the_heartbeat() -> None:
     assert check < run.index("try? await Task.sleep")
     # The measurement-only minute log it replaced is gone.
     assert "RX cadence" not in _inbound()
+    # The dash repeats its status values all the time: a line only for news.
+    assert "} else if news.contains(seg) {" in _inbound()
 
 
 def test_heartbeat_tolerates_transient_send_errors_only() -> None:

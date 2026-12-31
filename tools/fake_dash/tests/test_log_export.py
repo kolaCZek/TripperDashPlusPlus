@@ -62,7 +62,7 @@ def test_export_shares_the_log_file_and_only_for_testers():
     # Deleted only once it was really sent: a cancelled share keeps it.
     assert "if sent { LogFile.shared.clearExported() }" in section
     assert src.count("clearExported()") == 1
-    assert "{ _, sent, _, _ in done(sent) }" in decl_body(src, "private struct ShareSheet: UIViewControllerRepresentable")
+    assert "{ type, sent, _, _ in done(sent && type != .copyToPasteboard) }" in decl_body(src, "private struct ShareSheet: UIViewControllerRepresentable")
     assert ".disabled(isPreparing)" in section
     assert "try? LogFile.shared.export()" in decl_body(section, "@concurrent nonisolated private static func writeLog(")
 

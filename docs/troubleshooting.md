@@ -1,6 +1,6 @@
 # Reading the ride log
 
-- **Dash picture froze / jumped on a ride** → export the log from a Debug or TestFlight build (Settings → Export log, above About; App Store builds don't show it). Each stage logs one line when it **resumes** after a pause over its threshold: the line's time is the END of the gap and N is how long it lasted (`rtp gap … (at stop)` covers a stream that never recovered). The dash's own status values (`RX seg`) are logged only when they change: quiet lines there are not a pause, `dash rx gap` is.
+- **Dash picture froze / jumped on a ride** → export the log from a Debug or TestFlight build (Settings → Export log, above About; App Store builds don't show it). Each stage logs one line when it **resumes** after a pause over its threshold: the line's time is the END of the gap and N is how long it lasted (`rtp gap … (at stop)` and `dash rx gap … (at stop)` cover a stream or a dash that never recovered). The dash's own status values (`RX seg`) are logged only when they change: quiet lines there are not a pause, `dash rx gap` is.
   - `fix gap` (> 1.5 s): GPS, `LocationService`.
   - `render stall` (> 500 ms): render loop / main actor, `MapViewSource`.
   - `render produced no frame`: a tick ran but rendered nothing; any `rtp gap` then is the renderer's.

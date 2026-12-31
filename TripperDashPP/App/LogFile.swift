@@ -116,14 +116,15 @@ nonisolated final class LogFile: @unchecked Sendable {
         try queue.sync {
             let stamp = DateFormatter()
             stamp.locale = time.locale
-            stamp.dateFormat = "yyyy-MM-dd-HHmm"
+            stamp.dateFormat = "yyyy-MM-dd-HHmmss"
             let url = FileManager.default.temporaryDirectory
                 .appending(path: "TripperDashPP-log-\(stamp.string(from: Date())).txt")
-            let now = try? Data(contentsOf: current)
-            let kept = [try? Data(contentsOf: older), now].compactMap { $0 }
-            guard !kept.isEmpty else { throw CocoaError(.fileNoSuchFile) }
-            try Data(kept.joined()).write(to: url, options: .atomic)
-            exported = now?.count ?? 0
+            // Unreadable = no export: `clearExported` would delete what isn't in it.
+            let kept = try [older, current].filter { FileManager.default.fileExists(atPath: $0.path) }
+                .map { ($0, try Data(contentsOf: $0)) }
+            guard let last = kept.last else { throw CocoaError(.fileNoSuchFile) }
+            try Data(kept.map(\.1).joined()).write(to: url, options: .atomic)
+            exported = last.0 == current ? last.1.count : 0
             return url
         }
     }
@@ -133,9 +134,9 @@ nonisolated final class LogFile: @unchecked Sendable {
         queue.async { [self] in
             // nil too when the file was full in the meantime: then the old
             // lines just go out once more.
-            guard let sent = exported else { return }
+            guard !stopped, let sent = exported, let all = try? Data(contentsOf: current) else { return }
             exported = nil
-            let newer = ((try? Data(contentsOf: current)) ?? Data()).dropFirst(sent)
+            let newer = all.dropFirst(sent)
             try? handle?.close()
             handle = nil
             try? FileManager.default.removeItem(at: older)

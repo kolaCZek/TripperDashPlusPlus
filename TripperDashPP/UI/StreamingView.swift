@@ -812,7 +812,8 @@ private struct ShareSheet: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        sheet.completionWithItemsHandler = { _, sent, _, _ in done(sent) }
+        // On the clipboard it isn't sent yet.
+        sheet.completionWithItemsHandler = { type, sent, _, _ in done(sent && type != .copyToPasteboard) }
         return sheet
     }
 

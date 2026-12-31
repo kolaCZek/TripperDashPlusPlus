@@ -290,6 +290,11 @@ actor DashSocket {
     func cancel() {
         guard let src = readSource else { return }
         readSource = nil
+        // A quiet spell that never ended is only visible here.
+        let rxGap = secondsSinceLastRx()
+        if rxDatagramCount > 1, rxGap > 2 * K1G.heartbeatInterval {
+            log.notice("dash rx gap \(Int(rxGap * 1000), privacy: .public) ms (at stop)")
+        }
         // Invalidate `fd` now, not in didCancel(): the cancel handler closes
         // the descriptor asynchronously on ioQueue, and until then `send` /
         // a queued drain would still pass `fd >= 0` on a closed (or already

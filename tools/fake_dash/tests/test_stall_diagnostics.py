@@ -89,7 +89,8 @@ def test_rtp_gap_logged_per_frame():
 
 def test_dash_rx_gap_logged_on_receive():
     src = _src("Tripper/DashSocket.swift")
-    assert 'log.notice("dash rx gap' in src
+    assert src.count('log.notice("dash rx gap') == 2
+    assert "ms (at stop)" in decl_body(src, "func cancel()")   # one that never ended
     assert "rxGap > 2 * K1G.heartbeatInterval" in src
     # Not on the first datagram: socket creation → first RX is the handshake.
     assert "rxDatagramCount > 1, rxGap" in src
