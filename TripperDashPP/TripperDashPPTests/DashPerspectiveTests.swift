@@ -186,7 +186,8 @@ struct DashPerspectiveTests {
     /// `MapSheet` is found again by its image: a new one each time would be
     /// decoded on every frame.
     @Test func aDecodedTileKeepsItsImage() throws {
-        let png = try #require(UIImage(cgImage: try #require(bitmap(8, 8, noise).makeImage())).pngData())
+        let made = try #require(bitmap(8, 8, noise).makeImage())
+        let png = try #require(UIImage(cgImage: made).pngData())
         let image = try #require(UIImage(data: png))
         #expect(image.cgImage === image.cgImage)
     }
