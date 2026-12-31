@@ -94,8 +94,8 @@ struct VectorTileTests {
     }
 }
 
-/// Night roads come in every shade of grey, so a line on them has to stand out
-/// from its own outline: that works on any road.
+/// Rider's smaller night roads are grey and the big ones orange or yellow, so a
+/// line has to stand out from its own outline: that works on any road.
 struct NightRouteLineTests {
     private func luminance(_ c: CGColor) throws -> Double {
         let parts = try #require(c.components)

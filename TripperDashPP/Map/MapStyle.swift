@@ -258,10 +258,11 @@ nonisolated struct MapStyle: Hashable, Sendable {
 
     /// Colour of the TRAVELLED breadcrumb — the stretch the rider has
     /// already ridden — drawn over the blue active route (under the blue
-    /// route-ahead) so covered road reads as "done". A desaturated grey, distinct from the (bluer)
-    /// alternative-line grey and clearly recessive vs the blue ahead.
-    /// Near-black on Dark, inside the white casing: Rider's night roads are
-    /// grey themselves, a grey line melts into them.
+    /// route-ahead) so covered road reads as "done".
+    /// On Light a desaturated grey, distinct from the (bluer) alternative-line
+    /// grey and clearly recessive vs the blue ahead. Near-black on Dark, inside
+    /// the white casing: Rider's smaller night roads are grey themselves, a
+    /// grey line melts into them.
     var traveledLineColor: CGColor {
         switch palette {
         case .light: return CGColor(red: 0.55, green: 0.55, blue: 0.57, alpha: 0.85)

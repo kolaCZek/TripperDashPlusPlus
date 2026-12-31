@@ -160,12 +160,12 @@ final class MapViewSource: NSObject, FrameSource {
     private var traveledCoords: [CLLocationCoordinate2D] = []
 
     /// Route still ahead of the rider (trimmed to current segment onward).
-    /// Painted blue OVER the grey travelled line so an out-and-back's upcoming
+    /// Painted blue OVER the travelled line so an out-and-back's upcoming
     /// retrace of an already-ridden segment reads blue, not grey. Empty when
     /// not navigating.
     private var routeAheadCoords: [CLLocationCoordinate2D] = []
 
-    /// Alternative routes for the CURRENT leg, drawn thin/grey with an
+    /// Alternative routes for the CURRENT leg, drawn thin with an
     /// ETA-delta bubble ("+5 min" / "similar"). The rider physically
     /// turning onto one of these makes ActiveNavigator swap to it (see
     /// `ActiveNavigator.maybeSwitchToAlternative`). Empty when there are no alternatives or
@@ -2365,10 +2365,10 @@ nonisolated extension MapFrame {
                 //    On Dark also under ridden road that is off the route
                 //    (after a reroute), where the near-black line needs it.
                 //    One stroke for both: the casing is translucent.
+                let ridden = CGMutablePath()
+                if traveledCoords.count > 1 { ridden.addLines(between: traveledCoords.map(project)) }
                 ctx.addPath(path)
-                if currentStyle.palette == .dark, traveledCoords.count > 1 {
-                    ctx.addLines(between: traveledCoords.map(project))
-                }
+                if currentStyle.palette == .dark { ctx.addPath(ridden) }
                 ctx.setStrokeColor(currentStyle.routeCasingColor)
                 ctx.setLineWidth(lineW + routeCasingScreenPx / drawZoom)
                 ctx.strokePath()
@@ -2383,21 +2383,14 @@ nonisolated extension MapFrame {
                 //    the road ahead stays blue. Blue route-ahead is repainted on
                 //    top next (step 4) so an out-and-back's upcoming retrace wins
                 //    back the blue. Same Y-DOWN projection + width as the fill.
-                if traveledCoords.count > 1 {
-                    let tp = CGMutablePath()
-                    var firstT = true
-                    for c in traveledCoords {
-                        let pt = project(c)
-                        if firstT { tp.move(to: pt); firstT = false }
-                        else { tp.addLine(to: pt) }
-                    }
-                    ctx.addPath(tp)
+                if !ridden.isEmpty {
+                    ctx.addPath(ridden)
                     ctx.setStrokeColor(currentStyle.traveledLineColor)
                     ctx.setLineWidth(lineW)
                     ctx.strokePath()
                 }
 
-                // 4. Route AHEAD in blue, OVER the grey travelled line. On an
+                // 4. Route AHEAD in blue, OVER the travelled line. On an
                 //    out-and-back the road ahead retraces an already-ridden (now
                 //    grey) segment; repainting the still-to-ride slice blue keeps
                 //    it reading as "upcoming", not "done". No-op off an out-and-back
@@ -4108,7 +4101,7 @@ nonisolated extension MapFrame {
     // MARK: Alternative-route ETA bubbles
 
     /// Draw an ETA-delta bubble ("+5 min" / "similar") for each alternative
-    /// route ON its own grey line, `etaPillMinPx`+ past the fork, so it never
+    /// route ON its own line, `etaPillMinPx`+ past the fork, so it never
     /// covers the junction it labels. Upright and constant-size in the flat
     /// outer ctx — same hand-rolled projection as `drawSpeedCameras`. Prefers
     /// a spot on the glass, off the puck, the turn card and the other bubble;
