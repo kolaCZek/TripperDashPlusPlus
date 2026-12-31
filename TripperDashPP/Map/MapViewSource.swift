@@ -356,6 +356,7 @@ final class MapViewSource: NSObject, FrameSource {
     private var lastRenderAt: CFTimeInterval = 0
     private static let frameMaxAge: CFTimeInterval = 1
     private var renderSumMs = 0, renderMaxMs = 0, renderedFrames = 0, reusedFrames = 0
+    private var stageSums = RenderStages()
     /// Longest main-actor share of a rendered tick (snapshot + apply), µs.
     private var mainMaxUs = 0
     /// Most a tick started after its slot on the 1/targetFps grid, ms.
@@ -582,7 +583,7 @@ final class MapViewSource: NSObject, FrameSource {
         self.lastBuffer = nil
         self.frameDirty = true
         self.renderSumMs = 0; self.renderMaxMs = 0; self.renderedFrames = 0; self.reusedFrames = 0; self.mainMaxUs = 0
-        self.tickLateMaxMs = 0; self.slotsSkipped = 0
+        self.tickLateMaxMs = 0; self.slotsSkipped = 0; self.stageSums = RenderStages()
         self.streamStartMediaTime = CACurrentMediaTime()
         preparePool()
         subscribeLocation()
@@ -1479,9 +1480,9 @@ extension MapViewSource {
             // the pre-change buffer.
             if let rendered { lastBuffer = rendered; lastInputs = inputs; lastRenderAt = now } else { frameDirty = true }
             let renderMs = frame.renderMs
-            if rendered != nil { renderSumMs += renderMs; renderMaxMs = max(renderMaxMs, renderMs); renderedFrames += 1 }
+            if rendered != nil { renderSumMs += renderMs; renderMaxMs = max(renderMaxMs, renderMs); renderedFrames += 1; stageSums.add(frame.stages) }
             if renderMs > 1000 / targetFps {   // over its slot: the dash drops below targetFps
-                log.notice("render \(renderMs, privacy: .public) ms (3D=\(frame.activeGround != nil, privacy: .public), \(self.drawnSource, privacy: .public)\(frame.renderStages, privacy: .public), \(Self.buildConfig, privacy: .public))")
+                log.notice("render \(renderMs, privacy: .public) ms (3D=\(frame.activeGround != nil, privacy: .public), \(self.drawnSource, privacy: .public), \(frame.stages.average(over: 1), privacy: .public), \(Self.buildConfig, privacy: .public))")
             }
         }
         guard let buffer = rendered else {
@@ -1534,8 +1535,9 @@ extension MapViewSource {
         let battery = Int((UIDevice.current.batteryLevel * 100).rounded())
         let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
         let thermal = ProcessInfo.processInfo.thermalState.rawValue
-        log.info("frame tick #\(self.frameIndex, privacy: .public) (appState=\(state, privacy: .public)), render avg \(self.renderSumMs / max(1, self.renderedFrames), privacy: .public) max \(self.renderMaxMs, privacy: .public) ms, reused \(self.reusedFrames, privacy: .public)/\(frames, privacy: .public), main max \(self.mainMaxUs, privacy: .public) µs, tick late max \(self.tickLateMaxMs, privacy: .public) ms, skipped \(self.slotsSkipped, privacy: .public), battery \(battery, privacy: .public)%\(charging ? " charging" : "", privacy: .public), thermal \(thermal, privacy: .public) (\(Self.buildConfig, privacy: .public))")
+        log.info("frame tick #\(self.frameIndex, privacy: .public) (appState=\(state, privacy: .public)), render avg \(self.renderSumMs / max(1, self.renderedFrames), privacy: .public) max \(self.renderMaxMs, privacy: .public) ms (\(self.stageSums.average(over: self.renderedFrames), privacy: .public)), reused \(self.reusedFrames, privacy: .public)/\(frames, privacy: .public), main max \(self.mainMaxUs, privacy: .public) µs, tick late max \(self.tickLateMaxMs, privacy: .public) ms, skipped \(self.slotsSkipped, privacy: .public), battery \(battery, privacy: .public)%\(charging ? " charging" : "", privacy: .public), thermal \(thermal, privacy: .public) (\(Self.buildConfig, privacy: .public))")
         renderSumMs = 0; renderMaxMs = 0; renderedFrames = 0; reusedFrames = 0; mainMaxUs = 0; tickLateMaxMs = 0; slotsSkipped = 0
+        stageSums = RenderStages()
     }
 
     /// Everything this frame's draw code reads, copied on the main actor:
@@ -1636,6 +1638,27 @@ nonisolated final class RenderScratch: @unchecked Sendable {
     var movedLabels: Set<MapLabel> = []
 }
 
+/// Where the render time of a frame went, in seconds, for the logs. What is
+/// missing to the whole is what is drawn on the finished map: names, markers,
+/// pills. `lines`, `warp` and `sky` are measured on the tilted map only.
+nonisolated struct RenderStages: Sendable {
+    /// The map bitmaps, turned and scaled into place.
+    var tiles = 0.0
+    /// The rest of the flat ground: clearing it, the route lines, the puck.
+    var lines = 0.0
+    var warp = 0.0
+    var sky = 0.0
+
+    mutating func add(_ other: RenderStages) {
+        tiles += other.tiles; lines += other.lines; warp += other.warp; sky += other.sky
+    }
+
+    func average(over frames: Int) -> String {
+        let ms = { (sum: Double) in Int((sum * 1000 / Double(max(1, frames))).rounded()) }
+        return "tiles \(ms(tiles)) lines \(ms(lines)) warp \(ms(warp)) sky \(ms(sky))"
+    }
+}
+
 /// One dash frame: a copy of everything the draw code reads, taken on the
 /// main actor (`MapViewSource.makeFrame`), rendered on `MapViewSource.queue`
 /// (`render()`) and read back on the main actor (`MapViewSource.apply`).
@@ -1718,9 +1741,8 @@ nonisolated final class MapFrame: @unchecked Sendable {
     var positionFallbackNear: CLLocationCoordinate2D?
     var positionCacheRequests: [(zoom: Int, rider: CLLocationCoordinate2D)] = []
 
-    /// Where the last 3D frame's time went, for the slow-render log.
     private var renderStartedAt: CFTimeInterval = 0
-    var renderStages = ""
+    var stages = RenderStages()
     fileprivate func noteSource(_ source: String) {
         guard source != drawnSource else { return }
         drawnSource = source
@@ -1916,7 +1938,6 @@ nonisolated final class MapFrame: @unchecked Sendable {
 nonisolated extension MapFrame {
     private func renderMapViewToPixelBuffer() -> CVPixelBuffer? {
         renderStartedAt = CACurrentMediaTime()
-        renderStages = ""
         guard let pool = pixelBufferPool else { return nil }
         var pb: CVPixelBuffer?
         let r = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb)
@@ -2271,6 +2292,7 @@ nonisolated extension MapFrame {
             // direction to the TOP of the frame we rotate the map CCW by
             // `heading` degrees → pass -heading.
             ctx.rotate(by: -lastHeading * .pi / 180)
+            let tilesAt = CACurrentMediaTime()
             // 3D: the coarser layers first, each at its own scale, so the far
             // tilted view has map under it where the main tile ends.
             for (under, underImage) in underlays {
@@ -2295,6 +2317,7 @@ nonisolated extension MapFrame {
             // user's position. Use `tile.center` (the requested centre — and
             // the geographic centre of the rendered image).
             drawImageUIKit(cg, in: tileRect(tile, rider: riderCoord), ctx: ctx)
+            stages.tiles = CACurrentMediaTime() - tilesAt
 
             // Alternative routes (thin), drawn BEFORE the active blue
             // line so the active route always sits on top. Same Y-DOWN
@@ -5125,8 +5148,9 @@ nonisolated extension MapFrame {
         let sky = currentStyle.skyColors
         p.applySky(frame: dst.assumingMemoryBound(to: UInt8.self), bytesPerRow: ctx.bytesPerRow,
                    top: sky.top, horizon: sky.horizon, scratch: &scratch.skyScratch)
-        let ms = { (a: CFTimeInterval, b: CFTimeInterval) in Int((b - a) * 1000) }
-        renderStages = ", ground \(ms(renderStartedAt, t0)) warp \(ms(t0, t1)) sky \(ms(t1, CACurrentMediaTime())) ms"
+        stages.lines = t0 - renderStartedAt - stages.tiles
+        stages.warp = t1 - t0
+        stages.sky = CACurrentMediaTime() - t1
     }
 
     /// The tilt this frame aims for before the coverage cap: the zoom curve,

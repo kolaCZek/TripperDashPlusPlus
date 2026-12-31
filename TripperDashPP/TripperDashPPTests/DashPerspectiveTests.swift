@@ -255,3 +255,13 @@ struct DashPerspectiveTests {
         #expect(DashPerspective.covers(rect: base, scale: 0.8, headingDegrees: 0, points: footprint(cam(0))))
     }
 }
+
+struct RenderStagesTests {
+    @Test func averagesInMilliseconds() {
+        var sum = RenderStages()
+        sum.add(RenderStages(tiles: 0.030, lines: 0.004, warp: 0.010, sky: 0.001))
+        sum.add(RenderStages(tiles: 0.020, lines: 0.002, warp: 0.006, sky: 0.0012))
+        #expect(sum.average(over: 2) == "tiles 25 lines 3 warp 8 sky 1")
+        #expect(RenderStages().average(over: 0) == "tiles 0 lines 0 warp 0 sky 0")
+    }
+}

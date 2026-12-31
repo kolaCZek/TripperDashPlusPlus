@@ -322,9 +322,10 @@ actor OSMTileFetcher {
     }
 
     /// A web page served with a 200 (a parked domain) is not a tile.
-    private nonisolated static func isTile(_ data: Data, _ style: MapStyle) -> Bool {
-        // A vector tile we can't read would stay on the disk as a hole.
-        style.look == .rider ? VectorTile(data, layers: VectorTilePaths.layers) != nil : data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+    private nonisolated static func isTile(_ data: Data, _ style: MapStyle, z: Int, x: Int, y: Int) -> Bool {
+        // A vector tile we can't read would stay on the disk as a hole. One we
+        // can is kept, so that drawing it doesn't read it again.
+        style.look == .rider ? VectorTilePaths.load(z: z, x: x, y: y, data: data) != nil : data.starts(with: [0x89, 0x50, 0x4E, 0x47])
     }
 
     /// Whether the server gives out this tile right now: one request, past
@@ -334,7 +335,7 @@ actor OSMTileFetcher {
         let url = tileURL(style: style, z: z, x: x, y: y)
         if loader == nil { session.configuration.urlCache?.removeCachedResponse(for: URLRequest(url: url)) }
         guard let (data, response) = try? await load(url),
-              (response as? HTTPURLResponse)?.statusCode == 200, Self.isTile(data, style) else { return false }
+              (response as? HTTPURLResponse)?.statusCode == 200, Self.isTile(data, style, z: z, x: x, y: y) else { return false }
         failedInARow = 0
         offline = false
         return true
@@ -404,7 +405,7 @@ actor OSMTileFetcher {
                 let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) }.map { TimeInterval($0) }
                 switch http.statusCode {
                 case 200:
-                    guard Self.isTile(data, style) else { throw OSMTileFetchError.http(status: 200) }
+                    guard Self.isTile(data, style, z: z, x: x, y: y) else { throw OSMTileFetchError.http(status: 200) }
                     log.debug("OSM fetch OK \(key, privacy: .public) (\(data.count, privacy: .public) B, attempt \(attempt, privacy: .public))")
                     served += 1
                     erroredKey = nil
