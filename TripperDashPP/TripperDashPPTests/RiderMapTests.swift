@@ -94,6 +94,35 @@ struct VectorTileTests {
     }
 }
 
+/// Rider's smaller night roads are grey and the big ones orange or yellow, so a
+/// line has to stand out from its own outline. The roads have dark outlines too,
+/// so an alternative must also be blue, not another grey.
+struct NightRouteLineTests {
+    private func luminance(_ c: CGColor) throws -> Double {
+        let parts = try #require(c.components)
+        try #require(parts.count == 4)
+        let rgb = parts.prefix(3).map { v -> Double in
+            let mixed = Double(v) * Double(parts[3])   // on black
+            return mixed <= 0.03928 ? mixed / 12.92 : pow((mixed + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    }
+
+    private func contrast(_ a: Double, _ b: Double) -> Double { (max(a, b) + 0.05) / (min(a, b) + 0.05) }
+
+    @Test func linesStandOutFromTheirOutline() throws {
+        let night = MapStyle(palette: .dark, look: .rider)
+        let alternative = try luminance(night.alternativeLineColor)
+        let alternativeCasing = try luminance(#require(night.alternativeCasingColor))
+        #expect(contrast(alternative, alternativeCasing) > 4.5)
+        let rgb = try #require(night.alternativeLineColor.components)
+        #expect(rgb[2] - rgb[0] > 0.2)
+        // The route casing is translucent: worst case on black ground.
+        let ridden = try luminance(night.traveledLineColor), riddenCasing = try luminance(night.routeCasingColor)
+        #expect(contrast(ridden, riddenCasing) > 4.5)
+    }
+}
+
 struct VectorMapPainterTests {
     /// 256 px of `draw` on `background`, as RGB at a point.
     private func bitmap(_ background: CGColor, _ draw: (CGContext) -> Void = { _ in }) throws -> (Int, Int) -> Int {

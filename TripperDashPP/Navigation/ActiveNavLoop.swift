@@ -560,12 +560,12 @@ final class ActiveNavLoop {
             is24Hour: settings.is24Hour
         )
 
-        // 2a-pre. Travelled breadcrumb → grey "already ridden" line under the
-        //     blue route. Pushed every tick (cheap array handoff); the
-        //     renderer paints it before the active route so the road ahead
+        // 2a-pre. Travelled breadcrumb → "already ridden" line under the
+        //     blue route ahead. Pushed every tick (cheap array handoff); the
+        //     renderer paints it before the route ahead so that one
         //     stays blue even on an out-and-back over the same segment.
         mapSource?.setTraveled(nav.traveledCoordinates)
-        // Route ahead → repaint blue over grey on out-and-back retraces.
+        // Route ahead → repaint blue over ridden road on out-and-back retraces.
         mapSource?.setRouteAhead(nav.routeAheadCoordinates)
 
         // 2a. Ride progress bar (feat/route-progress-bar). Push the trip

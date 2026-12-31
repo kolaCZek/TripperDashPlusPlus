@@ -1660,7 +1660,7 @@ struct MapPickerView: View {
         }
         // F3: whenever the navigator's alternatives change (leg swap,
         // auto-switch, reroute, clear) rebuild the render models and push
-        // them into the dash — thin grey lines + ETA-delta bubbles.
+        // them into the dash — thin lines + ETA-delta bubbles.
         status.activeNavigator.onAlternativesChanged = { [weak status] alts in
             guard status != nil else { return }
             self.pushAlternativeRenders(alts)
