@@ -158,6 +158,19 @@ struct DashPerspectiveTests {
         #expect(at(112, 234) == untouched && at(413, 234) == untouched)
     }
 
+    @Test func brokenGeometryDrawsNothing() throws {
+        let sheet = try layer(16, riderAt: 8, 8, noise).sheet
+        let sound = CGRect(x: -8, y: -8, width: 16, height: 16)
+        let broken = CGRect(x: CGFloat.nan, y: 0, width: 16, height: 16)
+        let cases: [(CGRect, CGFloat, Double)] = [(sound, 0, 0), (sound, CGFloat.nan, 0), (sound, CGFloat.infinity, 0),
+                                                  (sound, 1, Double.nan), (broken, 1, 0)]
+        for (rect, scale, heading) in cases {
+            let at = picture { cam(55).drawMap([.init(sheet: sheet, rect: rect, scale: scale)], headingDegrees: heading,
+                                               glass: glass, into: $0, rowPixels: 526) }
+            #expect(at(263, 234) == untouched)
+        }
+    }
+
     @Test func linesLieOverTheMap() throws {
         // Left third empty, then half see-through white, then blue.
         let ground = try bitmap(768, 896) { x, _ in x < 300 ? 0 : x < 400 ? 0x80808080 : 0xFF0000FF }
@@ -172,7 +185,7 @@ struct DashPerspectiveTests {
 
     /// Never a hole on the round glass, and no work in the corners it hides.
     @Test func everythingTheGlassShowsIsDrawn() throws {
-        let map = try layer(4096, riderAt: 2048, 2048) { _, _ in 0xFFFFFFFF }
+        let map = try layer(2048, riderAt: 1024, 1024) { _, _ in 0xFFFFFFFF }
         for tilt in [0.0, 20, 55] {
             let p = cam(tilt)
             let at = picture { p.drawMap([map], headingDegrees: 30, glass: glass, into: $0, rowPixels: 526) }

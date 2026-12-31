@@ -1626,8 +1626,8 @@ extension MapViewSource {
 // MARK: - Frame snapshot (rendered off the main actor)
 
 /// Buffers reused from frame to frame. Owned by `MapViewSource` and touched
-/// only on its serial `queue` (inside `MapFrame.render`), so two frames never
-/// use them at once.
+/// only on its serial `queue` (`MapFrame.render`, `stop()`), so two frames
+/// never use them at once.
 nonisolated final class RenderScratch: @unchecked Sendable {
     /// Reused buffer for the lines on the tilted map (`DashPerspective.groundSize`).
     var groundContext: CGContext?
@@ -3099,7 +3099,7 @@ nonisolated extension MapFrame {
         // Dark) so the pre-nav / off-corridor fallback matches the map
         // palette instead of always being dark.
         // Drawn into the ground buffer when tilted, else into the frame. The
-        // background fills the whole buffer, so this frame never has void.
+        // background fills the whole buffer, so the glass never shows void.
         let target = activeGround ?? ctx
         target.setFillColor(currentStyle.vectorBackground)
         target.fill(CGRect(origin: .zero, size: mapCanvasSize))

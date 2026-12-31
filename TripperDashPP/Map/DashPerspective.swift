@@ -163,7 +163,7 @@ nonisolated struct DashPerspective: Sendable {
         }
     }
 
-    // MARK: Pixels (BGRA, premultiplied, opaque)
+    // MARK: Pixels (BGRA, premultiplied)
 
     /// One map bitmap under the camera: `rect` is where it lies in its own px
     /// with the rider at the origin, `scale` its flat px per own px.
@@ -201,6 +201,7 @@ nonisolated struct DashPerspective: Sendable {
             for layer in layers where !gaps.isEmpty {
                 // Flat px → the layer's own px. `at` = column 0 of the row.
                 let k = 1 / Double(layer.scale), minX = Double(layer.rect.minX), minY = Double(layer.rect.minY)
+                guard k.isFinite, k > 0, minX.isFinite, minY.isFinite else { continue }
                 func at(_ r: (scale: Double, flatY: Double)) -> (x: Double, y: Double) {
                     let fx = left * r.scale
                     return ((fx * c - r.flatY * s) * k - minX, (fx * s + r.flatY * c) * k - minY)
