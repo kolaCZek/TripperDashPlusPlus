@@ -67,11 +67,8 @@ SIGN_D, SIGN_M = const("speedLimitSignDiameter"), const("speedLimitSignMargin")
 SEC_W, SEC_H = (float(v) for v in re.search(
     r"sectionPanelSize = CGSize\(width: ([0-9.]+), height: ([0-9.]+)\)", SRC).groups())
 SEC_GAP = const("sectionPanelGap")
-BAR_L, BAR_R = const("progressBarLeftInset"), const("progressBarRightInset")
-BAR_H, BAR_BM = const("progressBarHeight"), const("progressBarBottomMargin")
-MARK_HH = const("progressMarkerHalfHeight")
-MARK_W = local(BAR, "arrowW")
-BAR_ZONE = BAR_BM + BAR_H / 2 + MARK_HH + 1
+BAR_L = const("progressBarLeftInset")
+STRIP_TOP, BAR_ZONE = const("bottomStripTop"), const("progressBarZoneHeight")
 PILL_H = const("weatherPillHeight")
 PUCK_R = 14 * ivar("puckScale")
 PUCK_C = (W / 2, H / 2 + H * ivar("forwardBiasFraction"))
@@ -159,8 +156,7 @@ def rects(sign, section, bar, notice, pill_w, notice_w, sunset_w=0) -> dict:
         x = W - SIGN_M - SIGN_D - SEC_GAP - SEC_W
         out["section"] = (x, sign_top - 2, x + SEC_W, sign_top - 2 + SEC_H)
     if bar:
-        cy = H - BAR_BM - BAR_H / 2
-        out["bar"] = (BAR_L - MARK_W - 1, cy - MARK_HH - 1, W - BAR_R + MARK_W + 1, cy + MARK_HH + 1)
+        out["bar"] = (BAR_L, STRIP_TOP, 2 * PUCK_C[0] - BAR_L, H - 1)   # to the last pixel row
     out["pill"] = pill_rect(sign, section, bar, pill_w)
     if notice:
         out["notice"] = notice_rect(notice_w)
@@ -213,13 +209,25 @@ def test_layout_math_matches_source():
     assert "let r = 14 * puckScale" in SRC
     # ...which is the white ring drawHeadingArrow fills (scaled by puckScale).
     arrow = decl_body(SRC, "private func drawHeadingArrow(")
-    assert "ctx.scaleBy(x: puckScale, y: puckScale)" in arrow
+    assert "ctx.scaleBy(x: scale ?? puckScale, y: scale ?? puckScale)" in arrow
     assert "fillEllipse(in: CGRect(x: -14, y: -14, width: 28, height: 28))" in arrow
     assert "let cy = frameSize.height / 2 + frameSize.height * forwardBiasFraction" in SRC
     span = strip_comments(decl_body(SRC, "fileprivate static func visibleSpan("))
     assert "max(abs(minY - visibleCenter.y), abs(maxY - visibleCenter.y))" in span
     assert "let r = visibleRadius - overlayClearance" in span
-    assert "progressBarBottomMargin + progressBarHeight / 2 + progressMarkerHalfHeight + 1" in SRC
+    assert BAR_ZONE >= H - STRIP_TOP
+    strip = strip_comments(decl_body(SRC, "private var bottomStrip: CGRect"))
+    assert "CGRect(x: Self.progressBarLeftInset, y: Self.bottomStripTop," in strip
+    assert "width: 2 * (puckCenter.x - Self.progressBarLeftInset)," in strip
+    bar = strip_comments(decl_body(SRC, BAR))
+    assert "ctx.addPath(bottomStripPath)" in bar
+    # The puck stays on the strip at both ends of the line.
+    assert "let x0 = bottomStrip.minX + puckRadius + endGap" in bar
+    assert "let x1 = bottomStrip.maxX - puckRadius - endGap" in bar
+    r, y = local(BAR, "puckRadius"), local(BAR, "midY")
+    assert "at: CGPoint(x: here, y: midY), scale: puckRadius / 14, pointingRight: true)" in bar
+    assert "if pointingRight { ctx.rotate(by: -.pi / 2) }" in arrow   # Y is up here
+    assert local(BAR, "endGap") >= 0 and STRIP_TOP <= y - r and y + r <= H - 1
 
 
 def test_overlays_on_glass_off_card_and_not_overlapping():
@@ -328,11 +336,11 @@ def test_compass_fits_between_the_puck_and_the_bottom_edge():
     body = strip_comments(decl_body(SRC, TAPE))
     assert "guard bottomRow != .off, rideProgress == nil else { return }" in body
     assert "let cx = puckCenter.x" in body
-    assert "let half = cx - Self.progressBarLeftInset" in body
-    assert "let strip = CGRect(x: cx - half, y: top, width: 2 * half, height: frameSize.height - top + corner)" in body
+    assert "let half = bottomStrip.width / 2" in body
+    assert "let stripPath = bottomStripPath" in body
     assert "let boxTop = puckRect.maxY + Self.overlayClearance + boxLine / 2" in body
     cx, half = PUCK_C[0], PUCK_C[0] - BAR_L
-    strip = (cx - half, local(TAPE, "top"), cx + half, H - 1)   # last pixel row
+    strip = (cx - half, STRIP_TOP, cx + half, H - 1)   # last pixel row
     line, box_half = local(TAPE, "boxLine") / 2, local(TAPE, "boxHalf")
     box_bottom = local(TAPE, "boxBottom")
     box = (cx - box_half - line, PUCK[3] + CLEAR, cx + box_half + line, box_bottom + line)

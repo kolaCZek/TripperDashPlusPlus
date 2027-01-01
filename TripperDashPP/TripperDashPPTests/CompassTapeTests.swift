@@ -2,7 +2,8 @@
 //  CompassTapeTests.swift
 //  TripperDashPPTests
 //
-//  Bottom-row compass (`compassTapeMarks`, `compassDegrees`) and the
+//  Bottom-row compass (`compassTapeMarks`, `compassDegrees`), the stops on
+//  the progress bar (`RideProgress.stops`) and the
 //  Settings → Map → Bottom row migration from the old progress-bar toggle.
 //
 
@@ -45,6 +46,20 @@ struct CompassTapeTests {
         #expect(MapViewSource.compassDegrees(359.6) == 0)
         #expect(MapViewSource.compassDegrees(-0.4) == 0)
         #expect(MapViewSource.compassDegrees(-90) == 270)
+    }
+
+    @Test func passedStopsGoByTheLegNotByTheDistance() {
+        func stops(_ fraction: Double, ahead: Int) -> [(at: Double, passed: Bool)] {
+            MapViewSource.RideProgress(fraction: fraction, waypointFractions: [0.25, 0.5], stopsAhead: ahead).stops
+        }
+        #expect(stops(0.1, ahead: 2).map(\.passed) == [false, false])
+        #expect(stops(0.3, ahead: 1).map(\.passed) == [true, false])
+        #expect(stops(0.3, ahead: 1).map(\.at) == [0.25, 0.5])
+        // Past both, then a longer way round: neither comes back ahead.
+        #expect(stops(0.4, ahead: 0).map(\.passed) == [true, true])
+        #expect(stops(0.4, ahead: 0).map(\.at) == [0.25, 0.4])
+        // A shorter way round: the stop ahead isn't behind the rider.
+        #expect(stops(0.6, ahead: 1).map(\.at) == [0.25, 0.6])
     }
 
     @Test func oldProgressToggleMapsToTheBottomRow() {

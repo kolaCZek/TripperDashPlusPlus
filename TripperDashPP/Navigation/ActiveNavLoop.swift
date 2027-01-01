@@ -604,6 +604,7 @@ final class ActiveNavLoop {
                 MapViewSource.RideProgress(
                     fraction: nav.rideProgressFraction,
                     waypointFractions: nav.plannedWaypointFractions,
+                    stopsAhead: max(0, nav.remainingWaypoints - 1),   // less the destination
                     hazardFraction: hazardFraction,
                     hazardStartFraction: hazardStartFraction,
                     hazardEndFraction: hazardEndFraction,

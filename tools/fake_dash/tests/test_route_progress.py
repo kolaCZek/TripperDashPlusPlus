@@ -3,9 +3,9 @@ Tests for the route progress bar's pure decision core
 (`ActiveNavigator.rideProgressFraction`).
 
 Feature (feat/route-progress-bar, Martin 8/2026): a thin bar on the
-bottom edge of the streamed map (x 146…436 of the 526 px frame) showing how
+bottom edge of the streamed map (x 146…380 of the 526 px frame) showing how
 far along the route the rider is — grey behind (done), blue ahead
-(remaining), a red right-pointing chevron marking the current position.
+(remaining), the map's puck marking the current position.
 
 There is deliberately NO traffic tint: Apple `MKDirections` returns only
 a scalar `expectedTravelTime`, no per-segment flow, so the bar makes no
@@ -246,16 +246,13 @@ class TestProgressBarRenderDriftGuard:
         # the turn card" rider photo (8/2026).
         src = _swift_mapviewsource()
         assert "progressBarLeftInset" in src
-        assert "progressBarRightInset" in src
 
-    def test_waypoint_ticks_are_bright_and_overhang(self):
-        # Ticks must be the bright white-core + dark-outline overhang marker,
-        # not the old 1.5 px dark hairline that was invisible.
-        src = _swift_mapviewsource()
-        body = decl_body(src, "func drawProgressBar")
-        assert "tickOverhang" in body
-        # The old invisible hairline width must be gone.
-        assert "let tickW: CGFloat = 1.5" not in body
+    def test_stops_ahead_are_white_and_passed_ones_grey(self):
+        # Stops were once a 1.5 px dark hairline nobody could see.
+        body = decl_body(_swift_mapviewsource(), "func drawProgressBar")
+        assert "for stop in p.stops" in body
+        assert "ctx.setFillColor(stop.passed ? done : white)" in body
+        assert "stopsAhead: max(0, nav.remainingWaypoints - 1)," in _swift_navloop()
 
     def test_hazard_band_drawn(self):
         # The renderer must draw a hazard band when hazardFraction is set.

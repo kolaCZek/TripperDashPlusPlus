@@ -559,12 +559,12 @@ final class ActiveNavigator {
     /// waypoints along the WHOLE trip, captured once at start alongside
     /// `plannedTotalDistance`. Each entry is the cumulative selected-leg
     /// distance up to that via-point ÷ the planned total, so the progress
-    /// bar can draw a tick where every waypoint sits. The final
+    /// bar can draw a dot where every waypoint sits. The final
     /// destination (fraction 1.0) is NOT included — it's the bar's end,
-    /// not a mid-route tick. Empty for a single-destination session AND
+    /// not a mid-route dot. Empty for a single-destination session AND
     /// for a dense plan (> `RoutePoint.editableListThreshold` via-points,
-    /// e.g. an imported track) where ticks would smear into a comb.
-    /// Fixed between re-bases (a reroute doesn't shuffle the ticks),
+    /// e.g. an imported track) where dots would smear into a comb.
+    /// Fixed between re-bases (a reroute doesn't shuffle the dots),
     /// matching `plannedTotalDistance`.
     private(set) var plannedWaypointFractions: [Double] = []
 
@@ -778,14 +778,14 @@ final class ActiveNavigator {
         let legDistances = plannedLegs.map { $0.selected?.distanceMeters ?? 0 }
         let baseline = Self.progressBaseline(alreadyCovered: alreadyCovered, legDistances: legDistances)
         self.plannedTotalDistance = baseline.total
-        // Waypoint ticks: the boundary AFTER each leg except the last is a
+        // Waypoint dots: the boundary AFTER each leg except the last is a
         // pass-through via-point. Its bar position is the cumulative length
         // up to that boundary ÷ total. The final destination (the end of
         // the last leg) is deliberately excluded — it's the bar's end.
         // Suppressed entirely for a dense plan (an imported/recorded track
         // staged for navigation carries up to `RoutePoint.navigableCap`
         // via-points): past the
-        // planner's editable-list threshold the ticks would smear into an
+        // planner's editable-list threshold the dots would smear into an
         // unreadable comb, so we mirror that cutoff and draw none.
         let viaCount = plan.legs.count - 1   // the plan's via-points, not just those ahead
         if viaCount <= RoutePoint.editableListThreshold {
@@ -796,9 +796,9 @@ final class ActiveNavigator {
     }
 
     /// Pure progress-bar math: total = `alreadyCovered` + Σ legs, and a
-    /// tick at each via-point boundary at (covered + cumulative) ÷ total.
+    /// dot at each via-point boundary at (covered + cumulative) ÷ total.
     /// A mid-ride edit passes the distance already ridden so the bar keeps
-    /// it instead of dropping to 0 %. No ticks when the total is 0.
+    /// it instead of dropping to 0 %. No dots when the total is 0.
     nonisolated static func progressBaseline(alreadyCovered: Double,
                                              legDistances: [Double]) -> (total: Double, fractions: [Double]) {
         let covered = max(0, alreadyCovered)
@@ -1852,7 +1852,7 @@ final class ActiveNavigator {
         routeRecalculations += 1
         let skippedFrom = currentLegIndex
         // Read before the skip, like `replacePlan`: the progress bar keeps
-        // what was already ridden, and drops the skipped leg and its tick.
+        // what was already ridden, and drops the skipped leg and its dot.
         let covered = plannedTotalDistance - finalDestinationRemainingDistance
         await advanceToNextLeg(in: plan, rebaseCovered: covered)
         guard currentLegIndex > skippedFrom else { return false }
