@@ -225,6 +225,8 @@ def test_layout_math_matches_source():
     assert "let x0 = Self.progressBarLeftInset + puckRadius + endGap" in bar
     assert "let x1 = stripEnd - puckRadius - endGap" in bar
     r, y = local(BAR, "puckRadius"), local(BAR, "midY")
+    assert "at: CGPoint(x: here, y: midY), scale: puckRadius / 14, pointingRight: true)" in bar
+    assert "if pointingRight { ctx.rotate(by: -.pi / 2) }" in arrow   # Y is up here
     assert local(BAR, "endGap") >= 0 and STRIP_TOP <= y - r and y + r <= H - 1
 
 

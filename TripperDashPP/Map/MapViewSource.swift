@@ -3387,6 +3387,7 @@ extension MapViewSource {
     nonisolated struct RideProgress {
         var fraction: Double            // 0…1 completed
         var waypointFractions: [Double] // 0…1 via-point positions
+        var stopsAhead: Int             // how many of them, from the end, are still to come
         /// 0…1 position of a known weather hazard along the trip (e.g. rain
         /// we know sits 15 km ahead), or `nil` when there's no located
         /// hazard. Drawn as a coloured band on the bar so the rider sees
@@ -3401,6 +3402,16 @@ extension MapViewSource {
         /// Whether the hazard is a warning (red) vs a caution (amber). Only
         /// meaningful when `hazardFraction != nil`.
         var hazardIsWarning: Bool = false
+
+        /// The stops' dots. Passed or not goes by the leg being ridden: a
+        /// reroute moves `fraction` but not the stops, so a longer one would
+        /// put a passed stop ahead of the rider. Such a dot stays at the puck.
+        var stops: [(at: Double, passed: Bool)] {
+            waypointFractions.enumerated().map { i, at in
+                let passed = i < waypointFractions.count - stopsAhead
+                return (passed ? min(at, fraction) : max(at, fraction), passed)
+            }
+        }
     }
 
     /// Push the latest ride-progress (or `nil` to hide the bar). Mirrors
@@ -4688,7 +4699,7 @@ nonisolated extension MapFrame {
 
     /// Panel size (px). Sits in the sign's row, left of the sign's slot
     /// (always the same spot, sign shown or not), top-aligned 2 px above
-    /// the sign so its bottom clears the progress-bar marker (top at y=276).
+    /// the sign so its bottom clears the bottom strip (`bottomStripTop`).
     /// Measured against the round dash glass: the panel's outer corner is
     /// ~80 px inside the visible circle.
     fileprivate static let sectionPanelSize = CGSize(width: 110, height: 48)
@@ -4992,12 +5003,11 @@ nonisolated extension MapFrame {
         ctx.restoreGState()
 
         // Stops, without the destination: that's the end of the line.
-        for stop in p.waypointFractions {
-            let c = CGPoint(x: x(stop), y: midY)
-            guard c.x > x0 + 4, c.x < x1 - 4 else { continue }
+        for stop in p.stops {
+            let c = CGPoint(x: x(stop.at), y: midY)
             ctx.setFillColor(black)
             ctx.fillEllipse(in: CGRect(x: c.x - 5.5, y: c.y - 5.5, width: 11, height: 11))
-            ctx.setFillColor(stop < p.fraction ? done : white)
+            ctx.setFillColor(stop.passed ? done : white)
             ctx.fillEllipse(in: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8))
         }
         drawHeadingArrow(into: ctx, at: CGPoint(x: here, y: midY), scale: puckRadius / 14, pointingRight: true)

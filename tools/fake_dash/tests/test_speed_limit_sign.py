@@ -562,7 +562,7 @@ def test_service_shadow_plumbing():
 def test_section_panel_geometry_fits_round_glass():
     # Recompute the panel rect from the Swift constants and check it against
     # the visible circle measured on a real dash photo (centre ~(263, 267),
-    # r ~265 px in 526x300 frame pixels) and the progress-bar chevron.
+    # r ~265 px in 526x300 frame pixels).
     import math
     src = mapsource_src()
     w, h = map(int, re.search(r"sectionPanelSize = CGSize\(width: (\d+), height: (\d+)\)", src).groups())
@@ -573,8 +573,6 @@ def test_section_panel_geometry_fits_round_glass():
     y0 = 300 - margin - sign - 2
     corners = [(x0, y0), (x0 + w, y0), (x0, y0 + h), (x0 + w, y0 + h)]
     assert all(math.hypot(x - 263, y - 267) < 265 - 30 for x, y in corners)
-    chevron_top = 300 - 12 - 6 + 3 - 9          # bar y + h/2 - arrowHalfH
-    assert y0 + h < chevron_top
     assert x0 + w + gap <= 526 - margin - sign   # clear of the sign disc
 
 
