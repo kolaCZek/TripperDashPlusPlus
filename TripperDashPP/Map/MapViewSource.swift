@@ -4893,7 +4893,7 @@ nonisolated extension MapFrame {
         ctx.addPath(stripPath)
         ctx.clip()
         for mark in Self.compassTapeMarks(heading: lastHeading, halfWidth: half) {
-            // Letters fade out before the ends cut them.
+            // Fade towards the ends; the clip cuts what still reaches past them.
             let alpha = min(1, (half - abs(mark.dx)) / 26)
             ctx.saveGState()
             ctx.translateBy(x: cx + mark.dx, y: 0)
