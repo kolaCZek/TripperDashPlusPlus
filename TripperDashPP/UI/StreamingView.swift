@@ -454,7 +454,7 @@ private struct DashDisplaySettings: View {
             } header: {
                 Text("Notifications")
             } footer: {
-                Text("Incoming call shows the caller on the dash. Weather alerts show rain, ice, storms, strong wind or fog on the route ahead, and the sunset time when you'd arrive after dark. Weather is checked while navigating only.")
+                Text("Incoming call shows a call card on the dash, without the name or number. Weather alerts show rain, ice, storms, strong wind or fog on the route ahead, and the sunset time when you'd arrive after dark. Weather is checked while navigating only.")
             }
         }
         .navigationTitle("Dash display")
