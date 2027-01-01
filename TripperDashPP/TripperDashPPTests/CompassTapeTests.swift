@@ -34,8 +34,8 @@ struct CompassTapeTests {
     @Test func marksAreEvery15DegreesInsideTheHalfWidth() {
         let marks = MapViewSource.compassTapeMarks(heading: 47, halfWidth: 100)
         #expect(marks.allSatisfy { abs($0.dx) <= 100 })
-        #expect(marks.count == 6)   // ±50° around 47°: 0° ... 75°
-        #expect(marks.filter { $0.label != nil }.map(\.label) == ["N", "NE"])
+        #expect(marks.count == 7)   // ±50° around 47°: 0° ... 90°
+        #expect(marks.filter { $0.label != nil }.map(\.label) == ["N", "NE", "E"])
     }
 
     @Test func theBoxShowsWholeDegreesBelow360() {

@@ -4873,8 +4873,10 @@ nonisolated extension MapFrame {
         let strip = CGRect(x: cx - half, y: top, width: 2 * half, height: frameSize.height - top + corner)
         let gold = CGColor(red: 0.83, green: 0.63, blue: 0.16, alpha: 1)
 
+        let stripPath = CGPath(roundedRect: strip, cornerWidth: corner, cornerHeight: corner, transform: nil)
+
         ctx.saveGState()
-        ctx.addPath(CGPath(roundedRect: strip, cornerWidth: corner, cornerHeight: corner, transform: nil))
+        ctx.addPath(stripPath)
         ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
         ctx.fillPath()
 
@@ -4887,8 +4889,11 @@ nonisolated extension MapFrame {
             Self.drawText(text, in: ctx, at: CGPoint(x: -w / 2, y: baseline - fontSize),
                           width: w + 4, fontSize: fontSize, bold: true, color: color)
         }
+        ctx.saveGState()
+        ctx.addPath(stripPath)
+        ctx.clip()
         for mark in Self.compassTapeMarks(heading: lastHeading, halfWidth: half) {
-            // Fade out towards the ends instead of cutting letters in half.
+            // Letters fade out before the ends cut them.
             let alpha = min(1, (half - abs(mark.dx)) / 26)
             ctx.saveGState()
             ctx.translateBy(x: cx + mark.dx, y: 0)
@@ -4902,6 +4907,7 @@ nonisolated extension MapFrame {
             }
             ctx.restoreGState()
         }
+        ctx.restoreGState()
 
         // Where the bike points: a box with the degrees, its tip on the strip.
         ctx.translateBy(x: cx, y: 0)
@@ -4909,6 +4915,7 @@ nonisolated extension MapFrame {
         let boxLine: CGFloat = 1.5
         let boxTop = puckRect.maxY + Self.overlayClearance + boxLine / 2
         let boxBottom: CGFloat = 278
+        let degreesBaseline: CGFloat = 276
         let box = CGMutablePath()
         box.addLines(between: [CGPoint(x: -boxHalf, y: boxTop), CGPoint(x: boxHalf, y: boxTop),
                                CGPoint(x: boxHalf, y: boxBottom), CGPoint(x: 5, y: boxBottom),
@@ -4922,7 +4929,7 @@ nonisolated extension MapFrame {
         ctx.setStrokeColor(gold)
         ctx.setLineWidth(boxLine)
         ctx.strokePath()
-        drawCentred(String(Self.compassDegrees(lastHeading)), baseline: 276, color: .white)
+        drawCentred(String(Self.compassDegrees(lastHeading)), baseline: degreesBaseline, color: .white)
         ctx.setFillColor(gold)
         ctx.fill(CGRect(x: -1, y: 295, width: 2, height: 4))
         ctx.restoreGState()

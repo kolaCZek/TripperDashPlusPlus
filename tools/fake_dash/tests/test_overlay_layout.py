@@ -336,15 +336,21 @@ def test_compass_fits_between_the_puck_and_the_bottom_edge():
     line, box_half = local(TAPE, "boxLine") / 2, local(TAPE, "boxHalf")
     box_bottom = local(TAPE, "boxBottom")
     box = (cx - box_half - line, PUCK[3] + CLEAR, cx + box_half + line, box_bottom + line)
-    # Digits (caps and digits are ~0.71 em) fit in the box, and a letter in
-    # the middle stays below the box's tip.
-    assert box[3] - box[1] - 4 * line >= 0.71 * local(TAPE, "fontSize")
-    assert local(TAPE, "baseline") - 0.71 * local(TAPE, "fontSize") >= box_bottom + 3
+    # Capitals and digits are ~0.71 em tall: the degrees stay inside the box,
+    # the letters between its tip and the ticks.
+    caps = 0.71 * local(TAPE, "fontSize")
+    degrees, letters = local(TAPE, "degreesBaseline"), local(TAPE, "baseline")
+    assert box[1] + 2 * line <= degrees - caps and degrees <= box_bottom - line
+    assert box_bottom + 3 <= letters - caps and letters <= 295
+    assert "let tickTop: CGFloat = mark.label == nil ? 296 : 295" in body
     for r in (strip, box):
         assert on_glass(r) and off_nav_card(r), r
         assert not overlaps(r, PUCK) and not overlaps(r, zoom_rect()), r
         for sign in (False, True):
             for section in (False, True):
+                others = rects(sign, section, False, False, 20, 0)
+                for name in ("sign", "section"):
+                    assert name not in others or not overlaps(r, others[name]), (r, name)
                 for w in PILL_WIDTHS:
                     assert not overlaps(r, pill_rect(sign, section, True, w)), (r, w)
     # Drawn right after the bar; the weather pill lifts for either.
