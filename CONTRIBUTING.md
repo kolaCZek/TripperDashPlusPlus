@@ -23,7 +23,7 @@ This is the **most valuable** contribution right now. The Guerrilla 450, Himalay
 - Steps to reproduce
 - Expected vs actual behavior
 - App version from Settings → About (`version · commit`)
-- Logs, if you can — Console.app on a Mac (subsystem `eu.kolaczek.tripperdashpp`); in a Debug or TestFlight build also Settings → Export log (App Store builds don't have it; it covers the last hours of riding, also before a restart or a crash)
+- Logs, if you can — Console.app on a Mac (subsystem `eu.kolaczek.tripperdashpp`); in a Debug or TestFlight build also Settings → Export log (App Store builds don't have it; it covers the last hours of riding, also before a restart or a crash, since the last log you sent)
 
 ### 💡 I have a feature idea
 

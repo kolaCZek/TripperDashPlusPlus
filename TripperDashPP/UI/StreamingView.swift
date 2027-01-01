@@ -757,7 +757,8 @@ private struct MapCacheSection: View {
 }
 
 /// "Export log" (Debug and TestFlight builds only): `LogFile` through the share
-/// sheet, so a rider can send a field log without a Mac.
+/// sheet, so a rider can send a field log without a Mac. Once sent it is
+/// deleted, so the next one doesn't repeat it.
 private struct LogExportSection: View {
     @State private var exportURL: URL?
     @State private var isPreparing = false
@@ -765,33 +766,36 @@ private struct LogExportSection: View {
 
     var body: some View {
         Section {
-            if let url = exportURL {
-                ShareLink(item: url) {
-                    Label("Share log", systemImage: "square.and.arrow.up")
+            Button {
+                Task {
+                    isPreparing = true
+                    exportURL = await Self.writeLog()
+                    failed = exportURL == nil
+                    isPreparing = false
                 }
-            } else {
-                Button {
-                    Task {
-                        isPreparing = true
-                        exportURL = await Self.writeLog()
-                        failed = exportURL == nil
-                        isPreparing = false
-                    }
-                } label: {
-                    Label {
-                        Text(isPreparing ? "Preparing log…" : "Export log")
-                    } icon: {
-                        if isPreparing { ProgressView() } else { Image(systemName: "doc.text") }
-                    }
+            } label: {
+                Label {
+                    Text(isPreparing ? "Preparing log…" : "Export log")
+                } icon: {
+                    if isPreparing { ProgressView() } else { Image(systemName: "doc.text") }
                 }
-                .disabled(isPreparing)
+            }
+            .disabled(isPreparing)
+            .sheet(isPresented: Binding(get: { exportURL != nil }, set: { if !$0 { exportURL = nil } })) {
+                if let url = exportURL {
+                    ShareSheet(url: url) { sent in
+                        if sent { LogFile.shared.clearExported() }
+                        exportURL = nil
+                    }
+                    .presentationDetents([.medium, .large])
+                }
             }
         } header: {
             Text("Diagnostics")
         } footer: {
             Text(failed
                  ? "Couldn't read the log."
-                 : "What the app logged in the last hours of riding, also before a restart or a crash. It includes destination and street names and Wi-Fi network names.")
+                 : "What the app logged in the last hours of riding, also before a restart or a crash. It includes destination and street names and Wi-Fi network names. Once you have shared or saved it, the app deletes it and starts a new one.")
         }
     }
 
@@ -799,6 +803,21 @@ private struct LogExportSection: View {
     @concurrent nonisolated private static func writeLog() async -> URL? {
         try? LogFile.shared.export()
     }
+}
+
+/// The system share sheet. `ShareLink` doesn't say whether anything was sent.
+private struct ShareSheet: UIViewControllerRepresentable {
+    let url: URL
+    let done: (_ sent: Bool) -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        // On the clipboard it isn't sent yet.
+        sheet.completionWithItemsHandler = { type, sent, _, _ in done(sent && type != .copyToPasteboard) }
+        return sheet
+    }
+
+    func updateUIViewController(_ sheet: UIActivityViewController, context: Context) {}
 }
 
 /// "What's new" sheet: shown once per minor version (1.2.0 and 1.2.1 share

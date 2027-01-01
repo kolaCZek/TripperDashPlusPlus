@@ -1527,13 +1527,17 @@ final class BikeLink {
             self.log.info("Inbound loop started — waiting for bike → phone segments")
             var packetCount: UInt64 = 0
             var undecodable: UInt64 = 0
+            var repeats = RepeatFilter()
             for await packet in socket.inbound {
                 packetCount &+= 1
-                #if DEBUG
-                let rawPreview = packet.prefix(64).hexString
-                self.log.info("RX raw #\(packetCount, privacy: .public): \(packet.count, privacy: .public) B  \(rawPreview, privacy: .public)\(packet.count > 64 ? " …" : "", privacy: .public)")
-                #endif
                 let segs = K1GPacket.decode(packet)
+                let news = segs.filter { repeats.isNews($0) }
+                #if DEBUG
+                if segs.isEmpty || !news.isEmpty {
+                    let rawPreview = packet.prefix(64).hexString
+                    self.log.info("RX raw #\(packetCount, privacy: .public): \(packet.count, privacy: .public) B  \(rawPreview, privacy: .public)\(packet.count > 64 ? " …" : "", privacy: .public)")
+                }
+                #endif
                 if segs.isEmpty {
                     // At .info in every build, WITH the bytes: if the dash's
                     // button frame doesn't match our K1G decoder, this is the
@@ -1548,9 +1552,9 @@ final class BikeLink {
                 }
                 for seg in segs {
                     // Button segments (0x09 0x00 …) are the only inbound
-                    // segments acted on; the rest are just logged. Log
-                    // them at INFO so they're visible in the default Xcode
-                    // console.
+                    // segments acted on; the rest are just logged, when
+                    // they say something new. Log them at INFO so they're
+                    // visible in the default Xcode console.
                     if seg.type == 0x09 && seg.sub == 0x00 {
                         // The button code is the LAST byte of the segment
                         // payload — as the DashButton doc says: "the trailing
@@ -1572,7 +1576,7 @@ final class BikeLink {
                         // may frame joystick events under a sub we don't handle.
                         // Surface it so we learn the actual sub byte.
                         self.log.info("RX 0x09 event with sub=0x\(String(format: "%02X", seg.sub), privacy: .public) (NOT 0x00): payload=\(seg.payload.hexString, privacy: .public)")
-                    } else {
+                    } else if news.contains(seg) {
                         self.log.info("RX seg type=0x\(String(format: "%02X", seg.type), privacy: .public) sub=0x\(String(format: "%02X", seg.sub), privacy: .public) len=\(seg.payload.count)")
                     }
                 }
@@ -1606,6 +1610,22 @@ final class BikeLink {
 }
 
 // MARK: - Helpers
+
+/// What of the dash's packets is worth a log line. It sends about five a
+/// second, nearly all of them the same status values over and over, which
+/// filled the log. A silent dash shows as `dash rx gap` (`DashSocket`).
+nonisolated struct RepeatFilter {
+    private var last: [UInt16: Data] = [:]
+
+    /// True for every button event, and for anything else when it comes for
+    /// the first time or with a new value.
+    mutating func isNews(_ seg: K1GSegment) -> Bool {
+        if seg.type == 0x09 { return true }
+        // 0x01 comes every second with a running counter: only the first.
+        let value = seg.type == 0x01 ? Data() : seg.payload
+        return last.updateValue(value, forKey: UInt16(seg.type) << 8 | UInt16(seg.sub)) != value
+    }
+}
 
 private extension Data {
     nonisolated var hexString: String {
