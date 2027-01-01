@@ -2512,8 +2512,10 @@ nonisolated extension MapFrame {
     /// Apple Maps navigation-mode user puck: blue circle with a white
     /// chevron arrow inside. The map is rotated heading-up, so the
     /// chevron always points toward the top of the frame
-    /// (= direction of travel).
-    private func drawHeadingArrow(into ctx: CGContext, at center: CGPoint? = nil) {
+    /// (= direction of travel). The progress bar draws it smaller, pointing
+    /// right.
+    private func drawHeadingArrow(into ctx: CGContext, at center: CGPoint? = nil,
+                                  scale: CGFloat? = nil, pointingRight: Bool = false) {
         // Match the forward-bias anchor used in drawTileCacheFrame /
         // drawVectorOnlyFrame so the puck stays put when we fall back
         // to vector-only. Coord system here is Y-DOWN (outer ctx). The
@@ -2529,7 +2531,8 @@ nonisolated extension MapFrame {
         ctx.scaleBy(x: 1, y: -1)
         // Uniform puck enlargement — scales the ring, disc and chevron
         // together so proportions stay identical, just bigger.
-        ctx.scaleBy(x: puckScale, y: puckScale)
+        ctx.scaleBy(x: scale ?? puckScale, y: scale ?? puckScale)
+        if pointingRight { ctx.rotate(by: -.pi / 2) }
 
         // ── White outer ring (acts as a 2 px border around the puck) ──
         ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
@@ -3380,7 +3383,7 @@ extension MapViewSource {
     /// 0…1 positions of intermediate pass-through waypoints (empty for a
     /// direct route). The bar renders the DONE portion (left) grey and the
     /// REMAINING portion (right) blue, with a marker at the current
-    /// position and a tick at each waypoint.
+    /// position and a dot at each waypoint.
     nonisolated struct RideProgress {
         var fraction: Double            // 0…1 completed
         var waypointFractions: [Double] // 0…1 via-point positions
@@ -3751,10 +3754,8 @@ nonisolated extension MapFrame {
         let signBump: CGFloat = (shouldDrawSpeedLimit || speedSection != nil)
             ? Self.speedLimitSignDiameter + 8
             : 0
-        // The route progress bar runs along the bottom edge up to x = 436,
-        // under the pill's left part, and its position chevron overhangs it.
-        // Lift the pill above that zone too, or the bar paints over the
-        // pill's bottom and the chevron over the text.
+        // The bottom strip (progress bar or compass) runs up to x = 436, under
+        // the pill's left part: lift the pill above it too.
         let barBump: CGFloat = bottomRow != .off   // bar or compass tape
             ? Self.progressBarZoneHeight + 4 - margin
             : 0
@@ -4791,43 +4792,29 @@ nonisolated extension MapFrame {
 
     // MARK: - Route progress bar
 
-    /// Height (px) of the bottom-edge progress bar. Thin — a sleek HUD
-    /// accent, not a chunky UI element, on the 526×300 dash.
-    fileprivate static let progressBarHeight: CGFloat = 6
+    /// Top edge (y) of the black strip on the frame's bottom edge that holds
+    /// the progress bar or the compass.
+    fileprivate static let bottomStripTop: CGFloat = 278
 
-    /// Fraction of the dash width the bar spans. Centred and kept short so
-    /// it doesn't collide with the weather / speed-limit pills near the
-    /// edges — 66% leaves generous margins on both sides.
-    ///
-    /// NOTE: only used as a fallback. The bar is normally laid out with the
-    /// explicit asymmetric margins below so its LEFT end clears the dash's
-    /// own maneuver glyph (bottom-left turn card), which was overlapping the
-    /// start of a centred bar (rider photo, 8/2026).
-    fileprivate static let progressBarWidthFraction: CGFloat = 0.66
-
-    /// Left inset (px) of the progress bar. The Tripper dash draws its own
-    /// turn card over the bottom-left (`navCardCenter` / `navCardRadius`).
-    /// At the bar's height (y 275–295) that disc plus `overlayClearance`
-    /// reaches x ≈ 134; the position chevron overhangs the bar's start by
-    /// 12 px, so the bar starts at 146 and the done/grey end is never
-    /// hidden under the card.
+    /// Left end (x) of the bottom strip. The Tripper dash draws its own turn
+    /// card over the bottom-left (`navCardCenter` / `navCardRadius`), which
+    /// reaches x ≈ 134 here (rider photo, 8/2026: it hid the bar's start).
     fileprivate static let progressBarLeftInset: CGFloat = 146
 
-    /// Right inset (px) of the progress bar — matches the old centred bar's
-    /// right margin so the ahead/blue end still clears the bottom-right
-    /// weather / speed-limit pills.
+    /// Gap (px) right of the progress bar's strip: clears the speed-limit sign.
     fileprivate static let progressBarRightInset: CGFloat = 90
 
-    /// Gap (px) between the bar and the bottom edge, so the marker fits.
-    fileprivate static let progressBarBottomMargin: CGFloat = 12
+    /// Height (px) from the bottom edge that overlays above the strip keep
+    /// free: the strip and a small gap.
+    fileprivate static let progressBarZoneHeight: CGFloat = 25
 
-    /// Half-height (px) of the position chevron; it overhangs the bar.
-    fileprivate static let progressMarkerHalfHeight: CGFloat = 9
-
-    /// Height (px) from the bottom edge that the bar + chevron (+ its 2-px
-    /// stroke) occupy. Bottom-row overlays (weather pill) sit above it.
-    fileprivate static var progressBarZoneHeight: CGFloat {
-        progressBarBottomMargin + progressBarHeight / 2 + progressMarkerHalfHeight + 1
+    /// The bottom strip between two x positions. It runs on below the frame,
+    /// so only its upper round corners are seen.
+    private func bottomStrip(from x0: CGFloat, to x1: CGFloat) -> CGPath {
+        let corner: CGFloat = 8
+        return CGPath(roundedRect: CGRect(x: x0, y: Self.bottomStripTop, width: x1 - x0,
+                                          height: frameSize.height - Self.bottomStripTop + corner),
+                      cornerWidth: corner, cornerHeight: corner, transform: nil)
     }
 
     // MARK: Dash geometry (docs/dash-visible-area.md, measured ±3 px)
@@ -4867,13 +4854,9 @@ nonisolated extension MapFrame {
         guard bottomRow != .off, rideProgress == nil else { return }
         let cx = puckCenter.x
         let half = cx - Self.progressBarLeftInset
-        let top: CGFloat = 278
-        let corner: CGFloat = 8
-        // Down to the frame's edge: the lower round corners fall outside it.
-        let strip = CGRect(x: cx - half, y: top, width: 2 * half, height: frameSize.height - top + corner)
         let gold = CGColor(red: 0.83, green: 0.63, blue: 0.16, alpha: 1)
 
-        let stripPath = CGPath(roundedRect: strip, cornerWidth: corner, cornerHeight: corner, transform: nil)
+        let stripPath = bottomStrip(from: cx - half, to: cx + half)
 
         ctx.saveGState()
         ctx.addPath(stripPath)
@@ -4959,159 +4942,65 @@ nonisolated extension MapFrame {
         return out
     }
 
-    /// Draw the ride-progress bar along the BOTTOM EDGE between the left/
-    /// right insets (centred 66% fallback). DONE portion (left) is grey; the REMAINING
-    /// portion (right) is blue; a red right-pointing chevron marks the
-    /// current position, overhanging the bar. No traffic tint — we have no per-segment live
-    /// traffic, so the bar makes no green/amber/red claim (a BYOK provider
-    /// would be needed; see routing-engines.md). Transform-independent —
-    /// called on the flat outer `ctx` after the map is composited, in
-    /// Y-DOWN pixel space, exactly like the pills/sign. No-op unless the
-    /// nav pump pushed a `rideProgress` (feature off / not navigating).
+    /// Route progress on the bottom strip, the same look as the compass: a
+    /// thin grey line for the part done, a thicker blue one for the road
+    /// ahead, and the map's own puck between them, pointing right. Stops are
+    /// dots, white ahead and grey once passed. A known weather hazard colours
+    /// its stretch amber (caution) or red (warning). No traffic colours: we
+    /// have no live traffic per segment. No-op unless the nav pump pushed a
+    /// `rideProgress` (feature off / not navigating).
     fileprivate func drawProgressBar(into ctx: CGContext) {
         guard let p = rideProgress else { return }
-
-        let h = Self.progressBarHeight
-        // Asymmetric layout: LEFT inset clears the dash's own maneuver glyph
-        // (bottom-left turn card), RIGHT inset clears the bottom-right pills.
-        // Fall back to a centred 66% bar if the insets don't fit the frame
-        // (shouldn't happen at 526 px, but keeps the bar sane on any size).
-        var x0 = Self.progressBarLeftInset
-        var barW = frameSize.width - Self.progressBarLeftInset - Self.progressBarRightInset
-        if barW < 80 {
-            barW = (frameSize.width * Self.progressBarWidthFraction).rounded()
-            x0 = ((frameSize.width - barW) / 2).rounded()
-        }
-        x0 = x0.rounded()
-        barW = barW.rounded()
-        let y = frameSize.height - h - Self.progressBarBottomMargin   // Y-DOWN
-        let frac = CGFloat(max(0, min(1, p.fraction)))
-        let splitX = x0 + (barW * frac).rounded()
-
-        // Colours.
-        let doneGrey = CGColor(red: 0.55, green: 0.57, blue: 0.60, alpha: 0.95)
-        let aheadBlue = CGColor(red: 0.16, green: 0.52, blue: 0.96, alpha: 0.98)
-
-        let barRect = CGRect(x: x0, y: y, width: barW, height: h)
-        let radius = h / 2                         // fully rounded (pill) ends
-        let pill = CGPath(roundedRect: barRect, cornerWidth: radius,
-                          cornerHeight: radius, transform: nil)
+        let stripEnd = frameSize.width - Self.progressBarRightInset
+        let puckRadius: CGFloat = 9
+        let endGap: CGFloat = 3
+        // The puck stays on the strip at both ends of the line.
+        let x0 = Self.progressBarLeftInset + puckRadius + endGap
+        let x1 = stripEnd - puckRadius - endGap
+        let midY: CGFloat = 289
+        let lineH: CGFloat = 6
+        func x(_ fraction: Double) -> CGFloat { x0 + (x1 - x0) * CGFloat(max(0, min(1, fraction))) }
+        let here = x(p.fraction)
+        let done = CGColor(red: 0.42, green: 0.45, blue: 0.50, alpha: 1)
+        let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+        let black = CGColor(red: 0, green: 0, blue: 0, alpha: 1)
 
         ctx.saveGState()
-
-        // Clip everything that follows to the rounded pill so the fills and
-        // the split inherit the rounded ends.
-        ctx.addPath(pill)
-        ctx.clip()
-
-        // DONE portion (left) — grey.
-        if splitX > x0 {
-            ctx.setFillColor(doneGrey)
-            ctx.fill(CGRect(x: x0, y: y, width: splitX - x0, height: h))
-        }
-
-        // ROAD-AHEAD portion (right) — blue.
-        if splitX < x0 + barW {
-            ctx.setFillColor(aheadBlue)
-            ctx.fill(CGRect(x: splitX, y: y, width: x0 + barW - splitX, height: h))
-        }
-
-        // Weather-hazard band — a coloured segment marking WHERE on the
-        // route a known hazard sits (e.g. rain 15 km ahead). Amber for a
-        // caution, red for a warning. Drawn over the blue ahead-fill (a
-        // hazard is by definition ahead of the current split), clipped to
-        // the pill, wide enough to read on the 526-px dash. Centred on the
-        // hazard fraction. Only when we actually located a hazard.
-        if let hf = p.hazardFraction {
-            let hazardColor: CGColor = p.hazardIsWarning
-                ? CGColor(red: 0.93, green: 0.20, blue: 0.18, alpha: 1.0)   // red
-                : CGColor(red: 1.0,  green: 0.60, blue: 0.0,  alpha: 1.0)   // amber
-            ctx.setFillColor(hazardColor)
-            if let sf = p.hazardStartFraction, let ef = p.hazardEndFraction, ef > sf {
-                // Contiguous stretch: paint the whole band from the near edge
-                // to the far edge (e.g. rain from 15 km to 40 km ahead).
-                let sfc = CGFloat(max(0, min(1, sf)))
-                let efc = CGFloat(max(0, min(1, ef)))
-                let sx = x0 + barW * sfc
-                let ex = x0 + barW * efc
-                // Keep a minimum width so a thin span still reads.
-                let w = max(ex - sx, 6)
-                let bx = max(x0, min(sx, x0 + barW - w))
-                ctx.fill(CGRect(x: bx, y: y, width: min(w, x0 + barW - bx), height: h))
-            } else {
-                // Point hazard: a single glanceable band at the position.
-                let hfc = CGFloat(max(0, min(1, hf)))
-                let bandW: CGFloat = 10                       // px, glanceable
-                let cx = x0 + barW * hfc
-                let bx = max(x0, min(cx - bandW / 2, x0 + barW - bandW))
-                ctx.fill(CGRect(x: bx, y: y, width: bandW, height: h))
-            }
-        }
-
-        // Waypoint ticks are drawn AFTER the clip is dropped (below) so
-        // their overhang above/below the bar isn't clipped away.
-
-        // Drop the clip so the outline stroke and the overhanging waypoint
-        // ticks sit ON / around the pill edge.
-        ctx.resetClip()
-
-        // Waypoint ticks — a bright notch at each intermediate via-point so
-        // the rider can see the stops laid out along the whole trip. These
-        // used to be a 1.5 px dark hairline that was practically invisible
-        // (rider feedback, 8/2026); now they're a white tick with a dark
-        // outline that OVERHANGS the bar top and bottom so they stand out
-        // against both the grey and blue halves. The final destination
-        // isn't in the list (it's the bar's end). Drawn UNCLIPPED so the
-        // overhang shows.
-        let tickW: CGFloat = 3
-        let tickOverhang: CGFloat = 3                 // sticks out above/below
-        for wf in p.waypointFractions {
-            let f = CGFloat(max(0, min(1, wf)))
-            let tx = (x0 + barW * f).rounded()
-            guard tx > x0 + tickW, tx < x0 + barW - tickW else { continue }
-            let tickRect = CGRect(x: tx - tickW / 2, y: y - tickOverhang,
-                                  width: tickW, height: h + tickOverhang * 2)
-            // Dark outline (slightly larger) first, then white core.
-            ctx.setFillColor(CGColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 0.95))
-            ctx.fill(tickRect.insetBy(dx: -1, dy: -1))
-            ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.98))
-            ctx.fill(tickRect)
-        }
-
-        // Thin black outline tracing the rounded bar.
-        ctx.addPath(pill)
-        ctx.setStrokeColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.9))
-        ctx.setLineWidth(1)
-        ctx.strokePath()
-
-        // Position marker — a red RIGHT-pointing chevron sitting at the
-        // split, vertically centred on the bar and taller than it, lined
-        // with thin white so it pops off the map and the bar. Shaped like
-        // the heading puck's chevron: a back NOTCH cut into the trailing
-        // edge so it reads as an arrow, not a plain triangle.
-        let markX = min(max(x0, splitX), x0 + barW)
-        let midY = y + h / 2
-        let arrowW: CGFloat = 11           // depth from back edge to tip
-        let arrowHalfH = Self.progressMarkerHalfHeight   // overhangs the bar
-        let notch: CGFloat = 5             // how deep the back notch bites in
-        let chevron = CGMutablePath()
-        chevron.move(to: CGPoint(x: markX + arrowW, y: midY))                 // tip (points right)
-        chevron.addLine(to: CGPoint(x: markX - arrowW, y: midY - arrowHalfH)) // top-back corner
-        chevron.addLine(to: CGPoint(x: markX - arrowW + notch, y: midY))      // back notch (bite in)
-        chevron.addLine(to: CGPoint(x: markX - arrowW, y: midY + arrowHalfH)) // bottom-back corner
-        chevron.closeSubpath()
-
-        // White outline first (stroked wider), then the red fill on top.
-        ctx.addPath(chevron)
-        ctx.setStrokeColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0))
-        ctx.setLineWidth(2)
-        ctx.setLineJoin(.round)
-        ctx.strokePath()
-
-        ctx.addPath(chevron)
-        ctx.setFillColor(CGColor(red: 0.91, green: 0.20, blue: 0.17, alpha: 1.0))
+        ctx.addPath(bottomStrip(from: Self.progressBarLeftInset, to: stripEnd))
+        ctx.setFillColor(black)
         ctx.fillPath()
 
+        ctx.setFillColor(done)
+        ctx.fill(CGRect(x: x0, y: midY - 1.5, width: here - x0, height: 3))
+
+        // The road ahead, with the line's round end.
+        ctx.saveGState()
+        ctx.addPath(CGPath(roundedRect: CGRect(x: x0, y: midY - lineH / 2, width: x1 - x0, height: lineH),
+                           cornerWidth: lineH / 2, cornerHeight: lineH / 2, transform: nil))
+        ctx.clip()
+        ctx.setFillColor(CGColor(red: 0.04, green: 0.61, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: here, y: midY - lineH / 2, width: x1 - here, height: lineH))
+        if let hazard = p.hazardFraction {
+            // At least 10 px, so a short stretch or a single point still shows.
+            let from = x(p.hazardStartFraction ?? hazard), to = x(p.hazardEndFraction ?? hazard)
+            let w = max(to - from, 10)
+            let left = min(max(x0, (from + to - w) / 2), x1 - w)
+            ctx.setFillColor(p.hazardIsWarning ? CGColor(red: 0.93, green: 0.20, blue: 0.18, alpha: 1)
+                                               : CGColor(red: 1, green: 0.60, blue: 0, alpha: 1))
+            ctx.fill(CGRect(x: left, y: midY - lineH / 2, width: w, height: lineH))
+        }
+        ctx.restoreGState()
+
+        // Stops, without the destination: that's the end of the line.
+        for stop in p.waypointFractions {
+            let c = CGPoint(x: x(stop), y: midY)
+            guard c.x > x0 + 4, c.x < x1 - 4 else { continue }
+            ctx.setFillColor(black)
+            ctx.fillEllipse(in: CGRect(x: c.x - 5.5, y: c.y - 5.5, width: 11, height: 11))
+            ctx.setFillColor(stop < p.fraction ? done : white)
+            ctx.fillEllipse(in: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8))
+        }
+        drawHeadingArrow(into: ctx, at: CGPoint(x: here, y: midY), scale: puckRadius / 14, pointingRight: true)
         ctx.restoreGState()
     }
 }

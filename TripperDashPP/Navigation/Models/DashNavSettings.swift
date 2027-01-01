@@ -356,7 +356,7 @@ final class DashNavSettings {
 
     /// Route progress bar: draw a thin bar along the BOTTOM edge of the
     /// streamed map showing how far along the route the rider is (filled
-    /// from the left), plus via-point ticks and a weather-hazard band.
+    /// from the left), plus via-point dots and a weather-hazard band.
     /// Defaults to `.progress` — it's an at-a-glance ride gauge, non-critical, and
     /// costs nothing (all data is already local: breadcrumb distance vs.
     /// planned total).

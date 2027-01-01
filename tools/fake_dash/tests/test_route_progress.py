@@ -248,14 +248,11 @@ class TestProgressBarRenderDriftGuard:
         assert "progressBarLeftInset" in src
         assert "progressBarRightInset" in src
 
-    def test_waypoint_ticks_are_bright_and_overhang(self):
-        # Ticks must be the bright white-core + dark-outline overhang marker,
-        # not the old 1.5 px dark hairline that was invisible.
-        src = _swift_mapviewsource()
-        body = decl_body(src, "func drawProgressBar")
-        assert "tickOverhang" in body
-        # The old invisible hairline width must be gone.
-        assert "let tickW: CGFloat = 1.5" not in body
+    def test_stops_ahead_are_white_and_passed_ones_grey(self):
+        # Stops were once a 1.5 px dark hairline nobody could see.
+        body = decl_body(_swift_mapviewsource(), "func drawProgressBar")
+        assert "for stop in p.waypointFractions" in body
+        assert "ctx.setFillColor(stop < p.fraction ? done : white)" in body
 
     def test_hazard_band_drawn(self):
         # The renderer must draw a hazard band when hazardFraction is set.
