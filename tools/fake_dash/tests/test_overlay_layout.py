@@ -324,23 +324,29 @@ def test_demo_preview_uses_the_measured_dash_geometry():
 TAPE = "fileprivate func drawCompassTape(into ctx: CGContext)"
 
 
-def test_compass_tape_sits_inside_the_progress_bar_slot():
-    # The bottom-row compass replaces the bar in the same slot, so every
-    # check above that holds for the bar ("bar" box) holds for the tape.
+def test_compass_fits_between_the_puck_and_the_bottom_edge():
     body = strip_comments(decl_body(SRC, TAPE))
     assert "guard bottomRow != .off, rideProgress == nil else { return }" in body
     assert "let cx = puckCenter.x" in body
     assert "let half = cx - Self.progressBarLeftInset" in body
-    assert "let h = 2 * Self.progressMarkerHalfHeight" in body
-    assert ("let midY = frameSize.height - Self.progressBarBottomMargin"
-            " - Self.progressBarHeight / 2") in body
-    assert "ctx.setLineWidth(2)" in body
-    half, h, mid = PUCK_C[0] - BAR_L, 2 * MARK_HH, H - BAR_BM - BAR_H / 2
-    stroke = 1.0   # half the 2 px outline
-    tape = (PUCK_C[0] - half - stroke, mid - h / 2 - stroke, PUCK_C[0] + half + stroke, mid + h / 2 + stroke)
-    bar = rects(False, False, True, False, 100, 0)["bar"]
-    assert bar[0] <= tape[0] and tape[2] <= bar[2] and bar[1] <= tape[1] and tape[3] <= bar[3], (tape, bar)
-    assert on_glass(tape) and off_nav_card(tape)
+    assert "let strip = CGRect(x: cx - half, y: top, width: 2 * half, height: frameSize.height - top + corner)" in body
+    assert "let boxTop = puckRect.maxY + Self.overlayClearance + boxLine / 2" in body
+    cx, half = PUCK_C[0], PUCK_C[0] - BAR_L
+    strip = (cx - half, local(TAPE, "top"), cx + half, H - 1)   # last pixel row
+    line, box_half = local(TAPE, "boxLine") / 2, local(TAPE, "boxHalf")
+    box_bottom = local(TAPE, "boxBottom")
+    box = (cx - box_half - line, PUCK[3] + CLEAR, cx + box_half + line, box_bottom + line)
+    # Digits (caps and digits are ~0.71 em) fit in the box, and a letter in
+    # the middle stays below the box's tip.
+    assert box[3] - box[1] - 4 * line >= 0.71 * local(TAPE, "fontSize")
+    assert local(TAPE, "baseline") - 0.71 * local(TAPE, "fontSize") >= box_bottom + 3
+    for r in (strip, box):
+        assert on_glass(r) and off_nav_card(r), r
+        assert not overlaps(r, PUCK) and not overlaps(r, zoom_rect()), r
+        for sign in (False, True):
+            for section in (False, True):
+                for w in PILL_WIDTHS:
+                    assert not overlaps(r, pill_rect(sign, section, True, w)), (r, w)
     # Drawn right after the bar; the weather pill lifts for either.
     compose = strip_comments(SRC)
     assert compose.index("drawProgressBar(into: ctx)\n") < compose.index("drawCompassTape(into: ctx)")

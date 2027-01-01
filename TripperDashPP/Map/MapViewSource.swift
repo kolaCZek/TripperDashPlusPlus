@@ -2032,7 +2032,7 @@ nonisolated extension MapFrame {
         // at the very bottom where nothing else lives. No-op when the nav
         // pump hasn't pushed a `rideProgress` (feature off / not nav).
         drawProgressBar(into: ctx)
-        // Compass tape in the same slot whenever the bar isn't drawn.
+        // Compass at the bottom edge whenever the bar isn't drawn.
         drawCompassTape(into: ctx)
 
         // Dash notice ("You've arrived" and friends) — drawn LAST so it sits
@@ -4855,73 +4855,97 @@ nonisolated extension MapFrame {
         return (visibleCenter.x - half)...(visibleCenter.x + half)
     }
 
-    /// Bottom-row compass tape: the heading the map is rotated to
-    /// (`lastHeading`, so tape and map always agree) as a strip of
-    /// N / NE / E... letters with 15° ticks under a gold centre notch, centred
-    /// under the puck. Sits inside the progress bar's slot (same centre
-    /// line, x from `progressBarLeftInset`, no taller than its marker), so
-    /// it clears everything the bar does. Drawn whenever the bar isn't:
+    /// Bottom-row compass: the heading the map is rotated to (`lastHeading`,
+    /// so compass and map always agree). A strip of N / NE / E... letters
+    /// with short 15° ticks below them slides under a box with the exact
+    /// degrees, centred under the puck. Letters and ticks have a row each:
+    /// on one line, ticks as tall as the letters hid them (rider, 1/2027).
+    /// Starts at `progressBarLeftInset` like the progress bar, and the box
+    /// fits between the puck and the strip. Drawn whenever the bar isn't:
     /// always in Compass mode, in free ride in Route progress mode.
     fileprivate func drawCompassTape(into ctx: CGContext) {
         guard bottomRow != .off, rideProgress == nil else { return }
         let cx = puckCenter.x
         let half = cx - Self.progressBarLeftInset
-        let h = 2 * Self.progressMarkerHalfHeight
-        let midY = frameSize.height - Self.progressBarBottomMargin - Self.progressBarHeight / 2
-        let rect = CGRect(x: cx - half, y: midY - h / 2, width: 2 * half, height: h)
-        let path = CGPath(roundedRect: rect, cornerWidth: h / 2, cornerHeight: h / 2, transform: nil)
+        let top: CGFloat = 278
+        let corner: CGFloat = 8
+        // Down to the frame's edge: the lower round corners fall outside it.
+        let strip = CGRect(x: cx - half, y: top, width: 2 * half, height: frameSize.height - top + corner)
+        let gold = CGColor(red: 0.83, green: 0.63, blue: 0.16, alpha: 1)
 
         ctx.saveGState()
-        ctx.addPath(path)
+        ctx.addPath(CGPath(roundedRect: strip, cornerWidth: corner, cornerHeight: corner, transform: nil))
         ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
         ctx.fillPath()
-        ctx.addPath(path)
-        ctx.clip()   // letters slide out under the rounded ends
 
-        // Sized for a glance at speed (rider, 11/2026: 13 pt letters and 1 px
-        // ticks were hard to read on the dash): 16 pt, 2 px ticks.
+        // 16 pt letters and 2 px ticks: readable at a glance (rider, 11/2026).
         let fontSize: CGFloat = 16
-        let font = UIFont.systemFont(ofSize: fontSize, weight: Self.overlayTextWeight)
-        ctx.setFillColor(CGColor(red: 0.80, green: 0.81, blue: 0.83, alpha: 1))
-        for mark in Self.compassTapeMarks(heading: lastHeading, halfWidth: half + 20) {
-            let x = cx + mark.dx
-            guard let label = mark.label else {
-                ctx.fill(CGRect(x: x - 1, y: midY - 4, width: 2, height: 8))
-                continue
+        let baseline: CGFloat = 293.5
+        func drawCentred(_ text: String, baseline: CGFloat, color: UIColor) {
+            let font = UIFont.systemFont(ofSize: fontSize, weight: Self.overlayTextWeight)
+            let w = (text as NSString).size(withAttributes: [.font: font]).width
+            Self.drawText(text, in: ctx, at: CGPoint(x: -w / 2, y: baseline - fontSize),
+                          width: w + 4, fontSize: fontSize, bold: true, color: color)
+        }
+        for mark in Self.compassTapeMarks(heading: lastHeading, halfWidth: half) {
+            // Fade out towards the ends instead of cutting letters in half.
+            let alpha = min(1, (half - abs(mark.dx)) / 26)
+            ctx.saveGState()
+            ctx.translateBy(x: cx + mark.dx, y: 0)
+            let tickTop: CGFloat = mark.label == nil ? 296 : 295
+            let grey: CGFloat = mark.label == nil ? 0.72 : 1
+            ctx.setFillColor(CGColor(red: grey, green: grey, blue: grey, alpha: alpha))
+            ctx.fill(CGRect(x: -1, y: tickTop, width: 2, height: 299 - tickTop))
+            if let label = mark.label {
+                let color = label == "N" ? UIColor(red: 0.93, green: 0.20, blue: 0.18, alpha: 1) : .white
+                drawCentred(label, baseline: baseline, color: color.withAlphaComponent(alpha))
             }
-            let w = (label as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
-            Self.drawText(label, in: ctx, at: CGPoint(x: x - w / 2, y: midY - fontSize / 2 - 2.5),
-                          width: w + 4, fontSize: fontSize, bold: true,
-                          color: label == "N" ? UIColor(red: 0.93, green: 0.20, blue: 0.18, alpha: 1) : .white)
+            ctx.restoreGState()
         }
 
-        // Centre notch: where the bike points.
-        ctx.setFillColor(CGColor(red: 0.83, green: 0.63, blue: 0.16, alpha: 1))
-        ctx.move(to: CGPoint(x: cx - 6, y: rect.minY))
-        ctx.addLine(to: CGPoint(x: cx + 6, y: rect.minY))
-        ctx.addLine(to: CGPoint(x: cx, y: rect.minY + 5))
-        ctx.closePath()
+        // Where the bike points: a box with the degrees, its tip on the strip.
+        ctx.translateBy(x: cx, y: 0)
+        let boxHalf: CGFloat = 19
+        let boxLine: CGFloat = 1.5
+        let boxTop = puckRect.maxY + Self.overlayClearance + boxLine / 2
+        let boxBottom: CGFloat = 278
+        let box = CGMutablePath()
+        box.addLines(between: [CGPoint(x: -boxHalf, y: boxTop), CGPoint(x: boxHalf, y: boxTop),
+                               CGPoint(x: boxHalf, y: boxBottom), CGPoint(x: 5, y: boxBottom),
+                               CGPoint(x: 0, y: boxBottom + 3), CGPoint(x: -5, y: boxBottom),
+                               CGPoint(x: -boxHalf, y: boxBottom)])
+        box.closeSubpath()
+        ctx.addPath(box)
+        ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
         ctx.fillPath()
-        ctx.restoreGState()
-
-        ctx.addPath(path)
-        ctx.setStrokeColor(CGColor(red: 0.6, green: 0.6, blue: 0.6, alpha: 1))
-        ctx.setLineWidth(2)
+        ctx.addPath(box)
+        ctx.setStrokeColor(gold)
+        ctx.setLineWidth(boxLine)
         ctx.strokePath()
+        drawCentred(String(Self.compassDegrees(lastHeading)), baseline: 276, color: .white)
+        ctx.setFillColor(gold)
+        ctx.fill(CGRect(x: -1, y: 295, width: 2, height: 4))
+        ctx.restoreGState()
     }
 
-    /// Tape marks every 15° within `halfWidth` px of the centre for a
+    /// Whole degrees 0...359 for any heading: 359.6 and -0.4 are both 0.
+    nonisolated static func compassDegrees(_ heading: Double) -> Int {
+        ((Int(heading.rounded()) % 360) + 360) % 360
+    }
+
+    /// Compass marks every 15° within `halfWidth` px of the centre for a
     /// heading (degrees CW from north): x offset from the centre (east of
     /// the heading is right) and the cardinal / intercardinal label on
     /// multiples of 45°, `nil` for a plain tick. Wraps through north.
+    /// At 2 px per degree the strip always shows two or three letters.
     nonisolated static func compassTapeMarks(heading: Double, halfWidth: CGFloat,
-                                             pxPerDegree: CGFloat = 1.25) -> [(dx: CGFloat, label: String?)] {
+                                             pxPerDegree: CGFloat = 2) -> [(dx: CGFloat, label: String?)] {
         let names = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
         let span = Double(halfWidth / pxPerDegree)
         var out: [(dx: CGFloat, label: String?)] = []
         var deg = ((heading - span) / 15).rounded(.up) * 15
         while deg <= heading + span {
-            let norm = ((Int(deg.rounded()) % 360) + 360) % 360
+            let norm = compassDegrees(deg)
             out.append((CGFloat(deg - heading) * pxPerDegree, norm % 45 == 0 ? names[norm / 45] : nil))
             deg += 15
         }
@@ -5340,6 +5364,7 @@ extension MapViewSource {
     nonisolated static func compassTapeMarks(heading: Double, halfWidth: CGFloat) -> [(dx: CGFloat, label: String?)] {
         MapFrame.compassTapeMarks(heading: heading, halfWidth: halfWidth)
     }
+    nonisolated static func compassDegrees(_ heading: Double) -> Int { MapFrame.compassDegrees(heading) }
 
     nonisolated static func routeIndex(nearest c: CLLocationCoordinate2D, in coords: [CLLocationCoordinate2D],
                                        withinMeters r: Double) -> Int? {
