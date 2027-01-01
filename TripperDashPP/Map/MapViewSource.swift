@@ -4090,7 +4090,7 @@ nonisolated extension MapFrame {
         case .snow:
             fillCloud()
             ctx.setFillColor(tint)
-            for (x, y) in [(0.28, 0.84), (0.48, 0.92), (0.68, 0.84)] as [(CGFloat, CGFloat)] {
+            for (x, y) in [(0.28, 0.88), (0.48, 0.93), (0.68, 0.88)] as [(CGFloat, CGFloat)] {
                 ctx.fillEllipse(in: CGRect(x: s * (x - 0.07), y: s * (y - 0.07), width: s * 0.14, height: s * 0.14))
             }
 
@@ -4811,7 +4811,7 @@ nonisolated extension MapFrame {
 
     /// Left end (x) of the bottom strip. The Tripper dash draws its own turn
     /// card over the bottom-left (`navCardCenter` / `navCardRadius`), which
-    /// reaches x ≈ 134 here (rider photo, 8/2026: it hid the bar's start).
+    /// reaches x ≈ 131 here with clearance (rider photo, 8/2026: it hid the bar's start).
     fileprivate static let progressBarLeftInset: CGFloat = 146
 
     /// Height (px) from the bottom edge that overlays above the strip keep
@@ -5004,12 +5004,16 @@ nonisolated extension MapFrame {
         ctx.restoreGState()
 
         // Stops, without the destination: that's the end of the line.
+        // Smaller from ten stops on, so the line still shows between them.
+        let dot = min(4, (x1 - x0) / CGFloat(p.stops.count + 1) / 5)
+        func fillDot(_ stop: Double, radius r: CGFloat) {
+            ctx.fillEllipse(in: CGRect(x: x(stop) - r, y: midY - r, width: 2 * r, height: 2 * r))
+        }
         for stop in p.stops {
-            let c = CGPoint(x: x(stop.at), y: midY)
             ctx.setFillColor(black)
-            ctx.fillEllipse(in: CGRect(x: c.x - 5.5, y: c.y - 5.5, width: 11, height: 11))
+            fillDot(stop.at, radius: dot + 1.5)
             ctx.setFillColor(stop.passed ? done : white)
-            ctx.fillEllipse(in: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8))
+            fillDot(stop.at, radius: dot)
         }
         drawHeadingArrow(into: ctx, at: CGPoint(x: here, y: midY), scale: puckRadius / 14, pointingRight: true)
         ctx.restoreGState()
