@@ -9,7 +9,7 @@
 
 <a href="https://apps.apple.com/app/id6801485851"><img src="https://toolbox.marketingtools.apple.com/api/badges/download-on-the-app-store/black/en-us?size=250x83" alt="Download on the App Store" height="50"></a>
 
-**Get it free on the [App Store](https://apps.apple.com/app/id6801485851).** Beta builds: [TestFlight](https://testflight.apple.com/join/QxnDKhMT). Website: [tripperdash.kolaczek.cz](https://tripperdash.kolaczek.cz).
+**Get it free on the [App Store](https://apps.apple.com/app/id6801485851).** Beta builds: [TestFlight](https://testflight.apple.com/join/QxnDKhMT) (limited places; testers who don't open the app for 30 days may be removed automatically). Website: [tripperdash.kolaczek.cz](https://tripperdash.kolaczek.cz).
 
 ---
 
