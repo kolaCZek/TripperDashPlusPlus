@@ -3,7 +3,7 @@ Tests for the route progress bar's pure decision core
 (`ActiveNavigator.rideProgressFraction`).
 
 Feature (feat/route-progress-bar, Martin 8/2026): a thin bar on the
-bottom edge of the streamed map (x 146…436 of the 526 px frame) showing how
+bottom edge of the streamed map (x 146…380 of the 526 px frame) showing how
 far along the route the rider is — grey behind (done), blue ahead
 (remaining), the map's puck marking the current position.
 
@@ -246,7 +246,6 @@ class TestProgressBarRenderDriftGuard:
         # the turn card" rider photo (8/2026).
         src = _swift_mapviewsource()
         assert "progressBarLeftInset" in src
-        assert "progressBarRightInset" in src
 
     def test_stops_ahead_are_white_and_passed_ones_grey(self):
         # Stops were once a 1.5 px dark hairline nobody could see.

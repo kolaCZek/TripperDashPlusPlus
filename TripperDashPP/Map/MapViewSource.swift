@@ -2026,7 +2026,7 @@ nonisolated extension MapFrame {
         // it. No-op outside a section.
         drawSpeedSectionPanel(into: ctx)
 
-        // Route progress bar — pinned to the BOTTOM EDGE (x 146…436),
+        // Route progress bar — pinned to the BOTTOM EDGE (x 146…380),
         // transform-independent (flat outer ctx) like the pills above.
         // Drawn LAST of the map overlays so it sits on top of the tiles
         // at the very bottom where nothing else lives. No-op when the nav
@@ -3765,7 +3765,7 @@ nonisolated extension MapFrame {
         let signBump: CGFloat = (shouldDrawSpeedLimit || speedSection != nil)
             ? Self.speedLimitSignDiameter + 8
             : 0
-        // The bottom strip (progress bar or compass) runs up to x = 436, under
+        // The bottom strip (progress bar or compass) runs up to x = 380, under
         // the pill's left part: lift the pill above it too.
         let barBump: CGFloat = bottomRow != .off   // bar or compass tape
             ? Self.progressBarZoneHeight + 4 - margin
@@ -4077,22 +4077,21 @@ nonisolated extension MapFrame {
             // Lightning bolt — filled zig-zag.
             ctx.setFillColor(tint)
             ctx.beginPath()
-            ctx.move(to: CGPoint(x: s * 0.52, y: s * 0.70))
-            ctx.addLine(to: CGPoint(x: s * 0.40, y: s * 0.70))
-            ctx.addLine(to: CGPoint(x: s * 0.50, y: s * 0.86))
-            ctx.addLine(to: CGPoint(x: s * 0.42, y: s * 0.86))
-            ctx.addLine(to: CGPoint(x: s * 0.56, y: s * 1.00))
-            ctx.addLine(to: CGPoint(x: s * 0.50, y: s * 0.82))
-            ctx.addLine(to: CGPoint(x: s * 0.58, y: s * 0.82))
+            ctx.move(to: CGPoint(x: s * 0.54, y: s * 0.54))
+            ctx.addLine(to: CGPoint(x: s * 0.36, y: s * 0.80))
+            ctx.addLine(to: CGPoint(x: s * 0.49, y: s * 0.80))
+            ctx.addLine(to: CGPoint(x: s * 0.42, y: s * 1.00))
+            ctx.addLine(to: CGPoint(x: s * 0.66, y: s * 0.72))
+            ctx.addLine(to: CGPoint(x: s * 0.52, y: s * 0.72))
+            ctx.addLine(to: CGPoint(x: s * 0.62, y: s * 0.54))
             ctx.closePath()
             ctx.fillPath()
 
         case .snow:
             fillCloud()
             ctx.setFillColor(tint)
-            for i in 0..<3 {
-                let x = s * (0.30 + 0.20 * CGFloat(i))
-                ctx.fillEllipse(in: CGRect(x: x - s * 0.04, y: s * 0.80, width: s * 0.08, height: s * 0.08))
+            for (x, y) in [(0.28, 0.84), (0.48, 0.92), (0.68, 0.84)] as [(CGFloat, CGFloat)] {
+                ctx.fillEllipse(in: CGRect(x: s * (x - 0.07), y: s * (y - 0.07), width: s * 0.14, height: s * 0.14))
             }
 
         case .ice:
@@ -4121,19 +4120,21 @@ nonisolated extension MapFrame {
             ctx.strokePath()
 
         case .wind:
-            // Two swoosh lines with a little hook.
+            // Three lines, the upper two curling back at the end.
             ctx.setStrokeColor(tint)
             ctx.setLineWidth(max(1.8, s * 0.08))
             ctx.setLineCap(.round)
-            ctx.beginPath()
-            ctx.move(to: CGPoint(x: s * 0.14, y: s * 0.40))
-            ctx.addCurve(to: CGPoint(x: s * 0.74, y: s * 0.34),
-                         control1: CGPoint(x: s * 0.50, y: s * 0.22),
-                         control2: CGPoint(x: s * 0.74, y: s * 0.18))
-            ctx.move(to: CGPoint(x: s * 0.14, y: s * 0.64))
-            ctx.addCurve(to: CGPoint(x: s * 0.66, y: s * 0.70),
-                         control1: CGPoint(x: s * 0.50, y: s * 0.82),
-                         control2: CGPoint(x: s * 0.66, y: s * 0.86))
+            let curl = 220 * CGFloat.pi / 180
+            let wind = CGMutablePath()
+            wind.move(to: CGPoint(x: s * 0.06, y: s * 0.42))
+            wind.addRelativeArc(center: CGPoint(x: s * 0.52, y: s * 0.27), radius: s * 0.15,
+                                startAngle: .pi / 2, delta: -curl)   // up
+            wind.move(to: CGPoint(x: s * 0.06, y: s * 0.56))
+            wind.addRelativeArc(center: CGPoint(x: s * 0.76, y: s * 0.72), radius: s * 0.16,
+                                startAngle: -.pi / 2, delta: curl)   // down
+            wind.move(to: CGPoint(x: s * 0.06, y: s * 0.70))
+            wind.addLine(to: CGPoint(x: s * 0.42, y: s * 0.70))
+            ctx.addPath(wind)
             ctx.strokePath()
         }
     }
@@ -4806,26 +4807,27 @@ nonisolated extension MapFrame {
     /// Top edge (y) of the black strip on the frame's bottom edge that holds
     /// the progress bar or the compass.
     fileprivate static let bottomStripTop: CGFloat = 278
+    private static let bottomStripCorner: CGFloat = 8
 
     /// Left end (x) of the bottom strip. The Tripper dash draws its own turn
     /// card over the bottom-left (`navCardCenter` / `navCardRadius`), which
     /// reaches x ≈ 134 here (rider photo, 8/2026: it hid the bar's start).
     fileprivate static let progressBarLeftInset: CGFloat = 146
 
-    /// Gap (px) right of the progress bar's strip: clears the speed-limit sign.
-    fileprivate static let progressBarRightInset: CGFloat = 90
-
     /// Height (px) from the bottom edge that overlays above the strip keep
     /// free: the strip and a small gap.
     fileprivate static let progressBarZoneHeight: CGFloat = 25
 
-    /// The bottom strip between two x positions. It runs on below the frame,
+    /// The bottom strip, centred under the puck. It runs on below the frame,
     /// so only its upper round corners are seen.
-    private func bottomStrip(from x0: CGFloat, to x1: CGFloat) -> CGPath {
-        let corner: CGFloat = 8
-        return CGPath(roundedRect: CGRect(x: x0, y: Self.bottomStripTop, width: x1 - x0,
-                                          height: frameSize.height - Self.bottomStripTop + corner),
-                      cornerWidth: corner, cornerHeight: corner, transform: nil)
+    private var bottomStrip: CGRect {
+        CGRect(x: Self.progressBarLeftInset, y: Self.bottomStripTop,
+               width: 2 * (puckCenter.x - Self.progressBarLeftInset),
+               height: frameSize.height - Self.bottomStripTop + Self.bottomStripCorner)
+    }
+    private var bottomStripPath: CGPath {
+        CGPath(roundedRect: bottomStrip, cornerWidth: Self.bottomStripCorner,
+               cornerHeight: Self.bottomStripCorner, transform: nil)
     }
 
     // MARK: Dash geometry (docs/dash-visible-area.md, measured ±3 px)
@@ -4864,10 +4866,10 @@ nonisolated extension MapFrame {
     fileprivate func drawCompassTape(into ctx: CGContext) {
         guard bottomRow != .off, rideProgress == nil else { return }
         let cx = puckCenter.x
-        let half = cx - Self.progressBarLeftInset
+        let half = bottomStrip.width / 2
         let gold = CGColor(red: 0.83, green: 0.63, blue: 0.16, alpha: 1)
 
-        let stripPath = bottomStrip(from: cx - half, to: cx + half)
+        let stripPath = bottomStripPath
 
         ctx.saveGState()
         ctx.addPath(stripPath)
@@ -4962,12 +4964,11 @@ nonisolated extension MapFrame {
     /// `rideProgress` (feature off / not navigating).
     fileprivate func drawProgressBar(into ctx: CGContext) {
         guard let p = rideProgress else { return }
-        let stripEnd = frameSize.width - Self.progressBarRightInset
         let puckRadius: CGFloat = 9
         let endGap: CGFloat = 3
         // The puck stays on the strip at both ends of the line.
-        let x0 = Self.progressBarLeftInset + puckRadius + endGap
-        let x1 = stripEnd - puckRadius - endGap
+        let x0 = bottomStrip.minX + puckRadius + endGap
+        let x1 = bottomStrip.maxX - puckRadius - endGap
         let midY: CGFloat = 289
         let lineH: CGFloat = 6
         func x(_ fraction: Double) -> CGFloat { x0 + (x1 - x0) * CGFloat(max(0, min(1, fraction))) }
@@ -4977,7 +4978,7 @@ nonisolated extension MapFrame {
         let black = CGColor(red: 0, green: 0, blue: 0, alpha: 1)
 
         ctx.saveGState()
-        ctx.addPath(bottomStrip(from: Self.progressBarLeftInset, to: stripEnd))
+        ctx.addPath(bottomStripPath)
         ctx.setFillColor(black)
         ctx.fillPath()
 
