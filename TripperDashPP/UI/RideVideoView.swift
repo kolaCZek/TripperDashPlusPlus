@@ -101,7 +101,7 @@ struct RideVideoView: View {
             }
             Section {
                 Button("Create video", systemImage: "film", action: start)
-                    .disabled(track == nil || isLoadingPhotos)
+                    .disabled(track?.hidesEnds != options.hidesEnds || isLoadingPhotos)     // not with the track from before the switch
                 if hasNoTrack { Text(RideVideoError.nothingToShow(hidesEnds: options.hidesEnds).localizedDescription).foregroundStyle(.red) }
                 if let error { Text(error).foregroundStyle(.red) }
             } footer: {
