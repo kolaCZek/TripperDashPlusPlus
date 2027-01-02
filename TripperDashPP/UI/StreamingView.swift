@@ -676,8 +676,8 @@ private struct AboutSettings: View {
 }
 
 /// Settings cell that shows the total on-disk cache footprint (map tiles
-/// + speed-limit + speed-camera data) and offers a single "Clear cache"
-/// button that wipes all three. Kept as its own `View` (not inlined) so
+/// + speed-limit + speed-camera data + what ride videos downloaded) and
+/// offers a single "Clear cache" button that wipes them all. Kept as its own `View` (not inlined) so
 /// the `@State` for the stats stays scoped — the parent Form re-renders
 /// constantly when other settings change and we don't want every
 /// keystroke to trigger another disk walk.
@@ -688,7 +688,8 @@ private struct MapCacheSection: View {
     var body: some View {
         Section("Cache") {
             // One row for the whole on-disk footprint: OSM tiles plus the
-            // RideAlerts JSON caches (speed limits + cameras). They all
+            // RideAlerts JSON caches (speed limits + cameras) and the heights
+            // and satellite pictures of ride videos. They all
             // live under Caches/ and are all safe to drop — the app just
             // re-fetches on the next ride.
             LabeledContent("Cached data") {
@@ -697,13 +698,14 @@ private struct MapCacheSection: View {
             Button(role: .destructive) {
                 Task {
                     isClearing = true
-                    // Clear all three caches. Map tiles are the bulk;
+                    // Clear them all. Map tiles are the bulk;
                     // clearing the speed-limit cache is also what fixes a
                     // stale pre-shadow-guard entry still showing a phantom
                     // limit (e.g. a 90 on a 50 street).
                     await TileDiskCache.shared.clearAll()
                     await SpeedLimitService.shared.clearDiskCache()
                     await SpeedCameraService.shared.clearDiskCache()
+                    RideVideoDownloads.clear()
                     await refresh()
                     isClearing = false
                 }
@@ -731,14 +733,14 @@ private struct MapCacheSection: View {
     }
 
     private func refresh() async {
-        // Sum all three on-disk caches so the row reflects the true
+        // Sum all on-disk caches so the row reflects the true
         // footprint and the button enables whenever ANY cache has data
         // (not just map tiles).
         let tiles = await TileDiskCache.shared.statsAll()
         let limits = await SpeedLimitService.shared.diskCacheStats()
         let cameras = await SpeedCameraService.shared.diskCacheStats()
         stats = (count: tiles.count + limits.count + cameras.count,
-                 bytes: tiles.bytes + limits.bytes + cameras.bytes)
+                 bytes: tiles.bytes + limits.bytes + cameras.bytes + RideVideoDownloads.bytesOnDisk)
     }
 
     /// Built once, not per render (main-actor-isolated like the view).

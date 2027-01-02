@@ -48,7 +48,7 @@ Privacy policy: https://tripperdash.kolaczek.cz/privacy.html
 
 - [ ] 2.1.0: deploy the website first (`privacy.html` covers the screen share), with the "Last updated" date of that day. Redraw the bottom row in `website/src/dash-render.html` first (new progress bar) and re-render the hero image.
 - [ ] 2.1.0: the notes above are at the field's limit, so cut the 2.0.0 section and add: "Screen share (iOS 27+, the two-rectangles icon at the top of the main screen): the rider can show part of another app's screen on the dash. It starts only from the system's sharing sheet and stops with the ride, when the phone locks or on Stop. Background mode "screen-capture" keeps it running while that other app is open. Frames go only to the bike's dash over its Wi-Fi; nothing is recorded or uploaded." In Demo mode, share, stay in another app for at least 5 seconds and come back: the demo dash shows it.
-- [ ] 2.1.0: also say in the notes that "Create video" (trip card, Ride history) makes the video on the iPhone, with photos from the system picker, and uploads nothing.
+- [ ] 2.1.0: also say in the notes that "Create video" (trip card, Ride history) makes the video on the iPhone, with photos from the system picker, and uploads nothing. Add its servers to the list: Terrain Tiles (AWS) for heights, EOX for satellite pictures.
 - [ ] Both Pro products "Ready to Submit" and added to the 2.0.0 version (the first subscription must ship with a binary); Paid Apps agreement active; group localization and review screenshot (docs/app-store-listing.md → TripperDash++ Pro)
 - [ ] Confirm Settings actually has a visible "Demo mode" toggle with that exact label
 - [ ] Confirm the CTA reads "Connect (demo)" in demo mode (PR #105 — merged)

@@ -54,7 +54,7 @@ nonisolated final class RideVideoRenderer {
         progress(.loading(0))
         let heights = try await groundHeights()
         let path = RideVideoCameraPath(track: track, heights: heights)
-        let views = stride(from: 0, to: timeline.frames, by: 6).map { path.camera(at: Double($0) / Double(RideVideoTimeline.fps), in: timeline) }
+        let views = (0..<timeline.frames).map { path.camera(at: Double($0) / Double(RideVideoTimeline.fps), in: timeline) }
         try await RideVideoScene.download(views, world: track.world, look: options.look) { progress(.loading($0)) }
 
         try? FileManager.default.removeItem(at: url)

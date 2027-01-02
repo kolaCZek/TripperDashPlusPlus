@@ -254,6 +254,13 @@ struct RideVideoTests {
         #expect(RideVideoSatellite.parts(of: .init(z: 14, x: 1, y: 2)) == [.init(z: 14, x: 1, y: 2)])
     }
 
+    /// What the server sends for the open sea: a PNG, not a JPEG.
+    @Test func readsTheOpenSea() throws {
+        let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="))
+        #expect(RideVideoSatellite.image(png)?.width == 1)
+        #expect(RideVideoSatellite.image(Data("<html>busy</html>".utf8)) == nil)
+    }
+
     // MARK: Photo files
 
     @Test func readsPhotoTimes() throws {

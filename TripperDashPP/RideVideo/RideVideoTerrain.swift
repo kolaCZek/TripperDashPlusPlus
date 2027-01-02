@@ -39,6 +39,45 @@ nonisolated enum RideVideoError: LocalizedError {
 
 nonisolated struct RideVideoTileID: Hashable, Sendable { var z: Int, x: Int, y: Int }
 
+/// Downloads that stay on the phone: neither mountains nor a finished edition
+/// of pictures change. Settings → Clear cache empties them.
+nonisolated struct RideVideoDownloads: Sendable {
+    static let heights = RideVideoDownloads(folder: "TerrainTiles")
+    static let satellite = RideVideoDownloads(folder: "SatelliteTiles")
+
+    private let cache: URLCache
+    private let session: URLSession
+
+    private init(folder: String) {
+        cache = URLCache(memoryCapacity: 4 << 20, diskCapacity: 100 << 20, directory: URL.cachesDirectory.appending(path: folder))
+        let config = URLSessionConfiguration.default
+        config.urlCache = cache
+        config.timeoutIntervalForRequest = 15
+        config.httpMaximumConnectionsPerHost = 4                 // free servers: no rush
+        config.httpAdditionalHeaders = ["User-Agent": appUserAgent]
+        session = URLSession(configuration: config)
+    }
+
+    /// `read` says whether the answer is any good. If not, the next try goes
+    /// past the cache, or a bad answer would stay for ever.
+    func get<T: Sendable>(_ url: URL, read: @Sendable (Data) -> T?) async -> T? {
+        for pause in [0, 1, 4] {
+            try? await Task.sleep(for: .seconds(pause))
+            if Task.isCancelled { return nil }
+            let request = URLRequest(url: url, cachePolicy: pause == 0 ? .returnCacheDataElseLoad : .reloadIgnoringLocalCacheData)
+            if let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
+               let result = read(data) { return result }
+        }
+        return nil
+    }
+
+    static var bytesOnDisk: Int { heights.cache.currentDiskUsage + satellite.cache.currentDiskUsage }
+    static func clear() {
+        heights.cache.removeAllCachedResponses()
+        satellite.cache.removeAllCachedResponses()
+    }
+}
+
 /// Heights of one tile, 256 × 256 metres above the sea, north-west first.
 nonisolated struct RideVideoHeights: Sendable {
     static let side = 256
@@ -102,24 +141,9 @@ nonisolated struct RideVideoHeights: Sendable {
 
     // MARK: - Download
 
-    private static let session: URLSession = {
-        let config = URLSessionConfiguration.default
-        config.urlCache = URLCache(memoryCapacity: 4 << 20, diskCapacity: 100 << 20,
-                                   directory: URL.cachesDirectory.appending(path: "TerrainTiles"))
-        config.requestCachePolicy = .returnCacheDataElseLoad     // mountains don't move
-        config.timeoutIntervalForRequest = 15
-        config.httpAdditionalHeaders = ["User-Agent": appUserAgent]
-        return URLSession(configuration: config)
-    }()
-
     static func load(_ t: RideVideoTileID) async -> RideVideoHeights? {
         let url = URL(string: "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/\(t.z)/\(t.x)/\(t.y).png")!
-        for _ in 0..<3 {
-            if Task.isCancelled { return nil }
-            if let (data, response) = try? await session.data(from: url), (response as? HTTPURLResponse)?.statusCode == 200,
-               let heights = autoreleasepool(invoking: { RideVideoHeights(png: data) }) { return heights }
-        }
-        return nil
+        return await RideVideoDownloads.heights.get(url) { data in autoreleasepool { RideVideoHeights(png: data) } }
     }
 }
 
@@ -129,17 +153,6 @@ nonisolated enum RideVideoSatellite {
     static let maxZoom = 14
     /// Has to be in every video that shows them.
     static let credit = "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017)"
-
-    private static let session: URLSession = {
-        let config = URLSessionConfiguration.default
-        config.urlCache = URLCache(memoryCapacity: 4 << 20, diskCapacity: 100 << 20,
-                                   directory: URL.cachesDirectory.appending(path: "SatelliteTiles"))
-        config.requestCachePolicy = .returnCacheDataElseLoad     // a finished edition
-        config.timeoutIntervalForRequest = 15
-        config.httpMaximumConnectionsPerHost = 4                 // a free server: no rush
-        config.httpAdditionalHeaders = ["User-Agent": appUserAgent]
-        return URLSession(configuration: config)
-    }()
 
     static func parts(of t: RideVideoTileID) -> [RideVideoTileID] {
         guard t.z < maxZoom else { return [t] }
@@ -156,15 +169,10 @@ nonisolated enum RideVideoSatellite {
         return out
     }
 
+    /// The open sea comes as a one-colour PNG in spite of the name.
     private static func picture(_ t: RideVideoTileID) async -> Data? {
         let url = URL(string: "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/\(t.z)/\(t.y)/\(t.x).jpg")!
-        for pause in [0, 1, 4] {                                 // it slows a busy app down
-            try? await Task.sleep(for: .seconds(pause))
-            if Task.isCancelled { return nil }
-            if let (data, response) = try? await session.data(from: url), (response as? HTTPURLResponse)?.statusCode == 200,
-               data.starts(with: [0xFF, 0xD8]) { return data }       // a JPEG, not an error page
-        }
-        return nil
+        return await RideVideoDownloads.satellite.get(url) { data in autoreleasepool { image(data) != nil ? data : nil } }
     }
 
     static func image(_ data: Data) -> CGImage? {
@@ -310,7 +318,7 @@ nonisolated final class RideVideoScene {
     fragment float4 paint(Out in [[stage_in]], texture2d<float> map [[texture(0)]], constant Uniforms &u [[buffer(1)]]) {
         constexpr sampler s(filter::linear, mip_filter::linear, max_anisotropy(8));
         float3 c = map.sample(s, in.uv).rgb;
-        c = saturate(pow(mix(float3(dot(c, float3(0.3, 0.59, 0.11))), c, u.tone.x), u.tone.y));
+        c = pow(saturate(mix(float3(dot(c, float3(0.3, 0.59, 0.11))), c, u.tone.x)), u.tone.y);
         return float4(mix(c, float3(0.87, 0.92, 0.96), 0.75 * smoothstep(1.5, 4.5, in.away)), 1);
     }
     """
@@ -386,6 +394,7 @@ nonisolated final class RideVideoScene {
             async let satellite = look == .satellite ? RideVideoSatellite.load(id) : nil
             guard let heights = await RideVideoHeights.load(id) else { throw Task.isCancelled ? CancellationError() : RideVideoError.noMap }
             let (data, pictures) = (await map, await satellite)
+            if look == .satellite, pictures == nil { throw Task.isCancelled ? CancellationError() : RideVideoError.noSatellite }
             // Or the pictures it is made of stay in memory until the video is done.
             guard let tile = autoreleasepool(invoking: {
                 RideVideoTile(id, map: data, satellite: pictures, heights: heights, world: world, exaggeration: exaggeration, rideZoom: rideZoom, device: device)
