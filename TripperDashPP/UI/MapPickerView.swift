@@ -40,6 +40,9 @@ struct MapPickerView: View {
     @State private var showScreenShare = false
     @State private var showSavedRoutes = false
     @State private var showRideHistory = false
+    /// The ride as it was when "Create video" was tapped: the trip card and
+    /// its totals can go away (bike off) while the video is being made.
+    @State private var videoRide: RideStats?
     @State private var showWhatsNew = false
 
     /// Armed when the rider taps "Connect & start navigation" while a plan
@@ -133,7 +136,7 @@ struct MapPickerView: View {
     /// Another sheet/cover/dialog is up; SwiftUI would drop an alert
     /// presented now (and the save with it).
     private var anotherModalUp: Bool {
-        showSettings || showScreenShare || showSavedRoutes || showRideHistory
+        showSettings || showScreenShare || showSavedRoutes || showRideHistory || videoRide != nil
             || showSearch || showFavoriteEditor || showRoutePreferences
             || showLongPressDialog || showBikePicker || showDiscardPlanDialog
             || showEditRoute || showWhatsNew
@@ -326,6 +329,14 @@ struct MapPickerView: View {
         .sheet(isPresented: $showRideHistory) {
             RideHistoryView()
                 .environment(status)
+        }
+        .sheet(isPresented: Binding(get: { videoRide != nil }, set: { if !$0 { videoRide = nil } })) {
+            if let videoRide {
+                NavigationStack {
+                    RideVideoView(ride: videoRide, isSheet: true)
+                }
+                .environment(status)
+            }
         }
         .sheet(isPresented: $showSearch, onDismiss: {
             // Clear the one-shot routing flags. Both are set BEFORE the
@@ -686,6 +697,8 @@ struct MapPickerView: View {
                         // Drop the on-disk copy too, so closing the summary
                         // means it won't re-appear on the next app launch.
                         status.rideStats.acknowledgeSummary()
+                    }, onCreateVideo: {
+                        videoRide = status.rideStats.stats
                     })
                         .padding(.horizontal, 10)
                 }

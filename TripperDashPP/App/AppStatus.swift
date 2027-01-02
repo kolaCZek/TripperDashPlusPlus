@@ -1251,6 +1251,12 @@ final class AppStatus {
         mapViewSource.setTileCache(nil)              // free the tiles baked around the rider
     }
 
+    /// A ride video is being made (`RideVideoView`): iOS stops it on the lock
+    /// screen, so the screen stays on.
+    var isMakingVideo = false {
+        didSet { if isMakingVideo != oldValue { applyKeepAwake() } }
+    }
+
     /// Re-evaluate whether the wakelock should be active. Called any
     /// time `keepAwakeWhileStreaming` toggles, the streaming state
     /// changes, the ride intent or a pending Shortcuts request changes, or
@@ -1337,7 +1343,7 @@ final class AppStatus {
             }
             // Screen kept on only for a ride (as before): an idle connected
             // app in the foreground still auto-locks.
-            UIApplication.shared.isIdleTimerDisabled = rideWanted || shortcutConnect
+            UIApplication.shared.isIdleTimerDisabled = rideWanted || shortcutConnect || isMakingVideo
         } else {
             if let token = wakelockToken {
                 locationService.stop(token: token)
@@ -1350,7 +1356,7 @@ final class AppStatus {
                     voiceNavigator.stopSession()
                 }
             }
-            UIApplication.shared.isIdleTimerDisabled = false
+            UIApplication.shared.isIdleTimerDisabled = isMakingVideo
         }
     }
 

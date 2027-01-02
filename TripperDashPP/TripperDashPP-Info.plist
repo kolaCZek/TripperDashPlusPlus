@@ -63,6 +63,11 @@
 	<key>NSAppleMusicUsageDescription</key>
 	<string>TripperDash++ shows the song playing in the Music app on your dash, and lets the dash joystick play, pause and skip songs.</string>
 
+	<!-- "Save Video" in the share sheet of a ride video. Adding only: photos
+	     come from the system picker, which needs no permission. -->
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>TripperDash++ saves the ride videos you make to your photos.</string>
+
 	<!-- iOS 27+: Screen share (ScreenCaptureKit). -->
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>TripperDash++ shows the part of the screen you choose on your bike's dash while you share it. Nothing is recorded or sent anywhere else.</string>

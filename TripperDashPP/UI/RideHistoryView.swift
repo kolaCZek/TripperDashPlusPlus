@@ -129,6 +129,16 @@ private struct RideHistoryDetailView: View {
 
             if let route {
                 Section {
+                    NavigationLink {
+                        RideVideoView(ride: ride)
+                    } label: {
+                        Label("Create video", systemImage: "film")
+                    }
+                } footer: {
+                    Text("Your ride on a 3D map, with your photos.")
+                }
+
+                Section {
                     Button {
                         guard !isSaved else { return }
                         status.savedRoutesStore.add(route)
