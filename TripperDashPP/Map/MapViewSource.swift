@@ -288,7 +288,7 @@ final class MapViewSource: NSObject, FrameSource {
     ///   - `coarseTileCache` (z=13): wide overview when zoomed way out,
     ///     so the frame corners stay covered instead of going black.
     ///   - `fineTileCache` (z=16): sharp streets when zoomed in (from
-    ///     `fineEdge`: standstill to ~65 km/h), instead of a blurry
+    ///     `fineEdge`: in Prague with Normal, standstill to ~65 km/h), instead of a blurry
     ///     upscaled z=15 stitch.
     /// The renderer is zoom-agnostic (it reads pxPerDeg from each tile),
     /// so switching layer is purely a matter of which cache we ask for a
@@ -498,12 +498,14 @@ final class MapViewSource: NSObject, FrameSource {
         frameDirty = true
         let factor = zoomIn ? zoomBiasStep : 1.0 / zoomBiasStep
         let before = userZoomBias
-        userZoomBias = min(max(userZoomBias * factor, zoomBiasRange.lowerBound),
-                           zoomBiasRange.upperBound)
+        // Not past `maxZoom` either, or presses there would do nothing.
+        let closest = min(zoomBiasRange.upperBound, max(1, Self.maxZoom / automaticZoom))
+        userZoomBias = min(max(userZoomBias * factor, zoomBiasRange.lowerBound), closest)
         // If the clamp swallowed the whole step, we were already at the
         // limit — the press did nothing to the zoom. Use a small epsilon
-        // to absorb floating-point noise from the multiply.
-        let atLimit = abs(userZoomBias - before) < 1e-6
+        // to absorb floating-point noise from the multiply. (`closest` can
+        // sink under the bias before a turn: a press in is blocked then too.)
+        let atLimit = zoomIn ? userZoomBias < before + 1e-6 : userZoomBias > before - 1e-6
         lastZoomBiasNudge = Date()
         zoomOsd = (symbol: zoomIn ? "＋" : "－",
                    until: Date().addingTimeInterval(1.2),
@@ -652,7 +654,7 @@ final class MapViewSource: NSObject, FrameSource {
     }
 
     /// Follow track: the fine (z=16) corridor along `coords`, which is what
-    /// the dash draws up to ~65 km/h (z=15 only above). Installed empty at
+    /// the dash draws from `fineEdge` up (z=15 only below). Installed empty at
     /// once; `extendTileCache` bakes it ahead of the rider, like navigation's
     /// fine layer (`buildFineLayer`, which needs the route line).
     private func startFollowedTrackFineLayer(_ track: [CLLocationCoordinate2D], style: MapStyle) {
@@ -1850,7 +1852,7 @@ nonisolated final class MapFrame: @unchecked Sendable {
         // smaller and z=15 drawn larger err equally): below it z=16 would be
         // minified to 0.54–0.7× (labels at ~half size, aliased thin lines,
         // #257 audit), above it z=15 would be upscaled. That puts z=16 on
-        // from standstill to ~65 km/h and z=15 above.
+        // at lower speeds and z=15 above (~65 km/h in Prague with Normal).
         let coarseEdge: CGFloat = 0.85
         let fineEdge = Self.fineEdge
         let margin = Self.layerMargin
@@ -1861,7 +1863,7 @@ nonisolated final class MapFrame: @unchecked Sendable {
             // zoom-out that asked for coarse has fully reverted and base
             // covers the frame again. Coarse only exists for the joystick
             // zoom-out: autozoom alone never goes below 0.8, but above
-            // ~116 km/h it settles under the `coarseEdge + margin` exit
+            // ~116 km/h (Prague, Normal) it settles under the `coarseEdge + margin` exit
             // (0.93), so without the neutral-bias exit a single LEFT press
             // on a highway left the rider on 3-4x upscaled z=13 tiles
             // ("roads like a splash of paint", field report 9/2026) until
@@ -2842,10 +2844,11 @@ extension MapViewSource {
     ///   0 km/h → 2.0×   (city — tight, street-level detail)
     ///  60 km/h → ~1.45× (rural / regional)
     /// 130+ km/h → 0.8×  (highway, wide field of view)
-    /// The speed term is clamped to [0.8, 2.0], adjusted by the rider's
-    /// `dashZoom`, then multiplied by `maneuverZoomBoost()` and `userZoomBias`, so the result can leave
-    /// that band. If speed is invalid (CoreLocation reports < 0 when
-    /// unknown) the last valid speed term is used, so the bias still applies.
+    /// The speed term is clamped to [0.8, 2.0], adjusted by `latitudeZoom`
+    /// and the rider's `dashZoom`, then multiplied by `maneuverZoomBoost()`
+    /// and `userZoomBias`, so the result can leave that band. If speed is
+    /// invalid (CoreLocation reports < 0 when unknown) the last valid speed
+    /// term is used, so the bias still applies.
     ///
     /// Tuned up from the original 0.6–1.5 range on rider feedback
     /// (2026-06: "city map is too zoomed out, hard to see where to go").
@@ -2856,11 +2859,25 @@ extension MapViewSource {
             let raw = 2.0 - CGFloat(kmh) * 0.00923
             lastSpeedZoom = min(max(raw, 0.8), 2.0)
         }
-        // The closest the joystick gets with Normal is enough for all.
-        return min(dashZoom.applied(to: lastSpeedZoom) * maneuverZoomBoost() * userZoomBias, Self.maxZoom)
+        return min(automaticZoom * userZoomBias, Self.maxZoom)
     }
 
-    /// 2.0 (standstill) × 1.45 (turn) × 2.5 (joystick).
+    /// The zoom without the joystick.
+    private var automaticZoom: CGFloat {
+        let here = lastSpeedZoom * Self.latitudeZoom(lastFix?.coordinate.latitude ?? 50)
+        return dashZoom.applied(to: here) * maneuverZoomBoost()
+    }
+
+    /// Mercator tiles cover more ground towards the equator: at the same zoom
+    /// a rider in Bengaluru saw half as much again as one in Prague, where the
+    /// speed curve was tuned. This shows both the same width of land. North of
+    /// 50° nothing changes: the map would only get wider, and blurred.
+    nonisolated static func latitudeZoom(_ latitude: Double) -> CGFloat {
+        max(1, cos(latitude * .pi / 180) / cos(50 * .pi / 180))
+    }
+
+    /// 2.0 (standstill) × 1.45 (turn) × 2.5 (joystick). Closer than that the
+    /// tiles are blurred, whatever the setting and latitude.
     private static let maxZoom: CGFloat = 7.25
 
     /// Extra zoom-in as a maneuver approaches, so the rider can see

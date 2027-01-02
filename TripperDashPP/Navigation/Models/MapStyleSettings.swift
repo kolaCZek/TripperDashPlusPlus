@@ -66,9 +66,10 @@ final class MapStyleSettings {
             }
         }
 
-        /// The speed part of the zoom (0.8…2) as the rider wants it. Never
+        /// The zoom for the speed and latitude (0.8…3.1) as the rider wants it. Never
         /// under 0.8: below that only the coarse tiles cover the dash, and
-        /// they are blurred. So Far changes nothing on a motorway.
+        /// they are blurred. So in central Europe Far changes nothing on a
+        /// motorway.
         func applied(to speedZoom: CGFloat) -> CGFloat { max(0.8, speedZoom * factor) }
     }
 

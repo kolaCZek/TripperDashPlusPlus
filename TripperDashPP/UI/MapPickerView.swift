@@ -1576,7 +1576,7 @@ struct MapPickerView: View {
     /// handshake. It now starts after the bake's first batch (the route row
     /// of the first `RouteTileCache.firstBatchMeters`), not after the whole
     /// window and its wing rows: the fine layer is the map the dash shows
-    /// below ~65 km/h, and the stitch no longer runs on the main actor.
+    /// at lower speeds, and the stitch no longer runs on the main actor.
     private func prerenderRouteTiles(_ route: MKPolyline) async {
         // A reroute / alternative switch can land before or during this
         // 8 km bake; its own (shorter, later-started) bake then owns the

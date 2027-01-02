@@ -197,4 +197,14 @@ def test_zoom_buttons_work_without_a_gps_speed():
     assert "lastSpeedZoom = min(max(raw, 0.8), 2.0)" in body
     # A -1 speed must not update the term (it would clamp to the 2.0 street zoom in a tunnel).
     assert "if speed >= 0 {" in body
-    assert "dashZoom.applied(to: lastSpeedZoom) * maneuverZoomBoost() * userZoomBias" in body
+    assert "min(automaticZoom * userZoomBias, Self.maxZoom)" in body
+    automatic = decl_body(src, "private var automaticZoom: CGFloat")
+    assert "lastSpeedZoom * Self.latitudeZoom(" in automatic
+    assert "dashZoom.applied(to: here) * maneuverZoomBoost()" in automatic
+    # A press towards the cap has to move the map or show the blocked sign.
+    press = decl_body(src, "func applyZoomButton(")
+    assert "Self.maxZoom / automaticZoom" in press
+    # The saved choice reaches the renderer at launch.
+    app = strip_comments((pathlib.Path(__file__).resolve().parents[3]
+                          / "TripperDashPP/App/AppStatus.swift").read_text(encoding="utf-8"))
+    assert "s.dashZoom = mapStyleSettings.dashZoom" in app

@@ -315,7 +315,7 @@ def test_swift_zoom_osd_flags_at_limit():
     root = pathlib.Path(__file__).resolve().parents[3]
     src = (root / "TripperDashPP" / "Map" / "MapViewSource.swift").read_text()
     assert "atLimit: Bool)?" in src, "zoomOsd must carry an atLimit flag"
-    assert "let atLimit = abs(userZoomBias - before) < 1e-6" in src, (
+    assert "let atLimit = zoomIn ? userZoomBias < before + 1e-6 : userZoomBias > before - 1e-6" in src, (
         "applyZoomButton must set atLimit when the clamp swallows the step"
     )
     # drawZoomOsd must render a distinct blocked state (ring + slash).
