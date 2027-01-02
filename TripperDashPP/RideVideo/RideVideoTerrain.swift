@@ -424,32 +424,50 @@ nonisolated final class RideVideoScene {
                                       want: TileWant(window: TileBakeWindow(behind: .infinity, ahead: .infinity), offset: 1e9))
     }
 
+    /// Pauses before each round of `download`. One "too busy" from the map
+    /// server makes `OSMTileFetcher` drop everything that waits, for 10 s or
+    /// for a minute. The dash can't wait that long, a video can.
+    static let rounds: [Double] = [0, 12, 65]
+
     /// Download for all these views, so drawing never waits. `progress` 0…1.
     static func download(_ cameras: [RideVideoCamera], world: RideVideoWorld, look: RideVideoOptions.Look, progress: @Sendable (Double) -> Void) async throws {
         let all = Array(Set(cameras.flatMap { RideVideoTileChoice.tiles(for: $0, world: world) }))
-        var next = 0, done = 0, holes = 0
-        try await withThrowingTaskGroup(of: Bool.self) { group in
-            func add() {
-                guard next < all.count else { return }
-                let t = all[next]
-                next += 1
-                group.addTask {
-                    async let map = map(t)
-                    guard await RideVideoHeights.load(t) != nil else { throw Task.isCancelled ? CancellationError() : RideVideoError.noMap }
-                    if look == .satellite, await RideVideoSatellite.load(t) == nil { throw Task.isCancelled ? CancellationError() : RideVideoError.noSatellite }
-                    return await map != nil
-                }
-            }
-            for _ in 0..<4 { add() }
-            while let ok = try await group.next() {
-                done += 1
-                if !ok { holes += 1 }
-                progress(Double(done) / Double(all.count))
-                add()
-            }
+        let missing = try await fetch(all, pauses: rounds, progress: progress) { t in
+            async let map = map(t)
+            guard await RideVideoHeights.load(t) != nil else { throw Task.isCancelled ? CancellationError() : RideVideoError.noMap }
+            if look == .satellite, await RideVideoSatellite.load(t) == nil { throw Task.isCancelled ? CancellationError() : RideVideoError.noSatellite }
+            return await map != nil
         }
         // A few bare tiles don't spoil it, a map full of them does.
-        guard holes * 10 <= all.count else { throw RideVideoError.noMap }
+        guard missing * 10 <= all.count else { throw RideVideoError.noMap }
+    }
+
+    /// Four at a time, and what `load` said no to again in the next round. A
+    /// round ends early once a tenth has failed. Returns how many are missing.
+    static func fetch<T: Sendable>(_ all: [T], pauses: [Double], progress: @Sendable (Double) -> Void,
+                                   load: @escaping @Sendable (T) async throws -> Bool) async throws -> Int {
+        var waiting = all
+        for pause in pauses where !waiting.isEmpty {
+            try await Task.sleep(for: .seconds(pause))
+            var failed: [T] = [], next = 0
+            let round = waiting
+            try await withThrowingTaskGroup(of: (T, Bool).self) { group in
+                func add() {
+                    guard next < round.count, failed.count * 10 <= all.count else { return }
+                    let t = round[next]
+                    next += 1
+                    group.addTask { (t, try await load(t)) }
+                }
+                for _ in 0..<4 { add() }
+                while let (t, ok) = try await group.next() {
+                    if !ok { failed.append(t) }
+                    progress(Double(all.count - failed.count - (round.count - next)) / Double(all.count))
+                    add()
+                }
+            }
+            waiting = failed + round[next...]
+        }
+        return waiting.count
     }
 
     /// The drawn height at `p`, 0 where nothing is drawn.

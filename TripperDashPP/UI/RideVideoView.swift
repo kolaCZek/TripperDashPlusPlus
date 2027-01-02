@@ -46,6 +46,7 @@ struct RideVideoView: View {
     @State private var phase = Phase.setup
     @State private var work: Task<Void, Never>?
     @State private var leftApp = false
+    @State private var isCancelling = false
     @State private var error: String?
 
     private var isMaking: Bool { if case .making = phase { true } else { false } }
@@ -190,6 +191,7 @@ struct RideVideoView: View {
 
     private func start() {
         error = nil
+        isCancelling = false
         phase = .making(.loading(0))
         work = Task { await make() }
     }
@@ -242,7 +244,12 @@ struct RideVideoView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            Button("Cancel", role: .cancel) { work?.cancel() }
+            // A download on its way can take a while to let go.
+            Button(isCancelling ? "Cancelling…" : "Cancel", role: .cancel) {
+                isCancelling = true
+                work?.cancel()
+            }
+            .disabled(isCancelling)
         }
         .padding()
     }

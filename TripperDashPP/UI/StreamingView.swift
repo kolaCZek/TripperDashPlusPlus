@@ -752,7 +752,9 @@ private struct MapCacheSection: View {
     }()
 
     private func formatStats(_ s: (count: Int, bytes: Int)) -> String {
-        if s.count == 0 { return "Empty" }
+        // What ride videos downloaded has a size but no count, and an emptied
+        // URLCache keeps a small file.
+        if s.count == 0 { return s.bytes < 1 << 20 ? "Empty" : Self.byteFormatter.string(fromByteCount: Int64(s.bytes)) }
         let files = s.count == 1 ? "1 file" : "\(s.count) files"
         return "\(files) • \(Self.byteFormatter.string(fromByteCount: Int64(s.bytes)))"
     }

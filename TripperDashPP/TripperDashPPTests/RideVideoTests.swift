@@ -261,6 +261,27 @@ struct RideVideoTests {
         #expect(RideVideoSatellite.image(Data("<html>busy</html>".utf8)) == nil)
     }
 
+    private actor Server {
+        private(set) var asked = 0
+        private let busy: Range<Int>
+        init(busy: Range<Int>) { self.busy = busy }
+        func answer() -> Bool { asked += 1; return !busy.contains(asked) }
+    }
+
+    /// The server is busy for a while in the middle: the video waits for it.
+    @Test func aBusyServerDoesNotEndTheVideo() async throws {
+        let server = Server(busy: 50..<62)
+        #expect(try await RideVideoScene.fetch(Array(0..<100), pauses: [0, 0.01, 0.01], progress: { _ in }) { _ in await server.answer() } == 0)
+        #expect(await server.asked == 112)
+    }
+
+    /// One that is down is not asked for every tile, and some stay missing.
+    @Test func aDeadServerIsLeftAlone() async throws {
+        let server = Server(busy: 0..<100_000)
+        #expect(try await RideVideoScene.fetch(Array(0..<400), pauses: [0, 0.01, 0.01], progress: { _ in }) { _ in await server.answer() } == 400)
+        #expect(await server.asked < 3 * 50)
+    }
+
     // MARK: Photo files
 
     @Test func readsPhotoTimes() throws {
