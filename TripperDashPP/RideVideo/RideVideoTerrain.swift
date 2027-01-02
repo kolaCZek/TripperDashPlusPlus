@@ -117,7 +117,7 @@ nonisolated struct RideVideoHeights: Sendable {
         for _ in 0..<3 {
             if Task.isCancelled { return nil }
             if let (data, response) = try? await session.data(from: url), (response as? HTTPURLResponse)?.statusCode == 200,
-               let heights = RideVideoHeights(png: data) { return heights }
+               let heights = autoreleasepool(invoking: { RideVideoHeights(png: data) }) { return heights }
         }
         return nil
     }
@@ -147,25 +147,28 @@ nonisolated enum RideVideoSatellite {
     }
 
     /// nil = one of them is missing.
-    static func load(_ t: RideVideoTileID) async -> [CGImage]? {
-        var out: [CGImage] = []
+    static func load(_ t: RideVideoTileID) async -> [Data]? {
+        var out: [Data] = []
         for p in parts(of: t) {
-            guard let image = await picture(p) else { return nil }
-            out.append(image)
+            guard let data = await picture(p) else { return nil }
+            out.append(data)
         }
         return out
     }
 
-    private static func picture(_ t: RideVideoTileID) async -> CGImage? {
+    private static func picture(_ t: RideVideoTileID) async -> Data? {
         let url = URL(string: "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/\(t.z)/\(t.y)/\(t.x).jpg")!
         for pause in [0, 1, 4] {                                 // it slows a busy app down
             try? await Task.sleep(for: .seconds(pause))
             if Task.isCancelled { return nil }
             if let (data, response) = try? await session.data(from: url), (response as? HTTPURLResponse)?.statusCode == 200,
-               let source = CGImageSourceCreateWithData(data as CFData, nil),
-               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) { return image }
+               data.starts(with: [0xFF, 0xD8]) { return data }       // a JPEG, not an error page
         }
         return nil
+    }
+
+    static func image(_ data: Data) -> CGImage? {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
     }
 }
 
@@ -212,7 +215,7 @@ nonisolated final class RideVideoTile {
     private let grid: [Float]
 
     /// `satellite`: pictures instead of the map, which then gives only the names.
-    init?(_ id: RideVideoTileID, map: Data?, satellite: [CGImage]?, heights: RideVideoHeights, world: RideVideoWorld, exaggeration: Double,
+    init?(_ id: RideVideoTileID, map: Data?, satellite: [Data]?, heights: RideVideoHeights, world: RideVideoWorld, exaggeration: Double,
           rideZoom: Int, device: MTLDevice) {
         (corner, side) = world.tile(z: id.z, x: id.x, y: id.y)
         let paths = map.flatMap { VectorTilePaths.cached(z: id.z, x: id.x, y: id.y, data: $0) }
@@ -228,7 +231,8 @@ nonisolated final class RideVideoTile {
         if let satellite {
             let n = satellite.count > 1 ? 2 : 1, side = CGFloat(px / n)
             ctx.interpolationQuality = .high
-            for (i, image) in satellite.enumerated() {           // y up here: the first row goes to the top
+            for (i, data) in satellite.enumerated() {            // y up here: the first row goes to the top
+                guard let image = RideVideoSatellite.image(data) else { continue }
                 ctx.draw(image, in: CGRect(x: CGFloat(i % n) * side, y: CGFloat(px) - CGFloat(i / n + 1) * side, width: side, height: side))
             }
         } else if let paths {
@@ -381,7 +385,11 @@ nonisolated final class RideVideoScene {
             async let map = Self.map(id)
             async let satellite = look == .satellite ? RideVideoSatellite.load(id) : nil
             guard let heights = await RideVideoHeights.load(id) else { throw Task.isCancelled ? CancellationError() : RideVideoError.noMap }
-            guard let tile = await RideVideoTile(id, map: map, satellite: satellite, heights: heights, world: world, exaggeration: exaggeration, rideZoom: rideZoom, device: device) else {
+            let (data, pictures) = (await map, await satellite)
+            // Or the pictures it is made of stay in memory until the video is done.
+            guard let tile = autoreleasepool(invoking: {
+                RideVideoTile(id, map: data, satellite: pictures, heights: heights, world: world, exaggeration: exaggeration, rideZoom: rideZoom, device: device)
+            }) else {
                 throw RideVideoError.drawing("Not enough memory.")
             }
             tiles[id] = tile

@@ -185,7 +185,7 @@ nonisolated final class RideVideoRenderer {
         if closing > 0 { ctx.faded(closing) { drawCard(dropped: (1 - closing) * 80, ctx) } }
         let onDark = hasNumbers && riding > 0.4
         for (i, line) in ([Self.credit] + (options.look == .satellite ? [RideVideoSatellite.credit] : [])).enumerated() {
-            let credit = text(line, i == 0 ? 21 : 17, .medium, color: onDark ? .white : UIColor(white: 0.1, alpha: 1), halo: onDark ? nil : .white)
+            let credit = text(line, i == 0 ? 21 : 17, .medium, color: onDark ? .white : ink.text, halo: onDark ? nil : ink.halo)
             credit.draw(at: CGPoint(x: Self.size.width - 24 - credit.size().width, y: Self.size.height - 38 - Double(i) * 26))
         }
     }
@@ -248,6 +248,11 @@ nonisolated final class RideVideoRenderer {
         ctx.restoreGState()
     }
 
+    /// For text right on the ground: the map is pale, the pictures are dark.
+    private var ink: (text: UIColor, halo: UIColor) {
+        options.look == .satellite ? (.white, .black) : (UIColor(white: 0.11, alpha: 1), .white)
+    }
+
     /// Place names come and go slowly: name → how visible it is.
     private var names: [String: Double] = [:]
 
@@ -266,7 +271,7 @@ nonisolated final class RideVideoRenderer {
             return x < y
         }
         for (label, at) in order {
-            let string = text(label.text, label.rank == 0 ? 38 : 32, .semibold, color: UIColor(white: 0.11, alpha: 1), halo: .white), size = string.size()
+            let string = text(label.text, label.rank == 0 ? 38 : 32, .semibold, color: ink.text, halo: ink.halo), size = string.size()
             let box = CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height)
             let near = box.insetBy(dx: -14, dy: -14)
             let fits = box.minX > 24 && box.maxX < Self.size.width - 24 && box.minY > 400 && box.maxY < bottom - 10
