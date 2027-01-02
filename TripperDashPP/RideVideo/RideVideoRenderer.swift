@@ -178,7 +178,7 @@ nonisolated final class RideVideoRenderer {
                 let title = text(options.title, 104, .bold, width: .condensed), width = Self.size.width - 104
                 let height = min(250, title.boundingRect(with: CGSize(width: width, height: 250), options: .usesLineFragmentOrigin, context: nil).height)
                 title.draw(with: CGRect(x: 52, y: 184, width: width, height: height), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
-                text((ride.startedAt ?? track.times[0]).formatted(.dateTime.weekday(.wide).day().month(.wide).year().locale(Locale(identifier: "en_GB"))), 42, .medium)
+                text(track.times[0].formatted(.dateTime.weekday(.wide).day().month(.wide).year().locale(Locale(identifier: "en_GB"))), 42, .medium)
                     .draw(at: CGPoint(x: 52, y: 184 + height + 12))
             }
         }

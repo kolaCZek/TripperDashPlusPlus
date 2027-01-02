@@ -78,15 +78,17 @@ struct RideVideoTests {
 
     /// The ends of a round trip are not equally far from home, and differ by ride.
     @Test func theEndsDontGiveHomeAway() throws {
-        var starts: Set<Int> = []
+        var starts: Set<Int> = [], steps: Set<Int> = []
         for i in 0..<12 {
             let trip = ride([SIMD2(0, 0), SIMD2(12_000, 0), SIMD2(12_000, 5000), SIMD2(0, 0)], from: Self.start.addingTimeInterval(Double(i) * 5437))
             let t = try #require(RideVideoTrack(trip, hidesEnds: true)), home = t.world.point(.init(latitude: 47, longitude: 12.8))
             let a = simd_distance(t.point(at: 0), home), b = simd_distance(t.point(at: 1), home)
-            #expect(a > 1000 && a < 1710 && b > 1000 && b < 1710 && abs(a - b) > 50)
+            #expect(a > 1000 && a < 1710 && b > 1000 && b < 1710)
             starts.insert(Int(a / 100))
+            steps.insert(Int((b - a + 600).truncatingRemainder(dividingBy: 600) / 100))
         }
         #expect(starts.count > 3)
+        #expect(steps.count > 3)             // one end says nothing about the other
     }
 
     /// The last place the app knew, hours ago and elsewhere, is not the start.

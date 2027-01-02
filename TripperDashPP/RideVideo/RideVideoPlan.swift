@@ -89,6 +89,7 @@ nonisolated struct RideVideoTrack: Sendable {
     static let staleGap = 60.0
 
     let world: RideVideoWorld
+    let hidesEnds: Bool
     let points: [SIMD2<Double>]
     /// Which piece each point is in: hiding the rider's home can cut the ride
     /// into several. Nothing is drawn between two.
@@ -148,6 +149,7 @@ nonisolated struct RideVideoTrack: Sendable {
             moved.append(allMoving > 0 ? (moving[j] + (moving[j + 1] - moving[j]) * f) / allMoving : s / length)
         }
         self.world = world
+        self.hidesEnds = hidesEnds
         self.points = points
         self.pieces = pieces
         self.altitudes = Self.smooth(altitudes, 12)
@@ -161,12 +163,17 @@ nonisolated struct RideVideoTrack: Sendable {
     private static func hideEnds(_ ride: [RideStats.TrackPoint], within least: Double) -> ([RideStats.TrackPoint], Set<Int>) {
         let first = ride[0], last = ride[ride.count - 1]
         let away = ride.map { min(meters(first, $0), meters(last, $0)) }
-        /// Random to a viewer, the same each time for one ride.
-        var n = first.timestamp.timeIntervalSince1970.rounded()
+        // Random to a viewer, the same each time for one ride. SplitMix64: each
+        // radius has to tell nothing about the next, or the cut ends together
+        // give home away. The exact place is what makes the seed unguessable.
+        var n = first.latitude.bitPattern ^ (first.longitude.bitPattern &* 0x9E37_79B9_7F4A_7C15) ^ first.timestamp.timeIntervalSince1970.bitPattern
         func radius() -> Double {
-            n += 1
-            let x = n * 0.618_033_988_75
-            return least * (1 + hiddenSpread * (x - x.rounded(.down)))
+            n &+= 0x9E37_79B9_7F4A_7C15
+            var z = n
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            z ^= z >> 31
+            return least * (1 + hiddenSpread * Double(z >> 11) / Double(UInt64(1) << 53))
         }
         var out: [RideStats.TrackPoint] = [], starts: Set<Int> = [], i = 0
         while let from = ride.indices[i...].first(where: { away[$0] > least }) {
