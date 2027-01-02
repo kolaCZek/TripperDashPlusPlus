@@ -443,6 +443,9 @@ final class MapViewSource: NSObject, FrameSource {
     /// Starts at the standstill zoom.
     private var lastSpeedZoom: CGFloat = 2.0
 
+    /// Settings → Map → Dash zoom (`AppStatus.setDashZoom`).
+    var dashZoom = MapStyleSettings.DashZoom.normal { didSet { frameDirty = true } }
+
     // MARK: - Manual zoom bias (dash LEFT/RIGHT buttons)
 
     /// Rider-controlled multiplier layered ON TOP of the automatic
@@ -2839,8 +2842,8 @@ extension MapViewSource {
     ///   0 km/h → 2.0×   (city — tight, street-level detail)
     ///  60 km/h → ~1.45× (rural / regional)
     /// 130+ km/h → 0.8×  (highway, wide field of view)
-    /// The speed term is clamped to [0.8, 2.0], then multiplied by
-    /// `maneuverZoomBoost()` and `userZoomBias`, so the result can leave
+    /// The speed term is clamped to [0.8, 2.0], adjusted by the rider's
+    /// `dashZoom`, then multiplied by `maneuverZoomBoost()` and `userZoomBias`, so the result can leave
     /// that band. If speed is invalid (CoreLocation reports < 0 when
     /// unknown) the last valid speed term is used, so the bias still applies.
     ///
@@ -2853,8 +2856,12 @@ extension MapViewSource {
             let raw = 2.0 - CGFloat(kmh) * 0.00923
             lastSpeedZoom = min(max(raw, 0.8), 2.0)
         }
-        return lastSpeedZoom * maneuverZoomBoost() * userZoomBias
+        // The closest the joystick gets with Normal is enough for all.
+        return min(dashZoom.applied(to: lastSpeedZoom) * maneuverZoomBoost() * userZoomBias, Self.maxZoom)
     }
+
+    /// 2.0 (standstill) × 1.45 (turn) × 2.5 (joystick).
+    private static let maxZoom: CGFloat = 7.25
 
     /// Extra zoom-in as a maneuver approaches, so the rider can see
     /// exactly which way the turn goes. Ramps from 1.0× (no boost) at

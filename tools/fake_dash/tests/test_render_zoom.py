@@ -197,4 +197,4 @@ def test_zoom_buttons_work_without_a_gps_speed():
     assert "lastSpeedZoom = min(max(raw, 0.8), 2.0)" in body
     # A -1 speed must not update the term (it would clamp to the 2.0 street zoom in a tunnel).
     assert "if speed >= 0 {" in body
-    assert "return lastSpeedZoom * maneuverZoomBoost() * userZoomBias" in body
+    assert "dashZoom.applied(to: lastSpeedZoom) * maneuverZoomBoost() * userZoomBias" in body

@@ -295,6 +295,23 @@ struct RiderStyleTests {
         #expect(MapLook.allCases.filter(\.hasOwnServer) == [.rider, .terrain])
     }
 
+    @Test func dashZoomMovesTheWholeRangeCloserOrFarther() {
+        typealias Zoom = MapStyleSettings.DashZoom
+        #expect(Zoom.allCases.map(\.label) == ["Far", "Normal", "Closer", "Closest"])
+        #expect(Zoom(saved: nil) == .normal)                    // settings from before 2.1
+        #expect(Zoom(saved: "fromTheFuture") == .normal)
+        #expect(Zoom(saved: "closest") == .closest)
+        for speedZoom in [0.8, 1.2, 1.446, 2.0] as [CGFloat] {  // motorway … standing
+            #expect(Zoom.normal.applied(to: speedZoom) == speedZoom)
+            let all = Zoom.allCases.map { $0.applied(to: speedZoom) }
+            #expect(zip(all, all.dropFirst()).allSatisfy { $0 <= $1 })
+            // Below the coarse layer's edge the map would be blurred.
+            #expect(all[0] >= 0.8)
+        }
+        #expect(Zoom.far.applied(to: 2) == 1.4)
+        #expect(Zoom.far.applied(to: 0.8) == 0.8)
+    }
+
     /// Shown z=16 tile (35333, 22161) lies in z=14 tile (8833, 5540).
     @Test func aSourceTileLandsUnderItsShownTiles() {
         let shown = (x: 35333, y: 22161), offset = CGPoint(x: -100, y: 40)
