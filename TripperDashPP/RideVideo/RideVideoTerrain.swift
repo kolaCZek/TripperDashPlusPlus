@@ -110,7 +110,7 @@ nonisolated struct RideVideoHeights: Sendable {
         for _ in 0..<3 {
             if Task.isCancelled { return nil }
             if let (data, response) = try? await session.data(from: url), (response as? HTTPURLResponse)?.statusCode == 200,
-               let heights = RideVideoHeights(png: data) { return heights }
+               let heights = autoreleasepool(invoking: { RideVideoHeights(png: data) }) { return heights }
         }
         return nil
     }
@@ -318,7 +318,11 @@ nonisolated final class RideVideoScene {
             try Task.checkCancellation()
             async let map = Self.map(id)
             guard let heights = await RideVideoHeights.load(id) else { throw Task.isCancelled ? CancellationError() : RideVideoError.noMap }
-            guard let tile = await RideVideoTile(id, map: map, heights: heights, world: world, exaggeration: exaggeration, rideZoom: rideZoom, device: device) else {
+            let data = await map
+            // Or the pictures it is made of stay in memory until the video is done.
+            guard let tile = autoreleasepool(invoking: {
+                RideVideoTile(id, map: data, heights: heights, world: world, exaggeration: exaggeration, rideZoom: rideZoom, device: device)
+            }) else {
                 throw RideVideoError.drawing("Not enough memory.")
             }
             tiles[id] = tile
