@@ -71,12 +71,21 @@ nonisolated struct RideVideoWorld: Sendable {
 /// The ride as `count` evenly spaced points. A place on it is a fraction 0…1.
 nonisolated struct RideVideoTrack: Sendable {
     static let count = 2000
-    /// Hidden around the start and the finish, or this part of a short ride.
+    /// Hidden around the start and the finish, or this part of a short ride:
+    /// at least this much, up to `hiddenSpread` times more. How much differs
+    /// at each end and from ride to ride, or two circles around the ends of
+    /// the line would cross at the rider's home.
     static let hiddenRadius = 1000.0
     static let hiddenShare = 0.15
+    static let hiddenSpread = 0.6
+    /// The first fix can be an old one, from wherever the app was last used.
+    static let staleGap = 60.0
 
     let world: RideVideoWorld
     let points: [SIMD2<Double>]
+    /// Which piece each point is in: hiding the rider's home can cut the ride
+    /// into several. Nothing is drawn between two.
+    let pieces: [Int]
     let altitudes: [Double]
     let times: [Date]
     /// Share of the moving time up to each point.
@@ -95,21 +104,20 @@ nonisolated struct RideVideoTrack: Sendable {
             }
             raw.append(p)
         }
+        while raw.count > 1, raw[1].timestamp.timeIntervalSince(raw[0].timestamp) > Self.staleGap { raw.removeFirst() }
         guard raw.count > 1 else { return nil }
+        var starts: Set<Int> = []
         if hidesEnds {
             let total = zip(raw, raw.dropFirst()).reduce(0) { $0 + Self.meters($1.0, $1.1) }
-            let radius = min(Self.hiddenRadius, total * Self.hiddenShare)
-            let first = raw[0], last = raw[raw.count - 1]
-            guard let a = raw.firstIndex(where: { Self.meters(first, $0) > radius }),
-                  let b = raw.lastIndex(where: { Self.meters(last, $0) > radius }), a < b else { return nil }
-            raw = Array(raw[a...b])
+            (raw, starts) = Self.hideEnds(raw, within: min(Self.hiddenRadius, total * Self.hiddenShare))
+            guard raw.count > 1 else { return nil }
         }
 
         let world = RideVideoWorld(origin: .init(latitude: raw[0].latitude, longitude: raw[0].longitude))
         let path = raw.map { world.point(.init(latitude: $0.latitude, longitude: $0.longitude)) }
         var along = [0.0], moving = [0.0]
         for i in 1..<raw.count {
-            along.append(along[i - 1] + simd_distance(path[i - 1], path[i]))
+            along.append(along[i - 1] + (starts.contains(i) ? 0 : simd_distance(path[i - 1], path[i])))
             let dt = raw[i].timestamp.timeIntervalSince(raw[i - 1].timestamp)
             let speed = raw[i].speedMps >= 0 ? raw[i].speedMps : simd_distance(path[i - 1], path[i]) / dt
             moving.append(moving[i - 1] + (speed >= RideStats.movingThresholdMps ? min(dt, RideStats.maxStepSeconds) : 0))
@@ -117,11 +125,15 @@ nonisolated struct RideVideoTrack: Sendable {
         guard let length = along.last, length > RideHistoryStore.minimumDistanceMeters,
               let allMoving = moving.last else { return nil }
 
-        var points: [SIMD2<Double>] = [], altitudes: [Double] = [], times: [Date] = [], moved: [Double] = []
-        var j = 0
+        var points: [SIMD2<Double>] = [], altitudes: [Double] = [], times: [Date] = [], moved: [Double] = [], pieces: [Int] = []
+        var j = 0, piece = 0
         for i in 0...Self.count {
             let s = length * Double(i) / Double(Self.count)
-            while j < raw.count - 2, along[j + 1] < s { j += 1 }
+            while j < raw.count - 2, along[j + 1] < s {
+                j += 1
+                if starts.contains(j) { piece += 1 }
+            }
+            pieces.append(piece)
             let f = min(1, max(0, (s - along[j]) / max(0.001, along[j + 1] - along[j])))
             points.append(path[j] + (path[j + 1] - path[j]) * f)
             altitudes.append(raw[j].altitude + (raw[j + 1].altitude - raw[j].altitude) * f)
@@ -130,10 +142,35 @@ nonisolated struct RideVideoTrack: Sendable {
         }
         self.world = world
         self.points = points
+        self.pieces = pieces
         self.altitudes = Self.smooth(altitudes, 12)
         self.times = times
         self.moved = moved
         self.length = length
+    }
+
+    /// What is left of the ride away from its start and finish, also when it
+    /// comes by them on the way, and where each piece after the first begins.
+    private static func hideEnds(_ ride: [RideStats.TrackPoint], within least: Double) -> ([RideStats.TrackPoint], Set<Int>) {
+        let first = ride[0], last = ride[ride.count - 1]
+        let away = ride.map { min(meters(first, $0), meters(last, $0)) }
+        /// Random to a viewer, the same each time for one ride.
+        var n = first.timestamp.timeIntervalSince1970.rounded()
+        func radius() -> Double {
+            n += 1
+            let x = n * 0.618_033_988_75
+            return least * (1 + hiddenSpread * (x - x.rounded(.down)))
+        }
+        var out: [RideStats.TrackPoint] = [], starts: Set<Int> = [], i = 0
+        while let from = ride.indices[i...].first(where: { away[$0] > least }) {
+            let end = ride.indices[from...].first { away[$0] <= least } ?? ride.count
+            i = end
+            let head = radius(), tail = radius()
+            guard let a = (from..<end).first(where: { away[$0] > head }), let b = (from..<end).last(where: { away[$0] > tail }), a < b else { continue }
+            if !out.isEmpty { starts.insert(out.count) }
+            out += ride[a...b]
+        }
+        return (out, starts)
     }
 
     private static func meters(_ a: RideStats.TrackPoint, _ b: RideStats.TrackPoint) -> Double {
@@ -158,6 +195,7 @@ nonisolated struct RideVideoTrack: Sendable {
 
     func point(at fraction: Double) -> SIMD2<Double> {
         let x = min(1, max(0, fraction)) * Double(points.count - 1), i = min(points.count - 2, Int(x))
+        guard pieces[i] == pieces[i + 1] else { return points[i] }
         return points[i] + (points[i + 1] - points[i]) * (x - Double(i))
     }
 

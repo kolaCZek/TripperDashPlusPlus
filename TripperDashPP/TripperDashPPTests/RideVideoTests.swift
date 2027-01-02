@@ -37,14 +37,72 @@ struct RideVideoTests {
         let open = try #require(RideVideoTrack(ride(km: 20), hidesEnds: false))
         let hidden = try #require(RideVideoTrack(ride(km: 20), hidesEnds: true))
         #expect(abs(open.length - 20_000) < 60)
-        #expect(abs(hidden.length - 18_000) < 260)
+        #expect(hidden.length > 20_000 - 2 * 1600 - 260 && hidden.length < 18_000)
         #expect(hidden.time(at: 0) >= Self.start.addingTimeInterval(50))
         #expect(hidden.time(at: 1) <= Self.start.addingTimeInterval(950))
+        #expect(RideVideoTrack(ride(km: 20), hidesEnds: true)?.points == hidden.points)     // the same each time
     }
 
     @Test func aShortRideHidesLess() throws {
         let t = try #require(RideVideoTrack(ride(km: 2), hidesEnds: true))
-        #expect(t.length > 1100 && t.length < 1500)          // 15 % at each end, to the next fix
+        #expect(t.length > 800 && t.length < 1500)           // 15 to 24 % at each end, to the next fix
+    }
+
+    /// Fixes every 100 m at 20 m/s along `corners` (metres north, east of home).
+    private func ride(_ corners: [SIMD2<Double>], from start: Date = Self.start) -> RideStats {
+        var stats = RideStats(), time = start
+        for (a, b) in zip(corners, corners.dropFirst()) {
+            let n = Int(simd_distance(a, b) / 100)
+            for i in 0..<n {
+                let p = a + (b - a) * (Double(i) / Double(n))
+                stats = stats.folding(Fix(CLLocation(coordinate: .init(latitude: 47 + p.x / 111_195, longitude: 12.8 + p.y / 75_835), altitude: 500,
+                                                     horizontalAccuracy: 5, verticalAccuracy: 5, course: 0, speed: 20, timestamp: time)))
+                time += 5
+            }
+        }
+        return stats
+    }
+
+    /// Out, home for lunch, out again and back: home is never in the video.
+    @Test func hidesHomeInTheMiddleToo() throws {
+        let day = ride([SIMD2(0, 0), SIMD2(9000, 0), SIMD2(9000, 3000), SIMD2(0, 0), SIMD2(-8000, 2000), SIMD2(0, 0)])
+        let t = try #require(RideVideoTrack(day, hidesEnds: true)), home = t.world.point(.init(latitude: 47, longitude: 12.8))
+        #expect(t.points.allSatisfy { simd_distance($0, home) > 950 })
+        #expect(Set(t.pieces) == [0, 1])
+        // Nor on the way from one piece to the next.
+        #expect((0...20_000).allSatisfy { simd_distance(t.point(at: Double($0) / 20_000), home) > 950 })
+        let open = try #require(RideVideoTrack(day, hidesEnds: false))
+        #expect(Set(open.pieces) == [0])
+        #expect(open.points.contains { simd_distance($0, open.world.point(.init(latitude: 47, longitude: 12.8))) < 100 })
+    }
+
+    /// The ends of a round trip are not equally far from home, and differ by ride.
+    @Test func theEndsDontGiveHomeAway() throws {
+        var starts: Set<Int> = []
+        for i in 0..<12 {
+            let trip = ride([SIMD2(0, 0), SIMD2(12_000, 0), SIMD2(12_000, 5000), SIMD2(0, 0)], from: Self.start.addingTimeInterval(Double(i) * 5437))
+            let t = try #require(RideVideoTrack(trip, hidesEnds: true)), home = t.world.point(.init(latitude: 47, longitude: 12.8))
+            let a = simd_distance(t.point(at: 0), home), b = simd_distance(t.point(at: 1), home)
+            #expect(a > 1000 && a < 1710 && b > 1000 && b < 1710 && abs(a - b) > 50)
+            starts.insert(Int(a / 100))
+        }
+        #expect(starts.count > 3)
+    }
+
+    /// The last place the app knew, hours ago and elsewhere, is not the start.
+    @Test func ignoresAnOldFirstFix() throws {
+        var stats = RideStats().folding(Fix(CLLocation(coordinate: .init(latitude: 47.08, longitude: 12.8), altitude: 500, horizontalAccuracy: 5,
+                                                       verticalAccuracy: 5, course: 0, speed: 0, timestamp: Self.start.addingTimeInterval(-36_000))))
+        for p in ride([SIMD2(0, 0), SIMD2(0, 15_000)]).trackPoints {
+            stats = stats.folding(Fix(CLLocation(coordinate: .init(latitude: p.latitude, longitude: p.longitude), altitude: 500, horizontalAccuracy: 5,
+                                                 verticalAccuracy: 5, course: 0, speed: 20, timestamp: p.timestamp)))
+        }
+        #expect(stats.trackPoints.count == 151)
+        for hides in [true, false] {
+            let t = try #require(RideVideoTrack(stats, hidesEnds: hides))
+            #expect(t.time(at: 0) >= Self.start && t.length < 15_100)
+            if hides { #expect(simd_distance(t.point(at: 0), t.world.point(.init(latitude: 47, longitude: 12.8))) > 1000) }
+        }
     }
 
     /// Round and round the yard: there is nothing away from home to show.

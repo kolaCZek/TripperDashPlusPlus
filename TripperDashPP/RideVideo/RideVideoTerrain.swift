@@ -20,11 +20,12 @@ import Metal
 import simd
 
 nonisolated enum RideVideoError: LocalizedError {
-    case rideTooShort, noMap, drawing(String)
+    case nothingToShow(hidesEnds: Bool), noMap, drawing(String)
 
     var errorDescription: String? {
         switch self {
-        case .rideTooShort: return "This ride is too short to hide its start and finish. Turn that off to make the video."
+        case .nothingToShow(true): return "This ride is too short to hide its start and finish. Turn that off to make the video."
+        case .nothingToShow(false): return "This ride is too short for a video."
         case .noMap: return "The map couldn't be downloaded. Check your internet connection and try again."
         case .drawing(let why): return "The video couldn't be made. \(why)"
         }
@@ -339,7 +340,8 @@ nonisolated final class RideVideoScene {
     private static let style = MapStyle(palette: .light, look: .rider)
     private static func map(_ t: RideVideoTileID) async -> Data? {
         await RouteTileCache.tileData(style: style, z: t.z, x: t.x, y: t.y,
-                                      want: TileWant(window: TileBakeWindow(behind: .infinity, ahead: .infinity), offset: 0))
+                                      // After everything the dash map waits for.
+                                      want: TileWant(window: TileBakeWindow(behind: .infinity, ahead: .infinity), offset: 1e9))
     }
 
     /// Download for all these views, so drawing never waits. `progress` 0…1.
@@ -416,6 +418,7 @@ nonisolated final class RideVideoScene {
         draw.endEncoding()
         buffer.commit()
         buffer.waitUntilCompleted()
+        withExtendedLifetime(wrapped) {}         // the texture is only valid with it
         if let error = buffer.error { throw error }
     }
 }

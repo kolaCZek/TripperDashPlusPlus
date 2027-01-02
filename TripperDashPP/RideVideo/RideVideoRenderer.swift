@@ -38,8 +38,7 @@ nonisolated final class RideVideoRenderer {
     private let pins: [CGImage?]
     private let profile: (line: CGPath, area: CGPath, low: Double, high: Double)
 
-    init(ride: RideStats, options: RideVideoOptions, photos: [RideVideoPhoto]) throws {
-        guard let track = RideVideoTrack(ride, hidesEnds: options.hidesEnds) else { throw RideVideoError.rideTooShort }
+    init(ride: RideStats, track: RideVideoTrack, options: RideVideoOptions, photos: [RideVideoPhoto]) throws {
         self.ride = ride
         self.options = options
         self.track = track
@@ -156,8 +155,8 @@ nonisolated final class RideVideoRenderer {
         }
 
         let line = drawLine(now.fraction, camera, ctx)
-        shadow(ctx, top: max(intro, 0.4 * (1 - ease(ended / 1.5))), bottom: riding)
-        drawNames(camera, line: line, above: now.ended != nil ? cardTop : riding > 0 ? 1440 : 1860, ctx)
+        shadow(ctx, top: max(intro, 0.4 * (1 - ease(ended / 1.5))), bottom: hasNumbers ? riding : 0)
+        drawNames(camera, line: line, above: now.ended != nil ? cardTop : hasNumbers && riding > 0 ? 1440 : 1860, ctx)
 
         for (i, photo) in photos.enumerated() where now.fraction > photo.fraction || (now.photo ?? -1) > i || (now.photo == i && now.photoProgress > 0.86) || now.ended != nil {
             guard let pin = pins[i], let p = camera.project(onGround(photo.fraction)) else { continue }
@@ -187,7 +186,7 @@ nonisolated final class RideVideoRenderer {
             }
         }
         if closing > 0 { ctx.faded(closing) { drawCard(dropped: (1 - closing) * 80, ctx) } }
-        let onDark = riding > 0.4
+        let onDark = hasNumbers && riding > 0.4
         let credit = text(Self.credit, 21, .medium, color: onDark ? .white : UIColor(white: 0.1, alpha: 1), halo: onDark ? nil : .white)
         credit.draw(at: CGPoint(x: Self.size.width - 24 - credit.size().width, y: Self.size.height - 38))
     }
@@ -214,6 +213,7 @@ nonisolated final class RideVideoRenderer {
         }
         for i in 0...last {
             if Double(i) > upTo, Double(i - 1) <= upTo { add(track.point(at: fraction), isRidden: true) }
+            if i > 0, track.pieces[i] != track.pieces[i - 1] { before = nil }
             add(track.points[i], isRidden: Double(i) <= upTo)
         }
         ctx.setLineCap(.round)
@@ -292,6 +292,9 @@ nonisolated final class RideVideoRenderer {
         fade(bottom, from: Self.size.height, to: Self.size.height - 680)
     }
 
+    /// Average and max speed are only on the closing card.
+    private var hasNumbers: Bool { !options.stats.isDisjoint(with: [.distance, .movingTime, .ascent]) }
+
     /// What the rider wants to see, as it grows during the ride.
     private func drawNumbers(_ fraction: Double, _ ctx: CGContext) {
         typealias F = RideStatsFormatting
@@ -303,13 +306,15 @@ nonisolated final class RideVideoRenderer {
             columns.append((F.duration(ride.movingSeconds * RideVideoTrack.value(track.moved, at: fraction)), "Moving time"))
         }
         let altitude = RideVideoTrack.value(track.altitudes, at: fraction)
-        columns.append((F.elevation(altitude, imperial: options.imperial), "Altitude"))
+        let showsAltitude = options.stats.contains(.ascent)
+        if showsAltitude { columns.append((F.elevation(altitude, imperial: options.imperial), "Altitude")) }
         let left = 52.0, width = Self.size.width - 104, top = Self.size.height - 420
         for (i, c) in columns.enumerated() {
             let x = left + width * Double(i) / Double(columns.count)
             number(c.value, 84).draw(at: CGPoint(x: x, y: top))
             text(c.name, 30, .medium, color: Self.soft).draw(at: CGPoint(x: x, y: top + 98))
         }
+        guard showsAltitude else { return }
         ctx.saveGState()
         ctx.translateBy(x: left, y: Self.size.height - 236)
         ctx.addPath(profile.area)
@@ -371,6 +376,7 @@ nonisolated final class RideVideoRenderer {
         let dark = UIColor(red: 0.09, green: 0.13, blue: 0.17, alpha: 1), y = card.maxY - 78
         let at = photos[i].fraction
         text(RideStatsFormatting.clock(track.time(at: at), is24Hour: options.is24Hour), 40, .semibold, color: dark).draw(at: CGPoint(x: card.minX + 32, y: y))
+        guard options.stats.contains(.ascent) else { return ctx.restoreGState() }
         let high = text(RideStatsFormatting.elevation(RideVideoTrack.value(track.altitudes, at: at), imperial: options.imperial), 40, .semibold, color: dark)
         high.draw(at: CGPoint(x: card.maxX - 32 - high.size().width, y: y))
         ctx.restoreGState()

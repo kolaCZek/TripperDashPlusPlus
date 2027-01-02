@@ -42,7 +42,7 @@ struct RideVideoView: View {
     @State private var photos: [Photo] = []
     @State private var isLoadingPhotos = false
     @State private var track: RideVideoTrack?
-    @State private var isTooShort = false
+    @State private var hasNoTrack = false
     @State private var phase = Phase.setup
     @State private var work: Task<Void, Never>?
     @State private var leftApp = false
@@ -90,19 +90,19 @@ struct RideVideoView: View {
             }
             Section("Show") {
                 ForEach(RideVideoOptions.Stat.allCases) { stat in
-                    Toggle(stat.label, isOn: Binding(get: { options.stats.contains(stat) },
+                    Toggle(stat == .ascent ? "Altitude and ascent" : stat.label, isOn: Binding(get: { options.stats.contains(stat) },
                                                      set: { if $0 { options.stats.insert(stat) } else { options.stats.remove(stat) } }))
                 }
             }
             Section {
                 Toggle("Hide start and finish", isOn: $options.hidesEnds)
             } footer: {
-                Text("For a video that others will see: leaves out the road within about 1 km of both, less on a short ride, so it doesn't show where you live. The numbers stay those of the whole ride.")
+                Text("For a video that others will see. Leaves out the road within 1 to 1.6 km of both, less on a short ride. Names of towns and villages nearby stay. The numbers are those of the whole ride.")
             }
             Section {
                 Button("Create video", systemImage: "film", action: start)
                     .disabled(track == nil || isLoadingPhotos)
-                if isTooShort { Text(RideVideoError.rideTooShort.localizedDescription).foregroundStyle(.red) }
+                if hasNoTrack { Text(RideVideoError.nothingToShow(hidesEnds: options.hidesEnds).localizedDescription).foregroundStyle(.red) }
                 if let error { Text(error).foregroundStyle(.red) }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
@@ -118,7 +118,7 @@ struct RideVideoView: View {
             let result = await Task.detached { RideVideoTrack(ride, hidesEnds: hides) }.value
             guard !Task.isCancelled else { return }
             track = result
-            isTooShort = result == nil
+            hasNoTrack = result == nil
         }
         .onChange(of: picked) { _, items in Task { await load(items) } }
     }
@@ -144,11 +144,13 @@ struct RideVideoView: View {
                         .clipShape(.rect(cornerRadius: 8))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(distance) into the ride")
-                        if !isKnown { Text("Not taken on this ride. Set its place.").font(.caption).foregroundStyle(.orange) }
+                        if !isKnown { Text("Can't tell where this was taken. Set its place.").font(.caption).foregroundStyle(.orange) }
                     }
                     .foregroundStyle(.primary)
                 }
             }
+            .accessibilityLabel("Photo \((photos.firstIndex { $0.id == p.id } ?? 0) + 1) of \(photos.count), \(distance) into the ride\(isKnown ? "" : ", place not known")")
+            .accessibilityHint("Lets you move it")
             if p.isEditing || !isKnown || p.chosen != nil {
                 Slider(value: Binding(get: { at }, set: { photo.wrappedValue.chosen = $0 })) { Text("Place on the ride") }
                     .accessibilityValue(distance)
@@ -180,9 +182,9 @@ struct RideVideoView: View {
     }
 
     private func make() async {
-        let wasAwake = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
-        defer { UIApplication.shared.isIdleTimerDisabled = wasAwake }
+        guard let track else { return phase = .setup }
+        status.isMakingVideo = true
+        defer { status.isMakingVideo = false }
         var options = options
         options.title = options.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if options.title.isEmpty { options.title = "My ride" }
@@ -195,7 +197,7 @@ struct RideVideoView: View {
         while true {
             leftApp = false
             let job = Task.detached(priority: .userInitiated) { [options] in
-                try await RideVideoRenderer(ride: ride, options: options, photos: all).make(url) { progress in
+                try await RideVideoRenderer(ride: ride, track: track, options: options, photos: all).make(url) { progress in
                     Task { @MainActor in if isMaking { phase = .making(progress) } }
                 }
             }
@@ -205,6 +207,8 @@ struct RideVideoView: View {
                 return
             } catch {
                 // iOS allows no drawing in the background: start again once back.
+                // The error can come before `onChange` tells.
+                if UIApplication.shared.applicationState != .active { leftApp = true }
                 while leftApp, !Task.isCancelled, UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(300)) }
                 guard leftApp, !Task.isCancelled else {
                     if !Task.isCancelled { self.error = error.localizedDescription }
