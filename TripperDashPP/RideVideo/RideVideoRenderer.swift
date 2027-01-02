@@ -44,7 +44,7 @@ nonisolated final class RideVideoRenderer {
         self.track = track
         self.photos = photos.sorted { $0.fraction < $1.fraction }
         timeline = RideVideoTimeline(stops: photos.map(\.fraction))
-        scene = try RideVideoScene(world: track.world, rideWidth: RideVideoCameraPath.rideWidth(length: track.length))
+        scene = try RideVideoScene(world: track.world, rideWidth: RideVideoCameraPath.rideWidth(length: track.length), look: options.look)
         pins = self.photos.map { Self.pin($0.image) }
         profile = Self.profile(track.altitudes)
     }
@@ -55,7 +55,7 @@ nonisolated final class RideVideoRenderer {
         let heights = try await groundHeights()
         let path = RideVideoCameraPath(track: track, heights: heights)
         let views = stride(from: 0, to: timeline.frames, by: 6).map { path.camera(at: Double($0) / Double(RideVideoTimeline.fps), in: timeline) }
-        try await RideVideoScene.download(views, world: track.world) { progress(.loading($0)) }
+        try await RideVideoScene.download(views, world: track.world, look: options.look) { progress(.loading($0)) }
 
         try? FileManager.default.removeItem(at: url)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -187,8 +187,10 @@ nonisolated final class RideVideoRenderer {
         }
         if closing > 0 { ctx.faded(closing) { drawCard(dropped: (1 - closing) * 80, ctx) } }
         let onDark = hasNumbers && riding > 0.4
-        let credit = text(Self.credit, 21, .medium, color: onDark ? .white : UIColor(white: 0.1, alpha: 1), halo: onDark ? nil : .white)
-        credit.draw(at: CGPoint(x: Self.size.width - 24 - credit.size().width, y: Self.size.height - 38))
+        for (i, line) in ([Self.credit] + (options.look == .satellite ? [RideVideoSatellite.credit] : [])).enumerated() {
+            let credit = text(line, i == 0 ? 21 : 17, .medium, color: onDark ? .white : UIColor(white: 0.1, alpha: 1), halo: onDark ? nil : .white)
+            credit.draw(at: CGPoint(x: Self.size.width - 24 - credit.size().width, y: Self.size.height - 38 - Double(i) * 26))
+        }
     }
 
     /// The whole way white, the ridden part blue. Behind a mountain it shines through.

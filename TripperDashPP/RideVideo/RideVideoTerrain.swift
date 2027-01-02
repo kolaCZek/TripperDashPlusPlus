@@ -9,6 +9,10 @@
 //  AWS): PNGs on the same grid as the map, metres in the colours, no key.
 //  https://registry.opendata.aws/terrain-tiles/
 //
+//  Instead of the map it can show satellite pictures: "Sentinel-2 cloudless"
+//  by EOX, 10 m a pixel. Only the 2016 edition is free for an app like this
+//  (CC BY 4.0), newer ones are not: https://cloudless.eox.at/documentation/faq
+//
 //  Unlike the dash map this uses the GPU: a video is made with the app open.
 //
 
@@ -20,13 +24,14 @@ import Metal
 import simd
 
 nonisolated enum RideVideoError: LocalizedError {
-    case nothingToShow(hidesEnds: Bool), noMap, drawing(String)
+    case nothingToShow(hidesEnds: Bool), noMap, noSatellite, drawing(String)
 
     var errorDescription: String? {
         switch self {
         case .nothingToShow(true): return "This ride is too short to hide its start and finish. Turn that off to make the video."
         case .nothingToShow(false): return "This ride is too short for a video."
         case .noMap: return "The map couldn't be downloaded. Check your internet connection and try again."
+        case .noSatellite: return "The satellite pictures couldn't be downloaded. Try again later, or choose the Rider map."
         case .drawing(let why): return "The video couldn't be made. \(why)"
         }
     }
@@ -71,7 +76,8 @@ nonisolated struct RideVideoHeights: Sendable {
 
     /// Light from the north-west as a see-through picture, premultiplied
     /// RGBA: dark blue on the far slopes, white on the lit ones.
-    func shade(metersPerPixel: Double, exaggeration: Double) -> [UInt8] {
+    /// `strength`: less on satellite pictures, which have the sun in them.
+    func shade(metersPerPixel: Double, exaggeration: Double, strength: Float = 1) -> [UInt8] {
         let n = Self.side
         // Coarse tiles flatten the slopes, so they get more.
         let k = Float(exaggeration * max(1, pow(metersPerPixel / 20, 0.35)) / (2 * metersPerPixel))
@@ -85,7 +91,8 @@ nonisolated struct RideVideoHeights: Sendable {
                 let slope = SIMD2((west - east) * k, (south - north) * k), soft = slope / (1 + 0.7 * simd_length(slope))
                 let normal = simd_normalize(SIMD3(soft, 1))
                 let lit = simd_dot(normal, light) - light.z
-                let (r, g, b, a): (Float, Float, Float, Float) = lit < 0 ? (0.25, 0.31, 0.42, min(0.55, -lit * 0.95)) : (1, 1, 1, min(0.4, lit * 0.9))
+                let (r, g, b, alpha): (Float, Float, Float, Float) = lit < 0 ? (0.25, 0.31, 0.42, min(0.55, -lit * 0.95)) : (1, 1, 1, min(0.4, lit * 0.9))
+                let a = alpha * strength
                 let i = (y * n + x) * 4
                 out[i] = UInt8(r * a * 255); out[i + 1] = UInt8(g * a * 255); out[i + 2] = UInt8(b * a * 255); out[i + 3] = UInt8(a * 255)
             }
@@ -111,6 +118,52 @@ nonisolated struct RideVideoHeights: Sendable {
             if Task.isCancelled { return nil }
             if let (data, response) = try? await session.data(from: url), (response as? HTTPURLResponse)?.statusCode == 200,
                let heights = RideVideoHeights(png: data) { return heights }
+        }
+        return nil
+    }
+}
+
+/// Satellite pictures of one tile: four of the next finer ones, north-west first.
+nonisolated enum RideVideoSatellite {
+    /// The finest there are.
+    static let maxZoom = 14
+    /// Has to be in every video that shows them.
+    static let credit = "Sentinel-2 cloudless – https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017)"
+
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.urlCache = URLCache(memoryCapacity: 4 << 20, diskCapacity: 100 << 20,
+                                   directory: URL.cachesDirectory.appending(path: "SatelliteTiles"))
+        config.requestCachePolicy = .returnCacheDataElseLoad     // a finished edition
+        config.timeoutIntervalForRequest = 15
+        config.httpMaximumConnectionsPerHost = 4                 // a free server: no rush
+        config.httpAdditionalHeaders = ["User-Agent": appUserAgent]
+        return URLSession(configuration: config)
+    }()
+
+    static func parts(of t: RideVideoTileID) -> [RideVideoTileID] {
+        guard t.z < maxZoom else { return [t] }
+        return [(0, 0), (1, 0), (0, 1), (1, 1)].map { .init(z: t.z + 1, x: t.x * 2 + $0.0, y: t.y * 2 + $0.1) }
+    }
+
+    /// nil = one of them is missing.
+    static func load(_ t: RideVideoTileID) async -> [CGImage]? {
+        var out: [CGImage] = []
+        for p in parts(of: t) {
+            guard let image = await picture(p) else { return nil }
+            out.append(image)
+        }
+        return out
+    }
+
+    private static func picture(_ t: RideVideoTileID) async -> CGImage? {
+        let url = URL(string: "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/\(t.z)/\(t.y)/\(t.x).jpg")!
+        for pause in [0, 1, 4] {                                 // it slows a busy app down
+            try? await Task.sleep(for: .seconds(pause))
+            if Task.isCancelled { return nil }
+            if let (data, response) = try? await session.data(from: url), (response as? HTTPURLResponse)?.statusCode == 200,
+               let source = CGImageSourceCreateWithData(data as CFData, nil),
+               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) { return image }
         }
         return nil
     }
@@ -158,7 +211,8 @@ nonisolated final class RideVideoTile {
     /// Already exaggerated, (cells + 1)², north-west first.
     private let grid: [Float]
 
-    init?(_ id: RideVideoTileID, map: Data?, heights: RideVideoHeights, world: RideVideoWorld, exaggeration: Double,
+    /// `satellite`: pictures instead of the map, which then gives only the names.
+    init?(_ id: RideVideoTileID, map: Data?, satellite: [CGImage]?, heights: RideVideoHeights, world: RideVideoWorld, exaggeration: Double,
           rideZoom: Int, device: MTLDevice) {
         (corner, side) = world.tile(z: id.z, x: id.x, y: id.y)
         let paths = map.flatMap { VectorTilePaths.cached(z: id.z, x: id.x, y: id.y, data: $0) }
@@ -171,7 +225,13 @@ nonisolated final class RideVideoTile {
         let all = CGRect(x: 0, y: 0, width: px, height: px)
         ctx.setFillColor(VectorMapPainter.land(.light))
         ctx.fill(all)
-        if let paths {
+        if let satellite {
+            let n = satellite.count > 1 ? 2 : 1, side = CGFloat(px / n)
+            ctx.interpolationQuality = .high
+            for (i, image) in satellite.enumerated() {           // y up here: the first row goes to the top
+                ctx.draw(image, in: CGRect(x: CGFloat(i % n) * side, y: CGFloat(px) - CGFloat(i / n + 1) * side, width: side, height: side))
+            }
+        } else if let paths {
             ctx.saveGState()
             ctx.translateBy(x: 0, y: CGFloat(px))
             ctx.scaleBy(x: 1, y: -1)
@@ -180,7 +240,7 @@ nonisolated final class RideVideoTile {
             ctx.restoreGState()
         }
         let n = RideVideoHeights.side
-        let shade = Data(heights.shade(metersPerPixel: side / Double(n), exaggeration: exaggeration))
+        let shade = Data(heights.shade(metersPerPixel: side / Double(n), exaggeration: exaggeration, strength: satellite == nil ? 1 : 0.5))
         if let provider = CGDataProvider(data: shade as CFData),
            let image = CGImage(width: n, height: n, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: n * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider,
@@ -237,16 +297,16 @@ nonisolated final class RideVideoScene {
     #include <metal_stdlib>
     using namespace metal;
     struct Vertex { packed_float3 position; packed_float2 uv; };
-    struct Uniforms { float4x4 matrix; float4 eye; };
+    struct Uniforms { float4x4 matrix; float4 eye; float4 tone; };
     struct Out { float4 position [[position]]; float2 uv; float away; };
     vertex Out ground(uint i [[vertex_id]], const device Vertex *v [[buffer(0)]], constant Uniforms &u [[buffer(1)]]) {
         float3 p = float3(v[i].position);
         return { u.matrix * float4(p, 1), float2(v[i].uv), distance(p, u.eye.xyz) / u.eye.w };
     }
-    fragment float4 paint(Out in [[stage_in]], texture2d<float> map [[texture(0)]]) {
+    fragment float4 paint(Out in [[stage_in]], texture2d<float> map [[texture(0)]], constant Uniforms &u [[buffer(1)]]) {
         constexpr sampler s(filter::linear, mip_filter::linear, max_anisotropy(8));
         float3 c = map.sample(s, in.uv).rgb;
-        c = saturate(mix(float3(dot(c, float3(0.3, 0.59, 0.11))), c, 1.5));
+        c = saturate(pow(mix(float3(dot(c, float3(0.3, 0.59, 0.11))), c, u.tone.x), u.tone.y));
         return float4(mix(c, float3(0.87, 0.92, 0.96), 0.75 * smoothstep(1.5, 4.5, in.away)), 1);
     }
     """
@@ -257,6 +317,7 @@ nonisolated final class RideVideoScene {
     private var targets: CVMetalTextureCache?
 
     private let world: RideVideoWorld
+    private let look: RideVideoOptions.Look
     private let exaggeration: Double
     private let rideZoom: Int
     private var tiles: [RideVideoTileID: RideVideoTile] = [:]
@@ -266,11 +327,12 @@ nonisolated final class RideVideoScene {
     /// About 6 MB each.
     private static let keep = 50
 
-    init(world: RideVideoWorld, rideWidth: Double) throws {
+    init(world: RideVideoWorld, rideWidth: Double, look: RideVideoOptions.Look) throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw RideVideoError.drawing("No graphics.") }
         self.device = device
         self.queue = queue
         self.world = world
+        self.look = look
         exaggeration = Self.exaggeration(rideWidth: rideWidth)
         rideZoom = Self.rideZoom(rideWidth: rideWidth, world: world)
         let library = try device.makeLibrary(source: Self.shader, options: nil)
@@ -317,8 +379,9 @@ nonisolated final class RideVideoScene {
             if let tile = tiles[id] { now.append(tile); continue }
             try Task.checkCancellation()
             async let map = Self.map(id)
+            async let satellite = look == .satellite ? RideVideoSatellite.load(id) : nil
             guard let heights = await RideVideoHeights.load(id) else { throw Task.isCancelled ? CancellationError() : RideVideoError.noMap }
-            guard let tile = await RideVideoTile(id, map: map, heights: heights, world: world, exaggeration: exaggeration, rideZoom: rideZoom, device: device) else {
+            guard let tile = await RideVideoTile(id, map: map, satellite: satellite, heights: heights, world: world, exaggeration: exaggeration, rideZoom: rideZoom, device: device) else {
                 throw RideVideoError.drawing("Not enough memory.")
             }
             tiles[id] = tile
@@ -345,7 +408,7 @@ nonisolated final class RideVideoScene {
     }
 
     /// Download for all these views, so drawing never waits. `progress` 0…1.
-    static func download(_ cameras: [RideVideoCamera], world: RideVideoWorld, progress: @Sendable (Double) -> Void) async throws {
+    static func download(_ cameras: [RideVideoCamera], world: RideVideoWorld, look: RideVideoOptions.Look, progress: @Sendable (Double) -> Void) async throws {
         let all = Array(Set(cameras.flatMap { RideVideoTileChoice.tiles(for: $0, world: world) }))
         var next = 0, done = 0, holes = 0
         try await withThrowingTaskGroup(of: Bool.self) { group in
@@ -356,6 +419,7 @@ nonisolated final class RideVideoScene {
                 group.addTask {
                     async let map = map(t)
                     guard await RideVideoHeights.load(t) != nil else { throw Task.isCancelled ? CancellationError() : RideVideoError.noMap }
+                    if look == .satellite, await RideVideoSatellite.load(t) == nil { throw Task.isCancelled ? CancellationError() : RideVideoError.noSatellite }
                     return await map != nil
                 }
             }
@@ -406,10 +470,13 @@ nonisolated final class RideVideoScene {
         pass.depthAttachment.clearDepth = 1
         guard let draw = buffer.makeRenderCommandEncoder(descriptor: pass) else { throw RideVideoError.drawing("No graphics.") }
         let eye = camera.eye
-        var uniforms = (camera.matrix, SIMD4<Float>(Float(eye.x), Float(eye.y), Float(eye.z), Float(camera.distance)))
+        // Saturation and gamma: the pictures are dark, the map is pale.
+        let tone = look == .satellite ? SIMD4<Float>(1.15, 0.78, 0, 0) : SIMD4<Float>(1.5, 1, 0, 0)
+        var uniforms = (camera.matrix, SIMD4<Float>(Float(eye.x), Float(eye.y), Float(eye.z), Float(camera.distance)), tone)
         draw.setRenderPipelineState(pipeline)
         draw.setDepthStencilState(depth)
         draw.setVertexBytes(&uniforms, length: MemoryLayout.size(ofValue: uniforms), index: 1)
+        draw.setFragmentBytes(&uniforms, length: MemoryLayout.size(ofValue: uniforms), index: 1)
         for t in shown {
             draw.setVertexBuffer(t.vertices, offset: 0, index: 0)
             draw.setFragmentTexture(t.texture, index: 0)

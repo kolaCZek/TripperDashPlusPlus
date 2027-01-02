@@ -78,6 +78,16 @@ struct RideVideoView: View {
                     .submitLabel(.done)
             }
             Section {
+                Picker("Map", selection: $options.look) {
+                    ForEach(RideVideoOptions.Look.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Map")
+            } footer: {
+                Text(options.look == .rider ? "The Rider map, with roads and forests." : "Pictures from 2016 and 2017, best for mountains and longer rides. In a town they are blurred.")
+            }
+            Section {
                 PhotosPicker(selection: $picked, maxSelectionCount: Self.maxPhotos, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current) {
                     Label(photos.isEmpty ? "Add photos" : "Change photos", systemImage: "photo.badge.plus")
                 }
@@ -108,6 +118,9 @@ struct RideVideoView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("About \(Int(RideVideoTimeline(stops: photos.compactMap(place)).duration)) seconds long, made on your iPhone. It needs internet for the map.")
                     Link("Map data © OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+                    if options.look == .satellite {
+                        Link(RideVideoSatellite.credit, destination: URL(string: "https://s2maps.eu")!)
+                    }
                     Link("Heights: Mapzen Terrain Tiles and their sources", destination: URL(string: "https://github.com/tilezen/joerd/blob/master/docs/attribution.md")!)
                 }
                 .font(.caption)

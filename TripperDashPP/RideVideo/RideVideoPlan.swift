@@ -27,7 +27,14 @@ nonisolated struct RideVideoOptions: Sendable, Equatable {
         }
     }
 
+    nonisolated enum Look: String, CaseIterable, Identifiable, Sendable {
+        case rider, satellite
+        var id: String { rawValue }
+        var label: String { self == .rider ? "Rider" : "Satellite" }
+    }
+
     var title = "My ride"
+    var look = Look.rider
     /// Max speed only when the rider asks for it: the video is for sharing.
     var stats: Set<Stat> = [.distance, .movingTime, .ascent, .averageSpeed]
     /// Leave out the surroundings of the start and the finish (home). Off: the

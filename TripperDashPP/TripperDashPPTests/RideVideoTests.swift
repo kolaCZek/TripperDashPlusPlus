@@ -239,6 +239,19 @@ struct RideVideoTests {
         #expect(try #require(tiles.map(\.z).max()) > (try #require(tiles.map(\.z).min())))
     }
 
+    /// The four finer pictures cover exactly the tile, in reading order.
+    @Test func satellitePartsFillTheTile() {
+        let world = RideVideoWorld(origin: .init(latitude: 47, longitude: 12.8)), t = RideVideoTileID(z: 12, x: 2193, y: 1439)
+        let all = world.tile(z: t.z, x: t.x, y: t.y), parts = RideVideoSatellite.parts(of: t)
+        #expect(parts.count == 4)
+        for (i, p) in parts.enumerated() {
+            let part = world.tile(z: p.z, x: p.x, y: p.y)
+            #expect(abs(part.side * 2 - all.side) < 0.01)
+            #expect(simd_distance(part.corner, all.corner + SIMD2(Double(i % 2), -Double(i / 2)) * part.side) < 0.01)
+        }
+        #expect(RideVideoSatellite.parts(of: .init(z: 14, x: 1, y: 2)) == [.init(z: 14, x: 1, y: 2)])
+    }
+
     // MARK: Photo files
 
     @Test func readsPhotoTimes() throws {
