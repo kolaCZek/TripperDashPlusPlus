@@ -443,11 +443,12 @@ nonisolated final class RideVideoScene {
     }
 
     /// Four at a time, and what `load` said no to again in the next round. A
-    /// round ends early once a tenth has failed. Returns how many are missing.
+    /// round ends early once a tenth has failed, and the last, long pause is
+    /// only for a map that isn't good enough yet. Returns how many are missing.
     static func fetch<T: Sendable>(_ all: [T], pauses: [Double], progress: @Sendable (Double) -> Void,
                                    load: @escaping @Sendable (T) async throws -> Bool) async throws -> Int {
         var waiting = all
-        for pause in pauses where !waiting.isEmpty {
+        for (i, pause) in pauses.enumerated() where i < pauses.count - 1 ? !waiting.isEmpty : waiting.count * 10 > all.count {
             try await Task.sleep(for: .seconds(pause))
             var failed: [T] = [], next = 0
             let round = waiting

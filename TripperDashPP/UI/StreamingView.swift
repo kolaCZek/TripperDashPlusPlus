@@ -712,7 +712,7 @@ private struct MapCacheSection: View {
             } label: {
                 Label("Clear cache", systemImage: "trash")
             }
-            .disabled(isClearing || stats.bytes == 0)
+            .disabled(isClearing || isEmpty)
         }
         .task {
             // First appearance: load real numbers (the stats calls are
@@ -751,10 +751,13 @@ private struct MapCacheSection: View {
         return fmt
     }()
 
+    /// What ride videos downloaded has a size but no count, and an emptied
+    /// URLCache keeps a small file.
+    private var isEmpty: Bool { stats.count == 0 && stats.bytes < 1 << 20 }
+
     private func formatStats(_ s: (count: Int, bytes: Int)) -> String {
-        // What ride videos downloaded has a size but no count, and an emptied
-        // URLCache keeps a small file.
-        if s.count == 0 { return s.bytes < 1 << 20 ? "Empty" : Self.byteFormatter.string(fromByteCount: Int64(s.bytes)) }
+        if isEmpty { return "Empty" }
+        if s.count == 0 { return Self.byteFormatter.string(fromByteCount: Int64(s.bytes)) }
         let files = s.count == 1 ? "1 file" : "\(s.count) files"
         return "\(files) • \(Self.byteFormatter.string(fromByteCount: Int64(s.bytes)))"
     }

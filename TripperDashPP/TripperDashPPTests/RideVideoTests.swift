@@ -275,6 +275,17 @@ struct RideVideoTests {
         #expect(await server.asked == 112)
     }
 
+    /// Two tiles that never come are not worth the long pause.
+    @Test func aFewMissingTilesDontHoldItUp() async throws {
+        let server = Server(busy: 0..<0)
+        let missing = try await RideVideoScene.fetch(Array(0..<100), pauses: [0, 0.01, 600], progress: { _ in }) { t in
+            _ = await server.answer()
+            return t != 7 && t != 70
+        }
+        #expect(missing == 2)
+        #expect(await server.asked == 102)
+    }
+
     /// One that is down is not asked for every tile, and some stay missing.
     @Test func aDeadServerIsLeftAlone() async throws {
         let server = Server(busy: 0..<100_000)
