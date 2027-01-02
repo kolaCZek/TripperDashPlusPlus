@@ -1568,7 +1568,7 @@ final class RouteTileCache {
     /// any error (network, 429, no longer wanted): the composite draws with
     /// that tile's area land-filled — degraded UX is better than a black
     /// screen — and is repaired later.
-    nonisolated private static func tileData(style: MapStyle, z: Int, x: Int, y: Int, want: TileWant) async -> Data? {
+    nonisolated static func tileData(style: MapStyle, z: Int, x: Int, y: Int, want: TileWant) async -> Data? {
         if let cached = await TileDiskCache.shared.read(style: style, z: z, x: x, y: y) { return cached }
         guard let data = try? await OSMTileFetcher.serving(style).fetch(style: style, z: z, x: x, y: y, want: want) else { return nil }
         await TileDiskCache.shared.write(style: style, z: z, x: x, y: y, pngData: data)

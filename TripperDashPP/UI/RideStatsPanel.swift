@@ -28,6 +28,8 @@ struct RideStatsPanel: View {
     /// Dismiss this panel instance. MapPickerView owns the actual
     /// hidden/shown `@State` — this view just reports the tap.
     let onClose: () -> Void
+    /// Open "Create video" for this ride.
+    let onCreateVideo: () -> Void
 
     /// Tracks the post-ride "Save ride" action: nil = not yet saved,
     /// non-nil = the id of the SavedRoute we created (so the button flips
@@ -92,25 +94,41 @@ struct RideStatsPanel: View {
             // button flips to a confirmation and disables, so a ride can't
             // be double-added.
             if status.rideStats.hasRecordedTrack {
-                Button {
-                    guard savedRouteId == nil,
-                          let route = status.rideStats.makeSavedRoute() else { return }
-                    status.savedRoutesStore.add(route)
-                    savedRouteId = route.id
-                } label: {
-                    Label(savedRouteId == nil ? "Save ride" : "Saved to routes",
-                          systemImage: savedRouteId == nil ? "bookmark" : "checkmark.circle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background((savedRouteId == nil ? Color.accentColor : Color.green).opacity(0.15))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                HStack(spacing: 10) {
+                    Button {
+                        guard savedRouteId == nil,
+                              let route = status.rideStats.makeSavedRoute() else { return }
+                        status.savedRoutesStore.add(route)
+                        savedRouteId = route.id
+                    } label: {
+                        Label(savedRouteId == nil ? "Save ride" : "Saved to routes",
+                              systemImage: savedRouteId == nil ? "bookmark" : "checkmark.circle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background((savedRouteId == nil ? Color.accentColor : Color.green).opacity(0.15))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(savedRouteId != nil)
+                    .accessibilityLabel(savedRouteId == nil
+                                        ? "Save this ride to your routes"
+                                        : "Ride saved to your routes")
+
+                    // Only for a ride the history keeps, too: a few metres make no video.
+                    if RideHistoryStore.isWorthKeeping(stats) {
+                        Button(action: onCreateVideo) {
+                            Label("Create video", systemImage: "film")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .background(Color.accentColor.opacity(0.15))
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Create a video of this ride")
+                    }
                 }
-                .buttonStyle(.plain)
-                .disabled(savedRouteId != nil)
-                .accessibilityLabel(savedRouteId == nil
-                                    ? "Save this ride to your routes"
-                                    : "Ride saved to your routes")
             }
         }
         .padding()

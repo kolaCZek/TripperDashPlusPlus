@@ -1,0 +1,197 @@
+//
+//  RideVideoTests.swift
+//  TripperDashPPTests
+//
+//  The maths behind a ride video: what of the ride it shows, when, from where.
+//
+
+import CoreLocation
+import Foundation
+import ImageIO
+import simd
+import Testing
+@testable import TripperDashPP
+
+struct RideVideoTests {
+
+    private static let start = Date(timeIntervalSince1970: 1_783_756_800)
+
+    /// Due north from 47° N at 20 m/s, a fix every 5 s, 1 m up with each.
+    private func ride(km: Double, standingAt stop: Int? = nil) -> RideStats {
+        var stats = RideStats(), time = Self.start
+        for i in 0...Int(km * 10) {
+            func fix(speed: Double) -> Fix {
+                Fix(CLLocation(coordinate: .init(latitude: 47 + Double(i) * 100 / 111_195, longitude: 12.8), altitude: 500 + Double(i),
+                               horizontalAccuracy: 5, verticalAccuracy: 5, course: 0, speed: speed, timestamp: time))
+            }
+            stats = stats.folding(fix(speed: 20))
+            if i == stop { for _ in 0..<60 { time += 10; stats = stats.folding(fix(speed: 0)) } }
+            time += 5
+        }
+        return stats
+    }
+
+    // MARK: Track
+
+    @Test func hidesAKilometreAtBothEnds() throws {
+        let open = try #require(RideVideoTrack(ride(km: 20), hidesEnds: false))
+        let hidden = try #require(RideVideoTrack(ride(km: 20), hidesEnds: true))
+        #expect(abs(open.length - 20_000) < 60)
+        #expect(abs(hidden.length - 18_000) < 260)
+        #expect(hidden.time(at: 0) >= Self.start.addingTimeInterval(50))
+        #expect(hidden.time(at: 1) <= Self.start.addingTimeInterval(950))
+    }
+
+    @Test func aShortRideHidesLess() throws {
+        let t = try #require(RideVideoTrack(ride(km: 2), hidesEnds: true))
+        #expect(t.length > 1100 && t.length < 1500)          // 15 % at each end, to the next fix
+    }
+
+    /// Round and round the yard: there is nothing away from home to show.
+    @Test func aRideThatNeverLeavesHasNothingToShow() {
+        var stats = RideStats()
+        for i in 0..<400 {
+            let a = Double(i) / 5
+            stats = stats.folding(Fix(CLLocation(coordinate: .init(latitude: 47 + 0.0005 * sin(a), longitude: 12.8 + 0.0005 * cos(a)), altitude: 0,
+                                                 horizontalAccuracy: 5, verticalAccuracy: 5, course: 0, speed: 10,
+                                                 timestamp: Self.start.addingTimeInterval(Double(i)))))
+        }
+        #expect(RideVideoTrack(stats, hidesEnds: true) == nil)
+        #expect(RideVideoTrack(stats, hidesEnds: false) != nil)
+        #expect(RideVideoTrack(RideStats(), hidesEnds: false) == nil)
+    }
+
+    @Test func aBreakCountsAsNoMovingTime() throws {
+        let t = try #require(RideVideoTrack(ride(km: 10, standingAt: 50), hidesEnds: false))
+        #expect(abs(RideVideoTrack.value(t.moved, at: 0.5) - 0.5) < 0.02)
+        #expect(t.moved.last == 1)
+    }
+
+    @Test func photosGoWhereTheyWereTaken() throws {
+        let t = try #require(RideVideoTrack(ride(km: 20), hidesEnds: false))
+        let half = Self.start.addingTimeInterval(500), middle = CLLocationCoordinate2D(latitude: 47 + 10_000 / 111_195, longitude: 12.801)
+        #expect(abs(try #require(t.fraction(takenAt: half, near: nil)) - 0.5) < 0.01)
+        #expect(t.fraction(takenAt: Self.start.addingTimeInterval(-600), near: nil) == 0)      // getting ready
+        #expect(t.fraction(takenAt: Self.start.addingTimeInterval(-86_400), near: nil) == nil)
+        #expect(abs(try #require(t.fraction(takenAt: nil, near: middle)) - 0.5) < 0.01)
+        #expect(t.fraction(takenAt: nil, near: .init(latitude: 48, longitude: 14)) == nil)
+    }
+
+    // MARK: Timeline
+
+    @Test func stopsAtEachPhoto() {
+        let t = RideVideoTimeline(stops: [0.75, 0.25])
+        #expect(t.stops == [0.25, 0.75])
+        #expect(abs(t.duration - (4.6 + 17 + 2 * 1.9 + 5.6)) < 0.001)
+        let first = 4.6 + 0.25 * 17
+        #expect(t.moment(at: 1).fraction == 0)
+        #expect(t.moment(at: first + 1).photo == 0)
+        #expect(t.moment(at: first + 1).fraction == 0.25)
+        #expect(t.moment(at: first + 2).photo == nil)
+        #expect(t.moment(at: t.finish + 1).fraction == 1)
+        #expect(abs((t.moment(at: t.finish + 1).ended ?? 0) - 1) < 0.001)
+    }
+
+    @Test func neverGoesBack() {
+        for stops in [[], [0, 0, 1], [0.5, 0.5, 0.501], [0.1, 0.9]] {
+            let t = RideVideoTimeline(stops: stops)
+            let all = (0...t.frames).map { t.moment(at: Double($0) / 30) }
+            #expect(zip(all, all.dropFirst()).allSatisfy { $0.fraction <= $1.fraction })
+            #expect(Set(all.compactMap(\.photo)).count == stops.count)
+        }
+    }
+
+    // MARK: Camera
+
+    @Test func looksAtItsCentre() throws {
+        let c = RideVideoCamera(width: 5000, center: SIMD3(100, 200, 300), pitch: 1, bearing: 0.7)
+        let p = try #require(c.project(c.center))
+        #expect(abs(p.x - 540) < 0.001 && abs(p.y - 960) < 0.001)
+        // 2500 m to the right is the edge of the frame, farther ahead is higher up.
+        #expect(abs(try #require(c.project(c.center + c.right * 2500)).x - 1080) < 0.001)
+        #expect(try #require(c.project(c.center + SIMD3(sin(0.7), cos(0.7), 0) * 500)).y < 960)
+        #expect(c.project(c.eye - c.forward) == nil)
+    }
+
+    /// The picture (Metal) and what is drawn on it (`project`) have to agree.
+    @Test func matrixAgreesWithProject() throws {
+        let c = RideVideoCamera(width: 5000, center: SIMD3(100, 200, 300), pitch: 1, bearing: 2.5)
+        for d in [SIMD3(0.0, 0, 0), SIMD3(900, -700, 200), SIMD3(-1500, 1200, -100)] {
+            let w = c.center + d, v = c.matrix * SIMD4<Float>(Float(w.x), Float(w.y), Float(w.z), 1), p = try #require(c.project(w))
+            #expect(abs(Double(v.x / v.w) - (p.x / 540 - 1)) < 0.001)
+            #expect(abs(Double(v.y / v.w) - (1 - p.y / 960)) < 0.001)
+            #expect(v.z / v.w > 0 && v.z / v.w < 1)
+        }
+    }
+
+    @Test func theWholeRideFitsTheOpeningView() throws {
+        let t = try #require(RideVideoTrack(ride(km: 50), hidesEnds: false))
+        let path = RideVideoCameraPath(track: t, heights: t.altitudes), line = RideVideoTimeline(stops: [])
+        for time in [0.0, 1.5, line.duration - 0.1] {
+            let c = path.camera(at: time, in: line)
+            for (i, p) in t.points.enumerated() {
+                let at = try #require(c.project(SIMD3(p.x, p.y, t.altitudes[i])))
+                #expect(at.x > 0 && at.x < 1080 && at.y > 0 && at.y < 1920)
+            }
+        }
+        // No jump between two frames.
+        let all = (0..<line.frames).map { path.camera(at: Double($0) / 30, in: line) }
+        #expect(zip(all, all.dropFirst()).allSatisfy { simd_distance($0.center, $1.center) < $0.width * 0.12 })
+    }
+
+    // MARK: Ground
+
+    @Test func readsHeights() {
+        #expect(RideVideoHeights.meters(red: 128, green: 0, blue: 0) == 0)
+        #expect(RideVideoHeights.meters(red: 137, green: 196, blue: 128) == 2500.5)
+        #expect(RideVideoHeights.meters(red: 127, green: 0, blue: 0) == 0)           // sea floor
+        let slope = RideVideoHeights(meters: (0..<256 * 256).map { Float($0 % 256) })
+        #expect(abs(slope.height(u: 0.5, v: 0.3) - 127.5) < 0.01)
+        #expect(slope.height(u: 0, v: 0) == 0 && slope.height(u: 1, v: 1) == 255)
+    }
+
+    @Test func slopesFacingTheLightAreBright() {
+        // Rising to the east: its slope faces west, to the light. Then the other way.
+        for (rise, isLit) in [(Float(10), true), (-10, false)] {
+            let h = RideVideoHeights(meters: (0..<256 * 256).map { 3000 + Float($0 % 256) * rise })
+            let p = h.shade(metersPerPixel: 20, exaggeration: 1)
+            let i = (100 * 256 + 100) * 4
+            #expect(p[i + 3] > 20)
+            #expect((p[i] == p[i + 3]) == isLit)             // white, else dark blue
+        }
+    }
+
+    /// Everything in view is covered once, near ground finer than far.
+    @Test func tilesCoverTheViewOnce() throws {
+        let world = RideVideoWorld(origin: .init(latitude: 47, longitude: 12.8))
+        let c = RideVideoCamera(width: 5200, center: SIMD3(0, 0, 1000), pitch: 61 * .pi / 180, bearing: 2)
+        let tiles = RideVideoTileChoice.tiles(for: c, world: world)
+        #expect(tiles.count > 5 && tiles.count < 60)
+        for x in stride(from: 100.0, through: 980, by: 110) {
+            for y in stride(from: 100.0, through: 1820, by: 110) {
+                let way = c.forward + c.right * ((x / 540 - 1) * RideVideoCamera.tanX) + c.up * ((1 - y / 960) * RideVideoCamera.tanY)
+                let p = c.eye + way * ((1000 - c.eye.z) / way.z)
+                let over = tiles.filter {
+                    let t = world.tile(z: $0.z, x: $0.x, y: $0.y)
+                    return p.x >= t.corner.x && p.x < t.corner.x + t.side && p.y <= t.corner.y && p.y > t.corner.y - t.side
+                }
+                #expect(over.count == 1)
+            }
+        }
+        #expect(try #require(tiles.map(\.z).max()) > (try #require(tiles.map(\.z).min())))
+    }
+
+    // MARK: Photo files
+
+    @Test func readsPhotoTimes() throws {
+        let india = try #require(TimeZone(secondsFromGMT: 19_800))
+        let want = Date(timeIntervalSince1970: 1_783_745_645)            // 2026-07-11 04:54:05 UTC
+        #expect(RideVideoPhotoFile.date("2026:07:11 10:24:05", offset: "+05:30", zone: .gmt) == want)
+        #expect(RideVideoPhotoFile.date("2026:07:11 10:24:05", offset: nil, zone: india) == want)
+        #expect(RideVideoPhotoFile.date(nil, offset: nil) == nil)
+        #expect(RideVideoPhotoFile.date("nonsense", offset: "") == nil)
+        let south = RideVideoPhotoFile.coordinate([kCGImagePropertyGPSLatitude: 33.5, kCGImagePropertyGPSLatitudeRef: "S",
+                                                   kCGImagePropertyGPSLongitude: 70.5, kCGImagePropertyGPSLongitudeRef: "W"])
+        #expect(south?.latitude == -33.5 && south?.longitude == -70.5)
+    }
+}
