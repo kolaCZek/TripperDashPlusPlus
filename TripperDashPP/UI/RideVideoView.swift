@@ -97,7 +97,7 @@ struct RideVideoView: View {
             Section {
                 Toggle("Hide start and finish", isOn: $options.hidesEnds)
             } footer: {
-                Text("Leaves out the road within about 1 km of both, less on a short ride, so nobody sees where you live. The numbers stay those of the whole ride.")
+                Text("For a video that others will see: leaves out the road within about 1 km of both, less on a short ride, so it doesn't show where you live. The numbers stay those of the whole ride.")
             }
             Section {
                 Button("Create video", systemImage: "film", action: start)

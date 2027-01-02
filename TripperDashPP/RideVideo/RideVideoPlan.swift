@@ -30,8 +30,9 @@ nonisolated struct RideVideoOptions: Sendable, Equatable {
     var title = "My ride"
     /// Max speed only when the rider asks for it: the video is for sharing.
     var stats: Set<Stat> = [.distance, .movingTime, .ascent, .averageSpeed]
-    /// Leave out the surroundings of the start and the finish (home).
-    var hidesEnds = true
+    /// Leave out the surroundings of the start and the finish (home). Off: the
+    /// rider sees the whole ride unless they ask.
+    var hidesEnds = false
     var imperial = false
     var useCommaDecimal = false
     var is24Hour = true
