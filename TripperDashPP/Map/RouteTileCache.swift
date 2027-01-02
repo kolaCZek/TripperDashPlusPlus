@@ -807,7 +807,7 @@ final class RouteTileCache {
     /// a much shorter window to keep tile fetches + RAM down (each coarse
     /// z=13 tile already covers ~4× the span of a z=15 tile, and the
     /// fine z=16 layer is only shown from `MapViewSource.fineEdge` zoom up,
-    /// standstill to ~65 km/h). Defaults to the base window.
+    /// lower speeds). Defaults to the base window.
     let bakeAheadMeters: CLLocationDistance
 
     /// Main-row anchor spacing for THIS layer. Base keeps `Self.stride`

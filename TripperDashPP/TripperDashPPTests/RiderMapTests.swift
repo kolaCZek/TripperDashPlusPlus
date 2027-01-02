@@ -295,6 +295,45 @@ struct RiderStyleTests {
         #expect(MapLook.allCases.filter(\.hasOwnServer) == [.rider, .terrain])
     }
 
+    @Test func dashZoomMovesTheWholeRangeCloserOrFarther() {
+        typealias Zoom = MapStyleSettings.DashZoom
+        #expect(Zoom.allCases.map(\.label) == ["Far", "Normal", "Closer", "Closest"])
+        #expect(Zoom(saved: nil) == .normal)                    // settings from before 2.1
+        #expect(Zoom(saved: "fromTheFuture") == .normal)
+        #expect(Zoom(saved: "closest") == .closest)
+        for speedZoom in [0.8, 1.2, 1.446, 2.0] as [CGFloat] {  // motorway … standing
+            #expect(Zoom.normal.applied(to: speedZoom) == speedZoom)
+            let all = Zoom.allCases.map { $0.applied(to: speedZoom) }
+            #expect(zip(all, all.dropFirst()).allSatisfy { $0 <= $1 })
+            // Below the coarse layer's edge the map would be blurred.
+            #expect(all[0] >= 0.8)
+        }
+        #expect(Zoom.far.applied(to: 2) == 1.4)
+        #expect(Zoom.far.applied(to: 0.8) == 0.8)
+    }
+
+    @MainActor @Test func dashZoomIsSaved() {
+        let key = "mapStyleSettings.v1"
+        let saved = UserDefaults.standard.data(forKey: key)
+        defer {
+            if let saved { UserDefaults.standard.set(saved, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        MapStyleSettings().dashZoom = .closest                  // persists
+        #expect(MapStyleSettings().dashZoom == .closest)
+    }
+
+    /// The same width of land on the dash from 50° to the equator.
+    @Test func theMapIsAsWideInIndiaAsInPrague() {
+        let prague = WebMercator.metersPerPixel(latitude: 50, zoom: 15)
+        for latitude in [45.5, 28.6, 13, 0, -33.9] {
+            let width = WebMercator.metersPerPixel(latitude: latitude, zoom: 15) / Double(MapViewSource.latitudeZoom(latitude))
+            #expect(abs(width / prague - 1) < 1e-6)
+        }
+        #expect(abs(MapViewSource.latitudeZoom(13) - 1.516) < 0.001)
+        for latitude in [50, 59.9, 71, -60] { #expect(abs(MapViewSource.latitudeZoom(latitude) - 1) < 1e-9) }
+    }
+
     /// Shown z=16 tile (35333, 22161) lies in z=14 tile (8833, 5540).
     @Test func aSourceTileLandsUnderItsShownTiles() {
         let shown = (x: 35333, y: 22161), offset = CGPoint(x: -100, y: 40)

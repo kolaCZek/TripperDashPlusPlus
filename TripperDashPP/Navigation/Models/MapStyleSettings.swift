@@ -13,6 +13,7 @@
 //  the render pipeline react immediately when the rider changes it.
 //
 
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -36,6 +37,42 @@ final class MapStyleSettings {
         }
     }
 
+    /// What the rider picked in Settings → Map → Dash zoom. The map still
+    /// zooms by itself with speed and before a turn, just from closer or
+    /// farther away, and the joystick works on top.
+    nonisolated enum DashZoom: String, CaseIterable, Identifiable, Sendable {
+        case far, normal, closer, closest
+
+        var id: String { rawValue }
+
+        /// Normal when none was chosen, or one this version doesn't know.
+        init(saved: String?) { self = saved.flatMap(DashZoom.init(rawValue:)) ?? .normal }
+
+        var label: String {
+            switch self {
+            case .far:     return "Far"
+            case .normal:  return "Normal"
+            case .closer:  return "Closer"
+            case .closest: return "Closest"
+            }
+        }
+
+        private var factor: CGFloat {
+            switch self {
+            case .far:     return 0.7
+            case .normal:  return 1
+            case .closer:  return 1.4
+            case .closest: return 1.9
+            }
+        }
+
+        /// The zoom for the speed and latitude (0.8…3.1) as the rider wants it. Never
+        /// under 0.8: below that only the coarse tiles cover the dash, and
+        /// they are blurred. So in central Europe Far changes nothing on a
+        /// motorway.
+        func applied(to speedZoom: CGFloat) -> CGFloat { max(0.8, speedZoom * factor) }
+    }
+
     /// Default Auto — the whole point of the feature is hands-off
     /// day/night switching; riders who want a fixed palette pick it
     /// explicitly.
@@ -54,6 +91,11 @@ final class MapStyleSettings {
         didSet { persist() }
     }
 
+    /// Settings → Map → Dash zoom.
+    var dashZoom = DashZoom.normal {
+        didSet { persist() }
+    }
+
     // MARK: - Persistence
 
     private static let storeKey = "mapStyleSettings.v1"
@@ -65,6 +107,8 @@ final class MapStyleSettings {
         // A String: a look this version doesn't know (→ Rider) must not
         // take the other settings down with it.
         var look: String?
+        // The same.
+        var dashZoom: String?
     }
 
     init() {
@@ -78,10 +122,11 @@ final class MapStyleSettings {
         self.mode = p.mode
         self.perspective = p.perspective ?? true
         self.look = MapLook(saved: p.look)
+        self.dashZoom = DashZoom(saved: p.dashZoom)
     }
 
     private func persist() {
-        if let raw = try? JSONEncoder().encode(Persisted(mode: mode, perspective: perspective, look: look.rawValue)) {
+        if let raw = try? JSONEncoder().encode(Persisted(mode: mode, perspective: perspective, look: look.rawValue, dashZoom: dashZoom.rawValue)) {
             UserDefaults.standard.set(raw, forKey: Self.storeKey)
         }
     }

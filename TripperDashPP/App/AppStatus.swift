@@ -542,6 +542,7 @@ final class AppStatus {
         let s = MapViewSource(locationService: locationService,
                               activeNavigator: activeNavigator)
         s.perspectiveEnabled = mapStyleSettings.perspective
+        s.dashZoom = mapStyleSettings.dashZoom
         s.bottomRow = dashNavSettings.bottomRow
         s.screenShare = screenShare
         _mapViewSource = s
@@ -3555,6 +3556,12 @@ final class AppStatus {
     func setMapPerspective(_ on: Bool) {
         mapStyleSettings.perspective = on
         mapViewSource.perspectiveEnabled = on
+    }
+
+    /// Settings → Map → Dash zoom. Persists; the map eases over to it.
+    func setDashZoom(_ zoom: MapStyleSettings.DashZoom) {
+        mapStyleSettings.dashZoom = zoom
+        mapViewSource.dashZoom = zoom
     }
 
     /// Settings → Map → Bottom row. Persists and applies from the next frame.

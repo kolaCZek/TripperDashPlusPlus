@@ -241,7 +241,7 @@ Maps can't route (dirt, off-road):
   ~5 km ahead, as in navigation), from wherever they join it, while they are
   within ~1 km of the track. Nothing is downloaded in advance for the whole
   track (the OSM tile policy forbids bulk pre-fetching; the z=16 layer the
-  dash draws up to ~65 km/h is baked the same way), so with no signal the
+  dash draws at lower speeds is baked the same way), so with no signal the
   line and the position stay and the map is whatever the 30-day tile cache
   holds. A track ridden against its direction only gets the tiles round the
   rider (the window runs along the track's own direction); its tiles are
