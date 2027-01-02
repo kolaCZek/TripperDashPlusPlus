@@ -19,7 +19,7 @@ nonisolated struct RideVideoPhoto: @unchecked Sendable {     // a CGImage doesn'
 nonisolated final class RideVideoRenderer {
     nonisolated enum Progress: Sendable {
         case loading(Double)
-        case drawing(Double, preview: UIImage?)
+        case drawing(Double)
     }
 
     private static let size = RideVideoCamera.frame
@@ -89,11 +89,11 @@ nonisolated final class RideVideoRenderer {
                 var buffer: CVPixelBuffer?
                 guard let pool = adaptor.pixelBufferPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess,
                       let buffer else { throw writer.error ?? RideVideoError.drawing("Not enough memory.") }
-                let preview = try autoreleasepool { try draw(time, path, into: buffer, preview: i % 15 == 0) }
+                try autoreleasepool { try draw(time, path, into: buffer) }
                 guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: CMTimeScale(RideVideoTimeline.fps))) else {
                     throw writer.error ?? RideVideoError.drawing("")
                 }
-                if i % 15 == 0 { progress(.drawing(Double(i) / Double(timeline.frames), preview: preview)) }
+                if i % 15 == 0 { progress(.drawing(Double(i) / Double(timeline.frames))) }
             }
         } catch {
             writer.cancelWriting()
@@ -122,7 +122,7 @@ nonisolated final class RideVideoRenderer {
 
     // MARK: - One picture
 
-    private func draw(_ time: Double, _ path: RideVideoCameraPath, into buffer: CVPixelBuffer, preview: Bool) throws -> UIImage? {
+    private func draw(_ time: Double, _ path: RideVideoCameraPath, into buffer: CVPixelBuffer) throws {
         let camera = path.camera(at: time, in: timeline)
         try scene.draw(camera, into: buffer)
         CVPixelBufferLockBaseAddress(buffer, [])
@@ -139,9 +139,6 @@ nonisolated final class RideVideoRenderer {
         overlay(time, timeline.moment(at: time), camera, ctx)
         UIGraphicsPopContext()
         ctx.restoreGState()
-        guard preview else { return nil }
-        // A copy: the buffer goes back to the pool.
-        return ctx.makeImage().flatMap { Self.scaled($0, toWidth: 360) }.map { UIImage(cgImage: $0) }
     }
 
     private func overlay(_ time: Double, _ now: RideVideoTimeline.Moment, _ camera: RideVideoCamera, _ ctx: CGContext) {
@@ -436,15 +433,6 @@ nonisolated final class RideVideoRenderer {
         let out = NSMutableAttributedString(string: parts.first ?? s, attributes: [.font: UIFont(descriptor: even, size: size), .foregroundColor: UIColor.white])
         if parts.count > 1 { out.append(text(" " + parts[1], size * 0.48, .semibold, width: .condensed, color: Self.soft)) }
         return out
-    }
-
-    private static func scaled(_ image: CGImage, toWidth width: Int) -> CGImage? {
-        let height = image.height * width / max(1, image.width)
-        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
-        ctx.interpolationQuality = .medium
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return ctx.makeImage()
     }
 
     /// The photo as a round pin with a white edge.

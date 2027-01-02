@@ -222,21 +222,14 @@ struct RideVideoView: View {
     private func making(_ progress: RideVideoRenderer.Progress) -> some View {
         VStack(spacing: 20) {
             switch progress {
-            case .loading(let part):
-                Spacer()
-                ProgressView(value: part) { Text("Loading the map…") }
-            case .drawing(let part, let preview):
-                if let preview {
-                    Image(uiImage: preview).resizable().scaledToFit().clipShape(.rect(cornerRadius: 16)).accessibilityHidden(true)
-                }
-                ProgressView(value: part) { Text("Making the video…") }
+            case .loading(let part): ProgressView(value: part) { Text("Loading the map…") }
+            case .drawing(let part): ProgressView(value: part) { Text("Making the video…") }
             }
             Text("Keep the app open. If you leave it, the video starts again.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Button("Cancel", role: .cancel) { work?.cancel() }
-            if case .loading = progress { Spacer() }
         }
         .padding()
     }
