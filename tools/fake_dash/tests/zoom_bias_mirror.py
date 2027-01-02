@@ -25,6 +25,8 @@ ZOOM_BIAS_REVERT_FACTOR = 0.06
 # applied (targetZoom: `min(max(raw, 0.8), 2.0)`).
 SPEED_ZOOM_MIN = 0.8
 SPEED_ZOOM_MAX = 2.0
+# The zoom never goes past this, whatever the setting, latitude and bias.
+MAX_ZOOM = 7.25
 
 
 def _clamp(v: float, lo: float, hi: float) -> float:
@@ -38,19 +40,21 @@ class ZoomBias:
     bias: float = 1.0
     last_nudge: float | None = None  # monotonic seconds, None = neutral/idle
 
-    def nudge(self, zoom_in: bool, now: float) -> bool:
+    def nudge(self, zoom_in: bool, now: float, automatic: float = 1.0) -> bool:
         """RIGHT (zoom_in=True) multiplies the bias up, LEFT divides it
         down; result is clamped and the auto-revert timer is reset.
+        `automatic` is the zoom without the joystick (`automaticZoom`).
 
-        Returns True when the press was AT THE LIMIT — the clamp swallowed
-        the whole step so the bias didn't move. Mirrors the `atLimit` flag
+        Returns True when the press was AT THE LIMIT — the map won't
+        move. Mirrors the `atLimit` flag
         `applyZoomButton` stores on `zoomOsd` to flash the blocked glyph.
         """
         factor = ZOOM_BIAS_STEP if zoom_in else 1.0 / ZOOM_BIAS_STEP
-        before = self.bias
-        self.bias = _clamp(self.bias * factor, ZOOM_BIAS_MIN, ZOOM_BIAS_MAX)
+        closest = min(ZOOM_BIAS_MAX, max(1.0, MAX_ZOOM / automatic))
+        before = min(self.bias, closest)
+        self.bias = _clamp(before * factor, ZOOM_BIAS_MIN, closest)
         self.last_nudge = now
-        return abs(self.bias - before) < 1e-6
+        return abs(min(automatic * self.bias, MAX_ZOOM) - min(automatic * before, MAX_ZOOM)) < 1e-6
 
     def decay(self, now: float) -> None:
         """Ease the bias back toward 1.0 once the hold window elapses.

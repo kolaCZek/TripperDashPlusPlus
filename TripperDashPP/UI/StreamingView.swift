@@ -320,7 +320,7 @@ private struct MapSettings: View {
                         Text(row.label).tag(row)
                     }
                 }
-                Text("Auto follows local sunrise and sunset from your GPS position. 3D tilts the map towards the road ahead and flattens it when you zoom out. Dash zoom brings the map closer or farther; it still zooms with your speed and before a turn, and the joystick still works. At motorway speed Far makes little or no difference. Route progress shows the compass in free ride.")
+                Text("Auto follows local sunrise and sunset from your GPS position. 3D tilts the map towards the road ahead and flattens it when you zoom out. Dash zoom brings the map closer or farther; it still zooms with your speed and before a turn, and the joystick still works. In central and northern Europe Far makes little or no difference at motorway speed. Route progress shows the compass in free ride.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 MapCredits(look: status.mapStyleSettings.look)

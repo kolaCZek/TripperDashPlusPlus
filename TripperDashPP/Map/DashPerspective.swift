@@ -36,7 +36,7 @@ nonisolated struct DashPerspective: Sendable {
     /// Haze below the sky line (px at full tilt) where the map fades in.
     static let skyFadePx: Double = 14
     /// Autozoom range for the tilt: full tilt at `fullTiltZoom` and above
-    /// (the whole 0.8–2.0 autozoom band), easing to flat at `flatZoom` on
+    /// (all of the autozoom, which never goes below 0.8), easing to flat at `flatZoom` on
     /// a manual zoom-out, as Google Maps does.
     static let fullTiltZoom: CGFloat = 0.8
     static let flatZoom: CGFloat = 0.4

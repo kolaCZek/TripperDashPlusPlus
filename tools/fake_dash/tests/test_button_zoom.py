@@ -20,6 +20,7 @@ from fake_dash.buttons import (
 from fake_dash.protocol import decode_packet
 
 from tests.zoom_bias_mirror import (
+    MAX_ZOOM,
     ZOOM_BIAS_HOLD_SECONDS,
     ZOOM_BIAS_MAX,
     ZOOM_BIAS_MIN,
@@ -308,6 +309,25 @@ def test_nudge_reports_at_limit_at_min():
     assert at_limit is True
 
 
+def test_every_press_moves_the_map_or_shows_the_limit():
+    """Closest in Bengaluru: RIGHT at speed, then braking for a turn takes the
+    automatic zoom past MAX_ZOOM. LEFT used to change only the bias."""
+    for first in (0.8, 1.2, 1.9, 2.8, 3.8, 5.0, 7.0, 8.35):
+        for then in (0.8, 1.2, 1.9, 2.8, 3.8, 5.0, 7.0, 7.58, 8.35):
+            for start in (0.15, 0.5, 0.87, 0.99, 1.0, 1.6, 2.5):
+                for one in (True, False):
+                    for two in (True, False):
+                        z = ZoomBias(bias=start)
+                        z.nudge(one, now=0.0, automatic=first)
+                        seen = min(then * z.bias, MAX_ZOOM)
+                        blocked = z.nudge(two, now=1.0, automatic=then)
+                        moved = min(then * z.bias, MAX_ZOOM) - seen
+                        if blocked:
+                            assert abs(moved) < 1e-6
+                        else:
+                            assert moved > 1e-6 if two else moved < -1e-6
+
+
 def test_swift_zoom_osd_flags_at_limit():
     """MapViewSource must detect a clamp-swallowed press and store the
     atLimit flag on zoomOsd so drawZoomOsd can flash the blocked glyph."""
@@ -315,9 +335,14 @@ def test_swift_zoom_osd_flags_at_limit():
     root = pathlib.Path(__file__).resolve().parents[3]
     src = (root / "TripperDashPP" / "Map" / "MapViewSource.swift").read_text()
     assert "atLimit: Bool)?" in src, "zoomOsd must carry an atLimit flag"
-    assert "let atLimit = zoomIn ? userZoomBias < before + 1e-6 : userZoomBias > before - 1e-6" in src, (
-        "applyZoomButton must set atLimit when the clamp swallows the step"
-    )
+    for line in (
+        "let closest = min(zoomBiasRange.upperBound, max(1, Self.maxZoom / auto))",
+        "let before = min(userZoomBias, closest)",
+        "userZoomBias = min(max(before * factor, zoomBiasRange.lowerBound), closest)",
+        "let atLimit = abs(min(auto * userZoomBias, Self.maxZoom) - min(auto * before, Self.maxZoom)) < 1e-6",
+        f"private static let maxZoom: CGFloat = {MAX_ZOOM}",
+    ):
+        assert line in src, f"applyZoomButton drifted from ZoomBias.nudge: {line}"
     # drawZoomOsd must render a distinct blocked state (ring + slash).
     assert "if atLimit {" in src, "drawZoomOsd must branch on atLimit"
 

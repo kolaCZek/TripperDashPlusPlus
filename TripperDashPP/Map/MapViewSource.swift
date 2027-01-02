@@ -497,15 +497,16 @@ final class MapViewSource: NSObject, FrameSource {
     func applyZoomButton(zoomIn: Bool) {
         frameDirty = true
         let factor = zoomIn ? zoomBiasStep : 1.0 / zoomBiasStep
-        let before = userZoomBias
-        // Not past `maxZoom` either, or presses there would do nothing.
-        let closest = min(zoomBiasRange.upperBound, max(1, Self.maxZoom / automaticZoom))
-        userZoomBias = min(max(userZoomBias * factor, zoomBiasRange.lowerBound), closest)
-        // If the clamp swallowed the whole step, we were already at the
-        // limit — the press did nothing to the zoom. Use a small epsilon
-        // to absorb floating-point noise from the multiply. (`closest` can
-        // sink under the bias before a turn: a press in is blocked then too.)
-        let atLimit = zoomIn ? userZoomBias < before + 1e-6 : userZoomBias > before - 1e-6
+        // Not past `maxZoom`, or presses there would do nothing. The step
+        // starts from the bias in effect: the automatic zoom may have grown
+        // (braking, a turn) and left less room than the last press had.
+        let auto = automaticZoom
+        let closest = min(zoomBiasRange.upperBound, max(1, Self.maxZoom / auto))
+        let before = min(userZoomBias, closest)
+        userZoomBias = min(max(before * factor, zoomBiasRange.lowerBound), closest)
+        // If the map won't move, we were already at the limit. Use a small
+        // epsilon to absorb floating-point noise from the multiply.
+        let atLimit = abs(min(auto * userZoomBias, Self.maxZoom) - min(auto * before, Self.maxZoom)) < 1e-6
         lastZoomBiasNudge = Date()
         zoomOsd = (symbol: zoomIn ? "＋" : "－",
                    until: Date().addingTimeInterval(1.2),
@@ -2219,7 +2220,7 @@ nonisolated extension MapFrame {
         var base: (RouteTile, CGImage)?
         if let tile = cache.coveringPositionFallbackTile(for: fix.coordinate),
            let cg = cache.positionFallbackDecodedImage()?.cgImage { base = (tile, cg) }
-        // Zoomed in (free ride rests at 1.5–2×), the z=15 tile is upscaled
+        // Zoomed in (free ride rests at 1.5× or more), the z=15 tile is upscaled
         // and blurry (#257): the z=16 one instead, the z=15 one under it for
         // the far tilted view. Zoomed out flat, z=13 instead of black
         // wedges past the z=15 tile.
